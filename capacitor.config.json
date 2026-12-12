@@ -1,0 +1,22 @@
+{
+  "appId": "com.swapper.app",
+  "appName": "Swapper",
+  "webDir": "dist",
+  "backgroundColor": "#fff3d6",
+  "server": {
+    "cleartext": true
+  },
+  "ios": {
+    "contentInset": "always",
+    "preferredContentMode": "mobile",
+    "backgroundColor": "#fff3d6",
+    "limitsNavigationsToAppBoundDomains": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 600,
+      "backgroundColor": "#fff3d6",
+      "showSpinner": false
+    }
+  }
+}
