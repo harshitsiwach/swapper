@@ -1,0 +1,315 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		1F22EAFBD26A5177C1510BE0 /* AddressValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11388545BD3626AEA494CAFC /* AddressValidator.swift */; };
+		1478EC19427536B7391407A1 /* Amount.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72C684FDBDE720D632AAB3B9 /* Amount.swift */; };
+		875A7A05191BF4A2D05B6AF0 /* AssetPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46513271EBB2E70A950A229C /* AssetPickerView.swift */; };
+		32F9DE9F71EB68C092A74AE3 /* AssetRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2E3A74F89CCA29940DA40A0 /* AssetRegistry.swift */; };
+		20C50F53B31599F0A5397BEB /* AwardsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8470DBD62840DE89315D83D /* AwardsView.swift */; };
+		BC15E3C7B0A0A0CCEDEF9ABE /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3836D2C4A8EB8FF22479DD8F /* Components.swift */; };
+		8C9155BE6CFAC86E5231C0A3 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48E0F96C682DC1558B12A4D3 /* ContentView.swift */; };
+		56BBD021C4E375F84CF5FD2A /* DepositView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E849D731CABAA56CB746D3C3 /* DepositView.swift */; };
+		9AB2A42A0D6D19BBA95403EA /* GameStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE8461D2231C42F4298F35DA /* GameStore.swift */; };
+		A875C0E1182E0FC8CFF4F3DF /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = C22586ABB49CABC9DB8DB398 /* Models.swift */; };
+		45AC494B8375C862B6887F18 /* QuestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C477E75141FBCE3BEC47BF3C /* QuestView.swift */; };
+		EE69B8BAED600360EA015CCE /* QuoteFlowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8CF9CF8F711A54B71256FF1 /* QuoteFlowView.swift */; };
+		37DD9F7560B9A931A269EB35 /* ReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBB152172145EBED2B58E512 /* ReviewView.swift */; };
+		3794B90A2CC9DD7515765DC3 /* RiftClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = E53600FA043BBD1803D4EBB1 /* RiftClient.swift */; };
+		9D8FBD485186FA08432CF065 /* SwapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3D90D6D951892333F5D3F72 /* SwapView.swift */; };
+		39042F76ACAF88CE1E365DD4 /* SwapViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73B8450468885B1B65FA5162 /* SwapViewModel.swift */; };
+		80A7EE7B3B4AC8A7947DD520 /* SwapperApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C2EF086490D476EC9F382DA /* SwapperApp.swift */; };
+		ED3A0686984A0397FD21BF02 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDDE7558A6403A54860ADEA3 /* Theme.swift */; };
+		7D1DBA83F5517888388F38D2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A790BB479B2477E3A634A1EB /* Assets.xcassets */; };
+		372C5AB7F380508BA5961D24 /* Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = B15A13ACECE86FF5B996CE6C /* Info.plist */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		11388545BD3626AEA494CAFC /* AddressValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddressValidator.swift; sourceTree = "<group>"; };
+		72C684FDBDE720D632AAB3B9 /* Amount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Amount.swift; sourceTree = "<group>"; };
+		46513271EBB2E70A950A229C /* AssetPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssetPickerView.swift; sourceTree = "<group>"; };
+		F2E3A74F89CCA29940DA40A0 /* AssetRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssetRegistry.swift; sourceTree = "<group>"; };
+		F8470DBD62840DE89315D83D /* AwardsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AwardsView.swift; sourceTree = "<group>"; };
+		3836D2C4A8EB8FF22479DD8F /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		48E0F96C682DC1558B12A4D3 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		E849D731CABAA56CB746D3C3 /* DepositView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DepositView.swift; sourceTree = "<group>"; };
+		CE8461D2231C42F4298F35DA /* GameStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameStore.swift; sourceTree = "<group>"; };
+		C22586ABB49CABC9DB8DB398 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		C477E75141FBCE3BEC47BF3C /* QuestView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuestView.swift; sourceTree = "<group>"; };
+		A8CF9CF8F711A54B71256FF1 /* QuoteFlowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuoteFlowView.swift; sourceTree = "<group>"; };
+		BBB152172145EBED2B58E512 /* ReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewView.swift; sourceTree = "<group>"; };
+		E53600FA043BBD1803D4EBB1 /* RiftClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiftClient.swift; sourceTree = "<group>"; };
+		A3D90D6D951892333F5D3F72 /* SwapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwapView.swift; sourceTree = "<group>"; };
+		73B8450468885B1B65FA5162 /* SwapViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwapViewModel.swift; sourceTree = "<group>"; };
+		4C2EF086490D476EC9F382DA /* SwapperApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwapperApp.swift; sourceTree = "<group>"; };
+		BDDE7558A6403A54860ADEA3 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		A790BB479B2477E3A634A1EB /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B15A13ACECE86FF5B996CE6C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B399AED005822D37AB93402F /* Swapper.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Swapper.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		804DB52E2955449D2F091C7E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		9F1AB0E645247CA102A4E714 /* Swapper */ = {
+			isa = PBXGroup;
+			children = (
+				11388545BD3626AEA494CAFC /* AddressValidator.swift */,
+				72C684FDBDE720D632AAB3B9 /* Amount.swift */,
+				46513271EBB2E70A950A229C /* AssetPickerView.swift */,
+				F2E3A74F89CCA29940DA40A0 /* AssetRegistry.swift */,
+				F8470DBD62840DE89315D83D /* AwardsView.swift */,
+				3836D2C4A8EB8FF22479DD8F /* Components.swift */,
+				48E0F96C682DC1558B12A4D3 /* ContentView.swift */,
+				E849D731CABAA56CB746D3C3 /* DepositView.swift */,
+				CE8461D2231C42F4298F35DA /* GameStore.swift */,
+				C22586ABB49CABC9DB8DB398 /* Models.swift */,
+				C477E75141FBCE3BEC47BF3C /* QuestView.swift */,
+				A8CF9CF8F711A54B71256FF1 /* QuoteFlowView.swift */,
+				BBB152172145EBED2B58E512 /* ReviewView.swift */,
+				E53600FA043BBD1803D4EBB1 /* RiftClient.swift */,
+				A3D90D6D951892333F5D3F72 /* SwapView.swift */,
+				73B8450468885B1B65FA5162 /* SwapViewModel.swift */,
+				4C2EF086490D476EC9F382DA /* SwapperApp.swift */,
+				BDDE7558A6403A54860ADEA3 /* Theme.swift */,
+				A790BB479B2477E3A634A1EB /* Assets.xcassets */,
+				B15A13ACECE86FF5B996CE6C /* Info.plist */,
+			);
+			path = Swapper;
+			sourceTree = "<group>";
+		};
+		2F3A6B1E78F896718625FF06 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B399AED005822D37AB93402F /* Swapper.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		E90B6EA1D6012BF9A4FD7560 = {
+			isa = PBXGroup;
+			children = (
+				9F1AB0E645247CA102A4E714 /* Swapper */,
+				2F3A6B1E78F896718625FF06 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		AE49D1EBB1162A9A5DF0CE01 /* Swapper */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 354589B28580510B6EC24620 /* Build configuration list for PBXNativeTarget "Swapper" */;
+			buildPhases = (
+				D8E2B34C6803A5DAEDA2CB7E /* Sources */,
+				804DB52E2955449D2F091C7E /* Frameworks */,
+				00513FA0CE487262D0410603 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Swapper;
+			productName = Swapper;
+			productReference = B399AED005822D37AB93402F /* Swapper.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		CE0E1D1948EE494B21F1199A /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1400;
+				LastUpgradeCheck = 1400;
+				TargetAttributes = {
+					AE49D1EBB1162A9A5DF0CE01 = {
+						CreatedOnToolsVersion = 14.0;
+					};
+				};
+			};
+			buildConfigurationList = 1F4E3D13C2320EDA50221924 /* Build configuration list for PBXProject "Swapper" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = E90B6EA1D6012BF9A4FD7560;
+			productRefGroup = 2F3A6B1E78F896718625FF06 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				AE49D1EBB1162A9A5DF0CE01 /* Swapper */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		00513FA0CE487262D0410603 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7D1DBA83F5517888388F38D2 /* Assets.xcassets in Resources */,
+				372C5AB7F380508BA5961D24 /* Info.plist in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		D8E2B34C6803A5DAEDA2CB7E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1F22EAFBD26A5177C1510BE0 /* AddressValidator.swift in Sources */,
+				1478EC19427536B7391407A1 /* Amount.swift in Sources */,
+				875A7A05191BF4A2D05B6AF0 /* AssetPickerView.swift in Sources */,
+				32F9DE9F71EB68C092A74AE3 /* AssetRegistry.swift in Sources */,
+				20C50F53B31599F0A5397BEB /* AwardsView.swift in Sources */,
+				BC15E3C7B0A0A0CCEDEF9ABE /* Components.swift in Sources */,
+				8C9155BE6CFAC86E5231C0A3 /* ContentView.swift in Sources */,
+				56BBD021C4E375F84CF5FD2A /* DepositView.swift in Sources */,
+				9AB2A42A0D6D19BBA95403EA /* GameStore.swift in Sources */,
+				A875C0E1182E0FC8CFF4F3DF /* Models.swift in Sources */,
+				45AC494B8375C862B6887F18 /* QuestView.swift in Sources */,
+				EE69B8BAED600360EA015CCE /* QuoteFlowView.swift in Sources */,
+				37DD9F7560B9A931A269EB35 /* ReviewView.swift in Sources */,
+				3794B90A2CC9DD7515765DC3 /* RiftClient.swift in Sources */,
+				9D8FBD485186FA08432CF065 /* SwapView.swift in Sources */,
+				39042F76ACAF88CE1E365DD4 /* SwapViewModel.swift in Sources */,
+				80A7EE7B3B4AC8A7947DD520 /* SwapperApp.swift in Sources */,
+				ED3A0686984A0397FD21BF02 /* Theme.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		35D0387E8A36F09B2F1874B0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+								"DEBUG=1",
+								"$(inherited)",
+							);
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = -Onone;
+			};
+			name = Debug;
+		};
+		19B69E46700831D730A5F9AF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		ADCEC035C6F98F8FBC76DFAE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Swapper/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+								"$(inherited)",
+								"@executable_path/Frameworks",
+							);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.swapper.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		2C83AA7168667E76071B68EB /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Swapper/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+								"$(inherited)",
+								"@executable_path/Frameworks",
+							);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.swapper.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1F4E3D13C2320EDA50221924 /* Build configuration list for PBXProject "Swapper" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				35D0387E8A36F09B2F1874B0 /* Debug */,
+				19B69E46700831D730A5F9AF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		354589B28580510B6EC24620 /* Build configuration list for PBXNativeTarget "Swapper" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				ADCEC035C6F98F8FBC76DFAE /* Debug */,
+				2C83AA7168667E76071B68EB /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = CE0E1D1948EE494B21F1199A /* Project object */;
+}
