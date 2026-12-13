@@ -10,6 +10,7 @@ enum Preferences {
 struct SettingsView: View {
     @EnvironmentObject private var store: GameStore
     @EnvironmentObject private var model: SwapViewModel
+    @EnvironmentObject private var gas: GasTracker
     @EnvironmentObject private var market: MarketStore
     @EnvironmentObject private var walletStore: WalletStore
     @Environment(\.dismiss) private var dismiss
@@ -106,6 +107,7 @@ struct SettingsView: View {
             Button("Clear data", role: .destructive) {
                 guard store.activeOrder == nil else { return }
                 store.resetAll()
+                gas.clear()
                 market.removeAll()
                 walletStore.forgetBitcoinAddresses()
                 eraseHistory()

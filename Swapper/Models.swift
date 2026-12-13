@@ -54,12 +54,14 @@ struct QuoteRequest: Encodable, Equatable {
     let to: String
     let amountIn: String
     var quoteMode: String = "fast"
+    var includeCandidates: Bool?
     var integratorId: String? = "swapper"
 
     enum CodingKeys: String, CodingKey {
         case format, from, to
         case amountIn = "amount_in"
         case quoteMode = "quote_mode"
+        case includeCandidates = "include_candidates"
         case integratorId = "integrator_id"
     }
 }
@@ -95,12 +97,15 @@ struct QuoteResponse: Decodable, Hashable {
     let estimatedExecutionCost: String?
     let route: [RouteStep]
     let expiresAt: String
+    var candidates: RouteCandidates?
+    var format: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, from, to, route
+        case id, from, to, route, format
         case amountIn = "amount_in"
         case estimatedAmountOut = "estimated_amount_out"
         case estimatedExecutionCost = "estimated_execution_cost"
+        case candidates = "quote_candidates"
         case expiresAt = "expires_at"
     }
 

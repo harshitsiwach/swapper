@@ -31,6 +31,17 @@ struct Holding: Identifiable {
     }
 }
 
+extension WalletStore {
+    var portfolioScope: PortfolioScope {
+        var all = evmAccounts
+        if let bitcoin = bitcoinAccount { all.insert(bitcoin, at: 0) }
+        if let address = solana?.address, let sol = AssetRegistry.asset(id: "solana.sol") {
+            all.insert(WalletAccount(native: sol, address: address), at: 0)
+        }
+        return PortfolioScope(accounts: all, bitcoin: portfolioAddresses)
+    }
+}
+
 struct PortfolioView: View {
     @EnvironmentObject private var wallets: WalletStore
     @EnvironmentObject private var market: MarketStore
@@ -41,17 +52,8 @@ struct PortfolioView: View {
     @State private var editWatchlist = false
     @State private var showBitcoin = false
 
-    private var accounts: [WalletAccount] {
-        var all = wallets.evmAccounts
-        if let bitcoin = wallets.bitcoinAccount { all.insert(bitcoin, at: 0) }
-        if let address = wallets.solana?.address, let sol = AssetRegistry.asset(id: "solana.sol") {
-            all.insert(WalletAccount(native: sol, address: address), at: 0)
-        }
-        return all
-    }
-
     var body: some View {
-        let connected = accounts
+        let scope = wallets.portfolioScope
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
@@ -65,7 +67,7 @@ struct PortfolioView: View {
                             .brutalCard(fill: Palette.pink, radius: 22, shadow: 3)
                     }.buttonStyle(.plain).accessibilityIdentifier("price-alerts")
                 }
-                if connected.isEmpty {
+                if scope.accounts.isEmpty {
                     VStack(alignment: .leading, spacing: 14) {
                         HStack(spacing: 0) {
                             VStack(alignment: .leading, spacing: 6) {
@@ -78,7 +80,6 @@ struct PortfolioView: View {
                         ActionButton(title: "Connect wallet", symbol: "wallet.pass.fill", action: connect)
                     }.padding(18).brutalCard(fill: Palette.mint, radius: 24, shadow: 5)
                 } else {
-                    let scope = PortfolioScope(accounts: connected, bitcoin: wallets.portfolioAddresses)
                     HoldingsView(scope: scope, manageBitcoin: { showBitcoin = true }, swap: swap).id(scope)
                 }
                 markets
@@ -291,10 +292,21 @@ private struct HoldingsView: View {
         loading = true
         checkedAt = nil
         rows = []
+        await scope.readHoldings { rows.append($0) }
+        guard !Task.isCancelled else { return }
+        checkedAt = Date()
+        loading = false
+    }
+}
+
+extension PortfolioScope {
+    @MainActor
+    func readHoldings(matching include: (Asset) -> Bool = { _ in true }, receive: (Holding) -> Void) async {
         // Read at most one asset per network at a time. Rotate across RPCs so
         // one slow network doesn't block the other balances.
         var pending = accounts.map { account in
-            AssetRegistry.all.filter { $0.chain == account.id && $0.walletSupported }.map { ($0, account.address) }
+            AssetRegistry.all.filter { $0.chain == account.id && $0.walletSupported && include($0) }
+                .map { ($0, account.address) }
         }
         await withTaskGroup(of: Holding.self) { group in
             var busy = Set<String>()
@@ -307,7 +319,7 @@ private struct HoldingsView: View {
                 let (asset, owner) = batch.removeFirst()
                 if !batch.isEmpty { pending.append(batch) }
                 busy.insert(asset.chain)
-                group.addTask { [bitcoin = scope.bitcoin] in
+                group.addTask { [bitcoin] in
                     if asset.id == "bitcoin.btc", let bitcoin, bitcoin.account == owner {
                         let balance = try? await BitcoinRPC(fetch: RPCTransport.data).portfolio(bitcoin)
                         return Holding(asset: asset, balance: balance)
@@ -319,14 +331,11 @@ private struct HoldingsView: View {
             for _ in 0..<4 { enqueue() }
             for await row in group {
                 guard !Task.isCancelled else { group.cancelAll(); return }
-                rows.append(row)
+                receive(row)
                 busy.remove(row.asset.chain)
                 enqueue()
             }
         }
-        guard !Task.isCancelled else { return }
-        checkedAt = Date()
-        loading = false
     }
 }
 

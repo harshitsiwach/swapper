@@ -3,6 +3,7 @@ import SwiftUI
 struct DepositView: View {
     @ObservedObject var viewModel: SwapViewModel
     let localId: String
+    var repeatSwap: () -> Void
     @EnvironmentObject private var store: GameStore
     @EnvironmentObject private var wallets: WalletStore
     @Environment(\.dismiss) private var dismiss
@@ -15,6 +16,7 @@ struct DepositView: View {
     @State private var showManual = false
     @State private var unlock = false
     @State private var removeTracker = false
+    @State private var explaining = false
 
     var body: some View {
         NavigationStack {
@@ -23,6 +25,20 @@ struct DepositView: View {
                    let to = store.asset(id: order.toId) {
                     VStack(alignment: .leading, spacing: 20) {
                         summary(order, from: from, to: to)
+                        SwappyExplainButton(title: "Explain this status") { explaining = true }
+                            .sheet(isPresented: $explaining) {
+                                SwappyOrderExplanation(localID: localId, viewModel: viewModel)
+                            }
+                        if order.status == "delivered", order.trackingOnly != true, !from.custom, !to.custom {
+                            Button {
+                                if viewModel.repeatDelivered(order) { dismiss(); repeatSwap() }
+                            } label: {
+                                Label("Repeat with a fresh quote", systemImage: "arrow.clockwise")
+                                    .frame(maxWidth: .infinity)
+                            }.buttonStyle(.brutal(fill: Palette.cyan))
+                            Text("Reuses the pair and amount only. Review new addresses before creating another order.")
+                                .font(.footnote)
+                        }
                         if let receipt = SwapReceipt(order: order) {
                             NavigationLink { ReceiptPreview(receipt: receipt) } label: {
                                 Label("Preview shareable receipt", systemImage: "square.and.arrow.up")

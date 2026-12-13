@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		02B1ADEDCE0C402FF3CBE817 /* Transfers.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8524B305DD88E8123B1B95B /* Transfers.swift */; };
 		0315DE1FD600440F9B30AF91 /* TweetNacl in Frameworks */ = {isa = PBXBuildFile; productRef = 2F63F1B1DF55B81D8B39C37A /* TweetNacl */; };
+		050B434890C870F897FB8972 /* SwappyInsights.swift in Sources */ = {isa = PBXBuildFile; fileRef = 110010130DCEB55DCBA21D66 /* SwappyInsights.swift */; };
 		059F642D481AC68ACFBAAE31 /* SwapperApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B1990AC63103B3C7E166D87 /* SwapperApp.swift */; };
 		0B1F69A10E4A97B76662921A /* SolanaSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A0522DF5861DA4EBE9F44C4 /* SolanaSession.swift */; };
 		0C1783E034B5A4A641F20586 /* SolanaSwift in Frameworks */ = {isa = PBXBuildFile; productRef = 33A23629F305E12C51FCD2CD /* SolanaSwift */; };
@@ -16,10 +17,12 @@
 		11D1E0EDE4A1775E45500237 /* Amount.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8FF5E0533AF3F1D150AB14A /* Amount.swift */; };
 		11DD6CE51C2D5F557EA672DF /* secp256k1 in Frameworks */ = {isa = PBXBuildFile; productRef = 3B4DB8AD8FF8A87FB5278C25 /* secp256k1 */; };
 		16774E41AE9D2EC0C52E6401 /* PriceHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3D943A40C0705ED0F179989 /* PriceHistory.swift */; };
+		16DF6581F2BC08589756C29A /* Swappy.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA5AEE06D55FDEB4F044EDEA /* Swappy.swift */; };
 		1A9B8B3D9E076FBC43CE34E8 /* SwapAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 276527659A31931A4D791077 /* SwapAttributes.swift */; };
 		1B444859020A77DE873D4E33 /* ReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76BD5B61B4C9710D2CD0778F /* ReviewView.swift */; };
 		240FBC274C78E9FF09FDF21D /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 642C026034944207C8D9ADAF /* Models.swift */; };
 		261CDAFAC63B903AAA5FEB9F /* SwapUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74E3C89524415B71DF68CD9B /* SwapUpdates.swift */; };
+		2B718D9891693A8149B8471F /* GasTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C1B524222096452181C22E0 /* GasTracker.swift */; };
 		2D27E3C3EA5E0C27025FE742 /* MarketTile.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA021B0BCFAD52F5BD7ABF8A /* MarketTile.swift */; };
 		2D9503D162C68E1753899230 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82B19C882815F97556858A13 /* Components.swift */; };
 		2FF4137AE9AB337662FAFEF4 /* ChainRPC.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A4404B54BAD9FFF6FD564DC /* ChainRPC.swift */; };
@@ -47,21 +50,26 @@
 		8538C4872C0687816012E861 /* SwapGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = F978220560E0DC7F0707D0DD /* SwapGuide.swift */; };
 		8A64E625328AF2E92FB3E362 /* CoinbaseWalletSDK in Frameworks */ = {isa = PBXBuildFile; productRef = 3DEEF91CB913ED8563DB31E6 /* CoinbaseWalletSDK */; };
 		91BC64C74D66EB99EAD0DC97 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21C79BC4ED558937085E3946 /* ContentView.swift */; };
+		97B3A6BF9CB2A47FFD746AB0 /* SwappyQuestions.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF2C88BA69706BD855D62EFA /* SwappyQuestions.swift */; };
 		9919B4D0AA8FF885CE2624FD /* PriceAlertsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3C2948C09ABE0B9D8215659 /* PriceAlertsView.swift */; };
 		9ED558B244FD6792111DF37A /* OrderFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6465A15A6E1D318C56C68CD5 /* OrderFlowTests.swift */; };
 		A480410513083EA760A7068C /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC52A2AF5D08E7DCE73653AF /* Theme.swift */; };
 		A79A59621ED657572AC03EB5 /* RecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F6AD518768C1ABF5A3C39DC /* RecoveryTests.swift */; };
 		A82C8DC1CC35D48EA991D651 /* QuestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28768A5D6CEB219041DF8BAE /* QuestView.swift */; };
 		AA354703F26DC1C87D4B42E4 /* HistoryChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0E591250ED4C7B96D724166 /* HistoryChart.swift */; };
+		ACD127B25309C5677763150C /* RateComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2EAB880E021EA4422ECDD68 /* RateComparison.swift */; };
 		BA572E93BD9E293E92EEAF23 /* DepositView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7B34272137FA85352635EDB /* DepositView.swift */; };
 		C21E7E6D80A81E7B5D7B26AE /* PortfolioTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D46588C0043EB50CF73EB56A /* PortfolioTests.swift */; };
 		C41A753BCAFD3BFDB8D1B2D6 /* RemoteUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 520738519FD1846B41C033CE /* RemoteUpdates.swift */; };
+		C53F220270F952774642BAB2 /* SwappyVoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29E48198788F96AC1C3CDF7B /* SwappyVoice.swift */; };
 		C6ED7BBC02A4914D779EDECD /* Artwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C19194CED49886C397B878A /* Artwork.swift */; };
 		C83BABF25B959DFD49C8B6BE /* SwapUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F55E5E06DEAC5094834CD975 /* SwapUITests.swift */; };
 		CC904A188EF4E944C496D98B /* QuoteFlowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF7AB546546819F41B53EDAD /* QuoteFlowView.swift */; };
+		D5595DFB9588B3FABDD7F0E2 /* AddressScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A67E0B328C2BD8A913FC94D /* AddressScanner.swift */; };
 		D619323EAE2779F8AFCAAE74 /* PortfolioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72B45BC484BC7E987EF2CCE7 /* PortfolioView.swift */; };
 		D87E9C313CB8C11A8AAAAB31 /* ReferencePrices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7349EA86FEE2364B4CE53AC2 /* ReferencePrices.swift */; };
 		D95A42C9658FB29AA9DD8080 /* SwapAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 276527659A31931A4D791077 /* SwapAttributes.swift */; };
+		DA71203DCEA58823357877F4 /* SmarterSwapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C83320DE4A8C4670573DE2A2 /* SmarterSwapTests.swift */; };
 		E07204B57924773CFFBC85D0 /* Market.swift in Sources */ = {isa = PBXBuildFile; fileRef = 636502CD677DF239825F7E5C /* Market.swift */; };
 		E28AF54722085A7E27B1CC6F /* TokenDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1DA0D7CB4272C912F6E2499 /* TokenDetailView.swift */; };
 		E3491BD0C97DDD32BD884CE9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C67BEAB670BF5A2DC5EB3BC6 /* Assets.xcassets */; };
@@ -72,6 +80,7 @@
 		EDABAFA6754CE7676B5924E1 /* WalletConnectBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A87E5B032D3B532EDAE4DA /* WalletConnectBridge.swift */; };
 		EFC6A94731D0A51E8ED40102 /* SwapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 138A1DF052710FC06F6A5B80 /* SwapTests.swift */; };
 		F0A73DFA9FBC26AA73A56D70 /* MarketTile.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA021B0BCFAD52F5BD7ABF8A /* MarketTile.swift */; };
+		F30B6833A27BC73C52FF1734 /* SwappyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0869086A14297F7E72977726 /* SwappyView.swift */; };
 		F56D877674C73AA6C3EB2BCC /* SwapLiveWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32B6EDEB46F6D339AFE53A6B /* SwapLiveWidget.swift */; };
 		F7C5D4E5DE8856BCF20ECBE2 /* Recovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72BA1D2B29D9A30A7E6A9DE3 /* Recovery.swift */; };
 /* End PBXBuildFile section */
@@ -116,7 +125,10 @@
 
 /* Begin PBXFileReference section */
 		012AD99EE9FF90E3E48406EC /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		0869086A14297F7E72977726 /* SwappyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwappyView.swift; sourceTree = "<group>"; };
+		0A67E0B328C2BD8A913FC94D /* AddressScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddressScanner.swift; sourceTree = "<group>"; };
 		0CC13DE2ADFEFFB17FF31E97 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		110010130DCEB55DCBA21D66 /* SwappyInsights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwappyInsights.swift; sourceTree = "<group>"; };
 		138A1DF052710FC06F6A5B80 /* SwapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwapTests.swift; sourceTree = "<group>"; };
 		1B1990AC63103B3C7E166D87 /* SwapperApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwapperApp.swift; sourceTree = "<group>"; };
 		1F175E82CD48F0917125E653 /* MarketWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarketWidget.swift; sourceTree = "<group>"; };
@@ -125,6 +137,7 @@
 		276527659A31931A4D791077 /* SwapAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwapAttributes.swift; sourceTree = "<group>"; };
 		27BFD4CD986D1BACBA21709C /* SwapperUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SwapperUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		28768A5D6CEB219041DF8BAE /* QuestView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuestView.swift; sourceTree = "<group>"; };
+		29E48198788F96AC1C3CDF7B /* SwappyVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwappyVoice.swift; sourceTree = "<group>"; };
 		32B6EDEB46F6D339AFE53A6B /* SwapLiveWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwapLiveWidget.swift; sourceTree = "<group>"; };
 		3C19194CED49886C397B878A /* Artwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Artwork.swift; sourceTree = "<group>"; };
 		3F545AAFA000C4D69507A086 /* SwapReceipt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwapReceipt.swift; sourceTree = "<group>"; };
@@ -140,6 +153,7 @@
 		6465A15A6E1D318C56C68CD5 /* OrderFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrderFlowTests.swift; sourceTree = "<group>"; };
 		654001CAFAF5DAF74F12E310 /* AwardsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AwardsView.swift; sourceTree = "<group>"; };
 		661D43F3F2B7E51FC4BDAE93 /* Push.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Push.entitlements; sourceTree = "<group>"; };
+		6C1B524222096452181C22E0 /* GasTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GasTracker.swift; sourceTree = "<group>"; };
 		72B45BC484BC7E987EF2CCE7 /* PortfolioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortfolioView.swift; sourceTree = "<group>"; };
 		72BA1D2B29D9A30A7E6A9DE3 /* Recovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recovery.swift; sourceTree = "<group>"; };
 		7349EA86FEE2364B4CE53AC2 /* ReferencePrices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReferencePrices.swift; sourceTree = "<group>"; };
@@ -156,9 +170,11 @@
 		B8A95701B9BB0810DFB72FBF /* GameStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameStore.swift; sourceTree = "<group>"; };
 		B8FABB731A6BE957F045BB18 /* AddressValidator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddressValidator.swift; sourceTree = "<group>"; };
 		C0E591250ED4C7B96D724166 /* HistoryChart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryChart.swift; sourceTree = "<group>"; };
+		C2EAB880E021EA4422ECDD68 /* RateComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RateComparison.swift; sourceTree = "<group>"; };
 		C3C2948C09ABE0B9D8215659 /* PriceAlertsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PriceAlertsView.swift; sourceTree = "<group>"; };
 		C3D943A40C0705ED0F179989 /* PriceHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PriceHistory.swift; sourceTree = "<group>"; };
 		C67BEAB670BF5A2DC5EB3BC6 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		C83320DE4A8C4670573DE2A2 /* SmarterSwapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmarterSwapTests.swift; sourceTree = "<group>"; };
 		C8524B305DD88E8123B1B95B /* Transfers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Transfers.swift; sourceTree = "<group>"; };
 		C88B115A3BCF1BA9492015EB /* AssetPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssetPickerView.swift; sourceTree = "<group>"; };
 		D1DA0D7CB4272C912F6E2499 /* TokenDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TokenDetailView.swift; sourceTree = "<group>"; };
@@ -166,6 +182,7 @@
 		D46588C0043EB50CF73EB56A /* PortfolioTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortfolioTests.swift; sourceTree = "<group>"; };
 		D62C3A417221C31934E8B9DE /* LiveSwap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSwap.swift; sourceTree = "<group>"; };
 		D8FF5E0533AF3F1D150AB14A /* Amount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Amount.swift; sourceTree = "<group>"; };
+		DA5AEE06D55FDEB4F044EDEA /* Swappy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Swappy.swift; sourceTree = "<group>"; };
 		E4EE4310A4126A9B32EDB693 /* RiftClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiftClient.swift; sourceTree = "<group>"; };
 		E7C1EE8D52341645C00E516B /* Bitcoin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bitcoin.swift; sourceTree = "<group>"; };
 		E98033A8C2392E87D0A01292 /* SwapperLive.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SwapperLive.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -177,6 +194,7 @@
 		F7CEB5349FEB9E6753EB555C /* SwapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwapView.swift; sourceTree = "<group>"; };
 		F978220560E0DC7F0707D0DD /* SwapGuide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwapGuide.swift; sourceTree = "<group>"; };
 		FD648FC6A68FB740C0C54768 /* SwapperTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SwapperTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		FF2C88BA69706BD855D62EFA /* SwappyQuestions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwappyQuestions.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -229,6 +247,7 @@
 			isa = PBXGroup;
 			children = (
 				A10029F298C16DA8C613DEDD /* AddressBookView.swift */,
+				0A67E0B328C2BD8A913FC94D /* AddressScanner.swift */,
 				B8FABB731A6BE957F045BB18 /* AddressValidator.swift */,
 				D8FF5E0533AF3F1D150AB14A /* Amount.swift */,
 				3C19194CED49886C397B878A /* Artwork.swift */,
@@ -242,6 +261,7 @@
 				21C79BC4ED558937085E3946 /* ContentView.swift */,
 				F7B34272137FA85352635EDB /* DepositView.swift */,
 				B8A95701B9BB0810DFB72FBF /* GameStore.swift */,
+				6C1B524222096452181C22E0 /* GasTracker.swift */,
 				C0E591250ED4C7B96D724166 /* HistoryChart.swift */,
 				012AD99EE9FF90E3E48406EC /* Info.plist */,
 				D62C3A417221C31934E8B9DE /* LiveSwap.swift */,
@@ -254,6 +274,7 @@
 				661D43F3F2B7E51FC4BDAE93 /* Push.entitlements */,
 				28768A5D6CEB219041DF8BAE /* QuestView.swift */,
 				AF7AB546546819F41B53EDAD /* QuoteFlowView.swift */,
+				C2EAB880E021EA4422ECDD68 /* RateComparison.swift */,
 				72BA1D2B29D9A30A7E6A9DE3 /* Recovery.swift */,
 				5F147F9CFB0D3FC6CEB54B2B /* RecoveryView.swift */,
 				520738519FD1846B41C033CE /* RemoteUpdates.swift */,
@@ -264,6 +285,11 @@
 				F978220560E0DC7F0707D0DD /* SwapGuide.swift */,
 				4CDA6C856D54AF08121ADD2E /* SwapJourney.swift */,
 				1B1990AC63103B3C7E166D87 /* SwapperApp.swift */,
+				DA5AEE06D55FDEB4F044EDEA /* Swappy.swift */,
+				110010130DCEB55DCBA21D66 /* SwappyInsights.swift */,
+				FF2C88BA69706BD855D62EFA /* SwappyQuestions.swift */,
+				0869086A14297F7E72977726 /* SwappyView.swift */,
+				29E48198788F96AC1C3CDF7B /* SwappyVoice.swift */,
 				3F545AAFA000C4D69507A086 /* SwapReceipt.swift */,
 				74E3C89524415B71DF68CD9B /* SwapUpdates.swift */,
 				F7CEB5349FEB9E6753EB555C /* SwapView.swift */,
@@ -284,6 +310,7 @@
 				6465A15A6E1D318C56C68CD5 /* OrderFlowTests.swift */,
 				D46588C0043EB50CF73EB56A /* PortfolioTests.swift */,
 				4F6AD518768C1ABF5A3C39DC /* RecoveryTests.swift */,
+				C83320DE4A8C4670573DE2A2 /* SmarterSwapTests.swift */,
 				138A1DF052710FC06F6A5B80 /* SwapTests.swift */,
 			);
 			path = SwapperTests;
@@ -480,6 +507,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				385739D35FE913C4D6E96740 /* AddressBookView.swift in Sources */,
+				D5595DFB9588B3FABDD7F0E2 /* AddressScanner.swift in Sources */,
 				0FDBF6E44F372D27816200B4 /* AddressValidator.swift in Sources */,
 				11D1E0EDE4A1775E45500237 /* Amount.swift in Sources */,
 				C6ED7BBC02A4914D779EDECD /* Artwork.swift in Sources */,
@@ -492,6 +520,7 @@
 				91BC64C74D66EB99EAD0DC97 /* ContentView.swift in Sources */,
 				BA572E93BD9E293E92EEAF23 /* DepositView.swift in Sources */,
 				8105CE565E653C3B832958A0 /* GameStore.swift in Sources */,
+				2B718D9891693A8149B8471F /* GasTracker.swift in Sources */,
 				AA354703F26DC1C87D4B42E4 /* HistoryChart.swift in Sources */,
 				7409A27F28BEFB6768F93418 /* LiveSwap.swift in Sources */,
 				E07204B57924773CFFBC85D0 /* Market.swift in Sources */,
@@ -503,6 +532,7 @@
 				16774E41AE9D2EC0C52E6401 /* PriceHistory.swift in Sources */,
 				A82C8DC1CC35D48EA991D651 /* QuestView.swift in Sources */,
 				CC904A188EF4E944C496D98B /* QuoteFlowView.swift in Sources */,
+				ACD127B25309C5677763150C /* RateComparison.swift in Sources */,
 				F7C5D4E5DE8856BCF20ECBE2 /* Recovery.swift in Sources */,
 				3E60353C6BC5A13C88B62CF8 /* RecoveryView.swift in Sources */,
 				600C61DA00C8DDA1AD591C64 /* ReferencePrices.swift in Sources */,
@@ -519,6 +549,11 @@
 				62B2DFB0B3816FD12A7F9183 /* SwapView.swift in Sources */,
 				E9E4F633129285AE1E802FCC /* SwapViewModel.swift in Sources */,
 				059F642D481AC68ACFBAAE31 /* SwapperApp.swift in Sources */,
+				16DF6581F2BC08589756C29A /* Swappy.swift in Sources */,
+				050B434890C870F897FB8972 /* SwappyInsights.swift in Sources */,
+				97B3A6BF9CB2A47FFD746AB0 /* SwappyQuestions.swift in Sources */,
+				F30B6833A27BC73C52FF1734 /* SwappyView.swift in Sources */,
+				C53F220270F952774642BAB2 /* SwappyVoice.swift in Sources */,
 				A480410513083EA760A7068C /* Theme.swift in Sources */,
 				E28AF54722085A7E27B1CC6F /* TokenDetailView.swift in Sources */,
 				02B1ADEDCE0C402FF3CBE817 /* Transfers.swift in Sources */,
@@ -543,6 +578,7 @@
 				9ED558B244FD6792111DF37A /* OrderFlowTests.swift in Sources */,
 				C21E7E6D80A81E7B5D7B26AE /* PortfolioTests.swift in Sources */,
 				A79A59621ED657572AC03EB5 /* RecoveryTests.swift in Sources */,
+				DA71203DCEA58823357877F4 /* SmarterSwapTests.swift in Sources */,
 				EFC6A94731D0A51E8ED40102 /* SwapTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -39,3 +39,14 @@ Order references can restore tracking-only entries, never permission to deposit.
 Settings includes network-specific contacts, display preferences, recovery and
 support. Token favorites are distinct from saved pairs. Public RPC backups apply
 only to reads, not order creation, signatures or broadcasts. Plasma retains one provider.
+
+Swappy uses optional iOS 26 Foundation Models guided extraction or local
+commands. Drafts never contain addresses or authorise transactions. Optimal
+review compares successful candidates and fresh reference prices. Gas targets
+are local, independent of server price alerts. Camera QR intake accepts addresses
+only. Repeat is restricted to delivered, non-recovered orders and starts a new quote.
+
+Swappy reuses PortfolioScope for explicit, privacy-gated balance checks.
+Explanations read existing quotes and recorded order status, not model
+predictions. Voice uses optional on-device English recognition and an editable
+transcript. Simulator testing exercises the keyboard fallback only.

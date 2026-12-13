@@ -27,6 +27,7 @@ final class SwapViewModel: ObservableObject {
     @Published private(set) var quoteLoading: Bool = false
     @Published private(set) var quoteError: RiftError?
     @Published private(set) var quoteMode: String = "fast"
+    @Published private(set) var draftVersion = 0
 
     @Published var toasts: [Toast] = []
     @Published var celebration: Bool = false
@@ -51,6 +52,22 @@ final class SwapViewModel: ObservableObject {
         if pair.fromId != fromId { amount = "" }
         fromId = pair.fromId
         toId = pair.toId
+    }
+
+    func repeatDelivered(_ order: LocalOrder) -> Bool {
+        guard order.status == "delivered", order.trackingOnly != true,
+              let from = AssetRegistry.asset(id: order.fromId), let to = AssetRegistry.asset(id: order.toId),
+              from != to, let value = Amounts.canonical(order.amountIn) else { return false }
+        useDraft(SwapDraft(from: from, to: to, amount: value))
+        return true
+    }
+
+    func useDraft(_ draft: SwapDraft) {
+        invalidate()
+        selectPair(draft.pair)
+        amount = draft.amount
+        // A repeat of the currently selected amount must still start a new quote.
+        draftVersion += 1
     }
 
     func addToast(_ type: Toast.ToastType, _ message: String) {
@@ -96,6 +113,7 @@ final class SwapViewModel: ObservableObject {
     func fetchQuote(mode: String) async {
         guard var request = quoteInput, !creating, !Task.isCancelled else { return }
         request.quoteMode = mode
+        request.includeCandidates = mode == "optimal" ? true : nil
         let seq = UUID()
         quoteSeq = seq
         quoteLoading = true
@@ -106,7 +124,8 @@ final class SwapViewModel: ObservableObject {
         do {
             let result = try await client.createQuote(request)
             guard seq == quoteSeq, !Task.isCancelled else { return }
-            guard AssetRegistry.sameID(result.from, request.from), AssetRegistry.sameID(result.to, request.to),
+            guard (result.format ?? "formatted") == request.format,
+                  AssetRegistry.sameID(result.from, request.from), AssetRegistry.sameID(result.to, request.to),
                   Amounts.canonical(result.amountIn) == request.amountIn, Amounts.isValid(result.estimatedAmountOut),
                   !result.id.isEmpty, (result.expiresDate ?? .distantPast) > Date() else {
                 throw RiftError.decoding("Rift returned a different or expired quote. Refresh before continuing.")

@@ -114,6 +114,10 @@ struct BitcoinRPC {
         }
     }
 
+    func recommendedRate() async throws -> UInt64 {
+        try await read { host in try await feeRate(host) }
+    }
+
     private func feeRate(_ host: String) async throws -> UInt64 {
         if host == primary {
             let rates: Rates = try await get(host, "v1/fees/recommended")

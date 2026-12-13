@@ -10,7 +10,9 @@ struct ReviewView: View {
     @State private var creating = false
     @State private var walletAsset: Asset?
     @State private var book: AddressField?
+    @State private var scanning: AddressField?
     @State private var error: RiftError?
+    @State private var explaining = false
     @FocusState private var focused: Bool
     private enum AddressField: String, Identifiable {
         case receive, refund
@@ -33,8 +35,10 @@ struct ReviewView: View {
                             } else if let quote = viewModel.quote {
                                 AssetLine(asset: to, amount: quote.estimatedAmountOut, label: "Estimated receipt", showReference: true)
                                 RouteDetails(quote: quote, destination: to)
+                                RateComparison(quote: quote, destination: to)
                                 Divider()
                                 QuoteCosts(quote: quote, destination: to)
+                                SwappyExplainButton(title: "Explain this quote") { focused = false; explaining = true }
                             } else if let issue = viewModel.quoteError {
                                 Text(issue.friendlyMessage).foregroundStyle(Palette.danger)
                             }
@@ -78,6 +82,14 @@ struct ReviewView: View {
                 ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { focused = false } }
             }
             .sheet(item: $walletAsset) { asset in WalletView(preferred: asset) }
+            .sheet(isPresented: $explaining) { SwappyInsights(question: .quote, viewModel: viewModel) }
+            .sheet(item: $scanning) { field in
+                if let asset = field == .receive ? viewModel.toAsset : viewModel.fromAsset {
+                    AddressScanner(asset: asset) { address in
+                        if field == .receive { toAddress = address } else { refundAddress = address }
+                    }
+                }
+            }
             .sheet(item: $book) { field in
                 if let asset = field == .receive ? viewModel.toAsset : viewModel.fromAsset {
                     NavigationStack {
@@ -99,6 +111,12 @@ struct ReviewView: View {
             HStack {
                 Text(title).font(.headline)
                 Spacer()
+                Button { focused = false; scanning = field } label: {
+                    Image(systemName: "qrcode.viewfinder").font(.title2)
+                        .frame(width: 44, height: 44).brutalCard(fill: Palette.yellow, radius: 14, shadow: 2)
+                }
+                .accessibilityLabel("Scan address for \(title)")
+                .accessibilityIdentifier("scan-\(field.rawValue)")
                 Button { focused = false; book = field } label: {
                     Image(systemName: "person.crop.rectangle.stack.fill").font(.title3)
                         .frame(width: 44, height: 44).brutalCard(fill: Palette.mint, radius: 14, shadow: 2)

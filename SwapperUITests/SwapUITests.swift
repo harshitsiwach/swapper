@@ -18,6 +18,92 @@ final class SwapUITests: XCTestCase {
     }
 
     @MainActor
+    func testSwappyReadOnlyToolsLeaveTheDraftAlone() {
+        let app = launch()
+        let ask = app.buttons["ask-swappy"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 6))
+        if !ask.isHittable { app.swipeUp() }
+        ask.tap()
+        XCTAssertTrue(app.buttons["swappy-voice"].waitForExistence(timeout: 5))
+        capture("Swappy tools")
+        app.buttons["swappy-example"].tap()
+        app.buttons["swappy-voice"].tap()
+        XCTAssertTrue(app.buttons["voice-close"].waitForExistence(timeout: 4))
+        capture("Voice input")
+        app.buttons["voice-close"].tap()
+        app.buttons["swappy-portfolio"].tap()
+        XCTAssertTrue(app.buttons["swappy-done"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["swappy-apply"].exists)
+        capture("Swappy balances")
+        app.buttons["swappy-done"].tap()
+        app.buttons["swappy-explain"].tap()
+        XCTAssertTrue(app.buttons["swappy-done"].waitForExistence(timeout: 4))
+        capture("Swappy explanation")
+        app.buttons["swappy-done"].tap()
+        let field = app.descendants(matching: .any)["swappy-input"]
+        XCTAssertEqual(field.value as? String, "Swap 100 USDC on Base to SOL on Solana")
+        app.buttons["swappy-clear"].tap()
+        field.tap()
+        field.typeText("Explain fees")
+        app.buttons["swappy-ask"].tap()
+        XCTAssertTrue(app.buttons["swappy-done"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["swappy-apply"].exists)
+    }
+
+    @MainActor
+    func testSwappyDraftAndGasTools() throws {
+        let app = launch()
+        let ask = app.buttons["ask-swappy"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 6))
+        if !ask.isHittable { app.swipeUp() }
+        ask.tap()
+        XCTAssertTrue(app.buttons["swappy-example"].waitForExistence(timeout: 5))
+        capture("Swappy page")
+        app.buttons["swappy-about"].tap()
+        XCTAssertTrue(app.staticTexts["How I work"].waitForExistence(timeout: 4))
+        app.buttons["Got it"].tap()
+        XCTAssertTrue(app.staticTexts["How I work"].waitForNonExistence(timeout: 4))
+        app.buttons["swappy-more"].tap()
+        let pick = app.buttons["swappy-pick-0"]
+        XCTAssertTrue(pick.wait(for: \.label, toEqual: "Swap 25 USDC on Base to ETH on Ethereum", timeout: 4))
+        pick.tap()
+        app.buttons["swappy-prepare"].tap()
+        XCTAssertTrue(app.buttons["swappy-edit"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["25 USDC"].exists)
+        app.buttons["swappy-edit"].tap()
+        app.buttons["swappy-clear"].tap()
+        let field = app.descendants(matching: .any)["swappy-input"]
+        field.tap()
+        field.typeText("Swap 1 ETH to SOL")
+        capture("Swappy typing")
+        app.buttons["swappy-prepare"].tap()
+        XCTAssertTrue(app.staticTexts["One more detail"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["swappy-apply"].exists)
+        capture("Swappy correction")
+        app.buttons["swappy-edit"].tap()
+        app.buttons["swappy-clear"].tap()
+        app.buttons["swappy-example"].tap()
+        app.buttons["swappy-prepare"].tap()
+        let apply = app.buttons["swappy-apply"]
+        XCTAssertTrue(apply.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["Create order"].exists)
+        capture("Swappy draft")
+        apply.tap()
+        XCTAssertTrue(app.textFields["send-amount"].waitForExistence(timeout: 4))
+        XCTAssertEqual(app.textFields["send-amount"].value as? String, "100")
+        XCTAssertTrue(app.buttons["pick-send"].label.contains("Base"))
+        XCTAssertTrue(app.buttons["pick-receive"].label.contains("Solana"))
+        let gas = app.buttons["gas-tracker"]
+        if !gas.isHittable { app.swipeUp() }
+        gas.tap()
+        XCTAssertTrue(app.buttons["gas-base"].waitForExistence(timeout: 4))
+        app.buttons["gas-base"].tap()
+        XCTAssertTrue(app.textFields["gas-limit"].waitForExistence(timeout: 4))
+        capture("Gas targets")
+        app.buttons["Done"].tap()
+    }
+
+    @MainActor
     func testMarketDeepLinkOpensDetailsWithoutChangingAmount() throws {
         let app = launch()
         let amount = app.textFields["send-amount"]
@@ -296,6 +382,21 @@ final class SwapUITests: XCTestCase {
         XCTAssertTrue(route.exists)
         XCTAssertTrue(app.staticTexts["included-costs"].exists)
         capture("Optimal review")
+        app.buttons["Explain this quote"].tap()
+        XCTAssertTrue(app.staticTexts["Your route"].waitForExistence(timeout: 5))
+        app.buttons["swappy-done"].tap()
+        XCTAssertTrue(app.staticTexts["Your route"].waitForNonExistence(timeout: 4))
+        XCTAssertFalse(create.isEnabled)
+        let compare = app.buttons["compare-routes"]
+        if compare.exists {
+            compare.tap()
+            app.swipeUp()
+            capture("Route comparison")
+            compare.tap()
+        }
+        app.buttons["scan-receive"].tap()
+        XCTAssertTrue(app.navigationBars["Scan wallet"].waitForExistence(timeout: 4))
+        app.buttons["Cancel"].tap()
         app.buttons["book-receive"].tap()
         XCTAssertTrue(app.staticTexts["Base only"].waitForExistence(timeout: 4))
         app.buttons["Close"].tap()

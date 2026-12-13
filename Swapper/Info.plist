@@ -6,6 +6,12 @@
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan a wallet address for the receiving or refund network. Images stay on this device.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Record a spoken request only when you tap Start listening in Swappy.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Transcribe spoken requests on this device so you can review and edit the text.</string>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array><string>$(PRODUCT_BUNDLE_IDENTIFIER).refresh</string></array>
 	<key>UIBackgroundModes</key>

@@ -14,6 +14,8 @@ struct SwapView: View {
     @FocusState private var editing: Bool
     @State private var picker: Side?
     @State private var showingPairs = false
+    @State private var showingGas = false
+    @State private var showingSwappy = false
     @State private var reviewing = false
     @State private var created: String?
     @State private var rotation = 0.0
@@ -31,7 +33,7 @@ struct SwapView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 12) {
+            VStack(spacing: 9) {
                 if let from = viewModel.fromAsset, let to = viewModel.toAsset {
                     LevelBanner(xp: store.xp, mood: viewModel.quoteLoading ? .looking :
                                     viewModel.quoteError != nil ? .concerned : .happy)
@@ -45,6 +47,19 @@ struct SwapView: View {
                     }
                     .brutalCard(fill: .white, radius: 25, shadow: 5)
                     QuoteFlowView(viewModel: viewModel) { editing = false; reviewing = true }
+                    HStack(spacing: 12) {
+                        Button { editing = false; showingSwappy = true } label: {
+                            HStack(spacing: 6) {
+                                Image("SwappyHello").resizable().scaledToFit().frame(width: 36).accessibilityHidden(true)
+                                Text("Ask Swappy")
+                            }.frame(maxWidth: .infinity, minHeight: 44)
+                                .brutalCard(fill: Palette.cyan, radius: 16, shadow: 2)
+                        }.accessibilityIdentifier("ask-swappy")
+                        Button { editing = false; showingGas = true } label: {
+                            Label("Gas tracker", systemImage: "fuelpump.fill").frame(maxWidth: .infinity, minHeight: 44)
+                                .brutalCard(fill: Palette.card, radius: 16, shadow: 2)
+                        }.accessibilityIdentifier("gas-tracker")
+                    }.font(.display(16)).buttonStyle(.plain)
                     if let order = store.activeOrder {
                         Button { onOpenDeposit(order.localId) } label: {
                             HStack {
@@ -65,8 +80,15 @@ struct SwapView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .scrollBounceBehavior(.basedOnSize)
-        .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { editing = false } } }
-        .task(id: viewModel.quoteInput) {
+        .toolbar {
+            if editing {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { editing = false }
+                }
+            }
+        }
+        .task(id: QuoteKey(input: viewModel.quoteInput, revision: viewModel.draftVersion)) {
             guard viewModel.quoteInput != nil, !reviewing,
                   (viewModel.quote?.expiresDate ?? .distantPast) <= Date() else { return }
             if editing {
@@ -76,6 +98,10 @@ struct SwapView: View {
             await viewModel.fetchQuote(mode: "fast")
         }
         .task(id: balanceKey) { await loadBalance() }
+        .sheet(isPresented: $showingGas) { GasView() }
+        .fullScreenCover(isPresented: $showingSwappy) {
+            SwappyView(viewModel: viewModel)
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 reloadBalance += 1
@@ -113,6 +139,11 @@ struct SwapView: View {
         }) {
             ReviewView(viewModel: viewModel) { created = $0.localId }
         }
+    }
+
+    private struct QuoteKey: Equatable {
+        let input: QuoteRequest?
+        let revision: Int
     }
 
     private func sendPanel(_ asset: Asset) -> some View {
@@ -157,11 +188,11 @@ struct SwapView: View {
             }
             if owner != nil && !hidden { network(asset) }
         }
-        .padding(18).padding(.bottom, 13).background(Color.white)
+        .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 25).background(Color.white)
     }
 
     private func receivePanel(_ asset: Asset) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text("YOU RECEIVE").font(.mono(13)).tracking(0.8)
                 Spacer(); network(asset)
@@ -187,7 +218,7 @@ struct SwapView: View {
                 Text("1 \(from.ticker) ≈ \(rate) \(asset.ticker)").font(.mono(13)).lineLimit(1).minimumScaleFactor(0.75)
             } else { Text("Estimated output").font(.mono(13)).foregroundStyle(Palette.muted) }
         }
-        .padding(18).padding(.top, 18).background(Palette.mint)
+        .padding(.horizontal, 18).padding(.top, 31).padding(.bottom, 14).background(Palette.mint)
     }
 
     private func network(_ asset: Asset) -> some View {

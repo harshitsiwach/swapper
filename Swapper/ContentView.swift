@@ -4,6 +4,7 @@ struct ContentView: View {
     @EnvironmentObject var store: GameStore
     @EnvironmentObject var viewModel: SwapViewModel
     @EnvironmentObject private var market: MarketStore
+    @EnvironmentObject private var gas: GasTracker
     @EnvironmentObject private var remote: RemoteUpdates
     @EnvironmentObject private var wallets: WalletStore
     @Environment(\.scenePhase) private var scene
@@ -61,6 +62,16 @@ struct ContentView: View {
                 await market.refresh()
                 do { try await Task.sleep(for: .seconds(60)) } catch { return }
             }
+        }
+        .task(id: scene) {
+            guard scene == .active else { return }
+            while !Task.isCancelled {
+                await gas.refresh(gas.active)
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            }
+        }
+        .onChange(of: gas.lastHit) { _, message in
+            if let message { viewModel.addToast(.success, message) }
         }
         .task(id: scene) {
             guard scene == .active else { return }
@@ -129,7 +140,7 @@ struct ContentView: View {
             }
         }
         .sheet(item: depositBinding) { wrapper in
-            DepositView(viewModel: viewModel, localId: wrapper.id)
+            DepositView(viewModel: viewModel, localId: wrapper.id, repeatSwap: { tab = 0 })
                 .presentationDetents([.large])
         }
     }

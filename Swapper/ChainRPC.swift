@@ -134,7 +134,10 @@ enum ChainRPC {
     }
 
     private static func call<T: Decodable>(_ node: Node, _ method: String, _ params: [Any]) async throws -> T {
-        guard let url = URL(string: "https://" + node.host) else { throw WalletError.rpc }
+        // URLSession reports "/" for an empty HTTP path. Canonicalise before
+        // sending so the strict response URL check still rejects redirects.
+        let endpoint = node.host.contains("/") ? node.host : node.host + "/"
+        guard let url = URL(string: "https://" + endpoint) else { throw WalletError.rpc }
         var request = URLRequest(url: url, timeoutInterval: method == "sendTransaction" ? 15 : 8)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -164,6 +167,28 @@ enum ChainRPC {
                 guard hash == "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d" else { throw WalletError.network }
             }
             return try await operation(node)
+        }
+    }
+
+    static func feeRate(_ chain: String, fetch: @escaping RPCTransport.Fetch = RPCTransport.data) async throws -> UInt64 {
+        if chain == "bitcoin" {
+            let value = try await BitcoinRPC(fetch: fetch).recommendedRate()
+            guard value > 0 else { throw WalletError.rpc }
+            return value
+        }
+        return try await read(chain, fetch: fetch) { node in
+            if chain == "solana" {
+                struct Sample: Decodable { let prioritizationFee: UInt64 }
+                let samples: [Sample] = try await call(node, "getRecentPrioritizationFees", [])
+                let values = samples.map(\.prioritizationFee).sorted()
+                guard !values.isEmpty else { throw WalletError.rpc }
+                return values[values.count / 2]
+            }
+            let raw: String = try await call(node, "eth_gasPrice", [])
+            guard raw.hasPrefix("0x"), let value = UInt64(raw.dropFirst(2), radix: 16), value > 0 else {
+                throw WalletError.rpc
+            }
+            return value
         }
     }
 

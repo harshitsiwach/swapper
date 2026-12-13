@@ -47,6 +47,26 @@ final class OrderFlowTests: XCTestCase {
         SwapViewModel(store: GameStore(defaults: UserDefaults(suiteName: UUID().uuidString)!), client: router)
     }
 
+    func testRepeatRequiresDeliveredNonRecoveredAndInvalidatesIdenticalQuote() async throws {
+        let router = TestRouter()
+        let vm = model(router)
+        await vm.fetchQuote(mode: "optimal")
+        var order = try await vm.createOrder(reviewedID: "quote", toAddress: recipient, refundAddress: nil)
+        XCTAssertFalse(vm.repeatDelivered(order))
+        order.status = "delivered"
+        order.trackingOnly = true
+        XCTAssertFalse(vm.repeatDelivered(order))
+        order.trackingOnly = false
+        await vm.fetchQuote(mode: "optimal")
+        XCTAssertNotNil(vm.quote)
+        XCTAssertTrue(vm.repeatDelivered(order))
+        XCTAssertNil(vm.quote)
+        XCTAssertEqual(vm.quoteInput?.amountIn, order.amountIn)
+        XCTAssertEqual(vm.quoteInput?.from, order.fromId)
+        XCTAssertEqual(vm.quoteInput?.to, order.toId)
+        XCTAssertEqual(router.created, 1)
+    }
+
     func testLiveActivityReflectsConfirmedStateAndHidesSensitiveData() async throws {
         let vm = model(TestRouter())
         await vm.fetchQuote(mode: "optimal")

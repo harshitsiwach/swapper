@@ -7,6 +7,7 @@ final class SwapUpdates: NSObject, UIApplicationDelegate, UNUserNotificationCent
     let store = GameStore()
     lazy var model = SwapViewModel(store: store)
     let market = MarketStore()
+    let gas = GasTracker()
     lazy var remote = RemoteUpdates(market: market, store: store)
     private let identifier = (Bundle.main.bundleIdentifier ?? "com.swapper.ios") + ".refresh"
 
@@ -37,13 +38,14 @@ final class SwapUpdates: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     private func refreshAlerts() async {
+        await gas.refresh(gas.active, background: true)
         if market.hasActiveAlerts { await market.refresh(force: true, background: true) }
     }
 
     func schedule() {
         let scheduler = BGTaskScheduler.shared
         scheduler.cancel(taskRequestWithIdentifier: identifier)
-        guard market.hasActiveAlerts || !LiveSwap.trackedIDs.isEmpty else { return }
+        guard market.hasActiveAlerts || !gas.active.isEmpty || !LiveSwap.trackedIDs.isEmpty else { return }
         let request = BGAppRefreshTaskRequest(identifier: identifier)
         request.earliestBeginDate = Date().addingTimeInterval(15 * 60)
         // iOS may decline or defer this; foreground refresh is independent.

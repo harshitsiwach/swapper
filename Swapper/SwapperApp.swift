@@ -28,6 +28,7 @@ struct SwapperApp: App {
                     .environmentObject(updates.store)
                     .environmentObject(updates.model)
                     .environmentObject(updates.market)
+                    .environmentObject(updates.gas)
                     .environmentObject(updates.remote)
                     .environmentObject(wallets)
             }

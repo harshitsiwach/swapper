@@ -9,6 +9,60 @@ branch; the React/Vite client is on `web`. No WebView or JS build is needed.
 2. Run the **Swapper** scheme in an iPhone simulator for quotes, routing, address entry and history. Simulator images do not include real mobile wallets.
 3. For a device, select your signing team and a unique bundle ID in Signing & Capabilities. Install your wallet apps on the phone and run from Xcode. Use a unique registered callback scheme for a public distribution; the development scheme is `swapper-ios://`.
 
+## Smarter swapping
+
+- **Ask Swappy** on Swap opens a dedicated editor. Try `Swap 100 USDC on Base
+  to SOL on Solana` or tap a quick pick to fill it in. **More** cycles through
+  examples, and **On device** describes the current engine. Tap **Prepare draft**
+  to review the tokens, networks and amount. Choose **Edit request** to revise
+  it or **Get live quote** to continue. No wallet, order or signing action is available to the model.
+  The normal optimal review, address checks and separate wallet approval still
+  apply. The app does not log or save prompts.
+- **Voice input** is optional. On a device with local English speech support,
+  tap the microphone, then **Start listening**. Review the transcript, move
+  it into the editor and correct amounts, symbols or networks. Dictation
+  never submits a request. No cloud speech fallback is used. The simulator
+  and unsupported devices retain keyboard input.
+- **My portfolio**: try `How much Bitcoin do I own?`, `Show my stablecoins`
+  or `Largest network`. Confirm **Check balances** before Swappy reads
+  public addresses through the portfolio providers. Hide balances in Settings
+  blocks this check. Totals and comparisons require complete balances and
+  fresh prices. Responses stay in memory and are not sent to a model.
+- **Explain quote** and `Explain fees` use the current unexpired estimate on
+  Swap, not unquoted editor text. Review also offers **Explain this quote**.
+  In Activity, open an order and tap **Explain this status** to interpret
+  the last recorded update. A wallet handoff is not proof of a payment.
+- Build with an iOS 26+ SDK for Foundation Models. On eligible iOS 26+ devices
+  with the system model ready, guided extraction supports questions such as
+  `How much SOL would I get for 100 USDC on Base?`. On iOS 17+, simple local
+  commands also work without a model. Use tickers and specify networks for
+  ambiguous tokens. No dollar conversions or addresses in prompts. Only
+  built-in assets with known source precision are eligible.
+- **Review swap** requests Rift's optional diagnostics only for optimal quotes.
+  Compare distinct successful estimates for the same input, not graph rankings.
+  The best-rate difference is net output versus the next estimate, not a
+  guaranteed saving. Only the selected quote can create an order. Price impact
+  is the signed difference in output value from the Coinbase reference, including
+  route costs but not wallet gas. It is hidden with USD estimates and unavailable
+  for unsupported or stale prices. It does not measure isolated pool slippage.
+- Scan a receiving or refund QR during review. Address-only Bitcoin, Solana
+  and Ethereum URIs are supported. Check network and ownership yourself: a
+  bare EVM address cannot identify a chain. Payment parameters are rejected.
+  Repeating a delivered, non-recovered swap starts a fresh quote with no
+  recipient, deposit address or transaction carried over.
+- **Gas tracker** checks registered EVM networks (gwei), Bitcoin (sat/vB)
+  and Solana (median recent priority fee in micro-lamports per compute unit).
+  Rates are not complete transaction fees. A local target fires once at or
+  below its threshold. Open-app polling runs about once a minute. Background
+  App Refresh is opportunistic and banners require permission. No server
+  monitors gas targets. Use Reset local data to clear all targets.
+
+Before release, test camera access, device model availability, extraction,
+fallback and notification delivery on a signed physical phone. Simulators
+exercise the local command path, not model quality. Set `TEST_RUNNER_LIVE_RATES=1`
+for public fee provider checks or `TEST_RUNNER_LIVE_LOCAL_MODEL=1` on a supported
+physical iPhone for a structured extraction check.
+
 ## First swap tutorial
 
 On first launch, try a sample ETH-to-USDC swap or skip straight to live quotes.
