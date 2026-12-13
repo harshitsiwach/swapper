@@ -50,6 +50,8 @@ data class SwapPair(val from: Asset, val to: Asset) {
     }
 }
 
+data class SwapDraft(val pair: SwapPair, val amount: String)
+
 private val number = Regex("""(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)""")
 
 fun exactAmount(raw: String, decimals: Int): String? {
@@ -69,7 +71,8 @@ fun shortEstimate(value: String): String {
 data class Hop(val venue: String, val from: String, val to: String, val output: String)
 data class Quote(
     val pair: SwapPair, val amount: String, val output: String, val cost: String,
-    val hops: List<Hop>, val expires: Instant, val optimal: Boolean
+    val hops: List<Hop>, val expires: Instant, val optimal: Boolean,
+    val alternatives: List<RouteEstimate> = emptyList()
 )
 
 class QuoteError(message: String) : IOException(message)
@@ -88,6 +91,7 @@ object Rift {
             val request = JSONObject().put("from", pair.from.id).put("to", pair.to.id)
                 .put("amount_in", amount).put("format", "formatted").put("integrator_id", "swapper")
                 .put("quote_mode", if (optimal) "optimal" else "fast")
+            if (optimal) request.put("include_candidates", true)
             val connection = URL("https://api.rift.trade/quote").openConnection() as HttpsURLConnection
             try {
                 connection.requestMethod = "POST"
@@ -131,6 +135,7 @@ object Rift {
             }
         }
         require(cost.length in 1..100 && number.matches(cost))
-        return Quote(pair, amount, output, cost, hops, expiry, optimal)
+        val alternatives = if (optimal) routeEstimates(data.optJSONObject("quote_candidates"), pair, amount) else emptyList()
+        return Quote(pair, amount, output, cost, hops, expiry, optimal, alternatives)
     }
 }

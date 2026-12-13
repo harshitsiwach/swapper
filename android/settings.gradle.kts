@@ -10,6 +10,16 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven("https://jitpack.io") {
+            content {
+                includeGroup("com.walletconnect.Scarlet")
+                includeGroup("com.github.komputing")
+                includeGroup("com.github.komputing.khash")
+                includeGroup("com.github.komputing.khex")
+                includeGroup("com.github.komputing.kethereum")
+                includeGroup("com.github.multiformats")
+            }
+        }
     }
 }
 rootProject.name = "Swapper"

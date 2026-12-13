@@ -1,0 +1,267 @@
+package com.swapper.android
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+private sealed interface Reply {
+    data object About : Reply
+    data class Help(val message: String) : Reply
+    data class Ready(val draft: SwapDraft, val engine: String) : Reply
+}
+
+private val examples = listOf(
+    "Swap 0.1 ETH on Ethereum to USDC on Base",
+    "Swap 1 SOL on Solana to BTC on Bitcoin",
+    "Swap 0.002 BTC on Bitcoin to ETH on Arbitrum",
+    "Swap 25 USDC on Base to ETH on Ethereum",
+    "Swap 0.5 SOL on Solana to USDC on Arbitrum",
+    "Swap 0.01 ETH on Base to BTC on Bitcoin"
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SwappyPanel(close: () -> Unit, apply: (SwapDraft) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    val scroll = rememberScrollState()
+    var input by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf(false) }
+    var working by remember { mutableStateOf(false) }
+    var reply by remember { mutableStateOf<Reply?>(null) }
+    var state by remember { mutableStateOf(NanoState.Checking) }
+    var first by remember { mutableIntStateOf(0) }
+    BackHandler(enabled = reply == null, onBack = close)
+
+    fun fill(text: String) {
+        focus.clearFocus()
+        reply = null
+        input = text
+        scope.launch { scroll.animateScrollTo(0) }
+    }
+
+    LaunchedEffect(Unit) {
+        do {
+            state = withTimeoutOrNull(5_000) { Swappy.status() } ?: NanoState.Local
+            if (state == NanoState.Downloading) delay(10_000)
+        } while (state == NanoState.Downloading)
+    }
+    Box(Modifier.fillMaxSize().semantics { paneTitle = "Ask Swappy" }, contentAlignment = Alignment.TopCenter) {
+        PaperBackground()
+        Column(Modifier.widthIn(max = 540.dp).fillMaxWidth().safeDrawingPadding().imePadding()
+            .verticalScroll(scroll).padding(start = 19.dp, end = 22.dp, top = 12.dp, bottom = 26.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = close, modifier = Modifier.size(46.dp).sticker(Paper, 24)) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to swap")
+                }
+                Text("Swappy", Modifier.weight(1f).padding(start = 12.dp).rotate(-3f),
+                    style = TextStyle(fontFamily = Display, fontSize = 29.sp, fontWeight = FontWeight.Bold,
+                        color = Ink, shadow = Shadow(Pink, Offset(0f, 5f), 0f)))
+                Row(Modifier.heightIn(min = 48.dp).clickable(enabled = !working, role = Role.Button,
+                    onClickLabel = "How Swappy works") { focus.clearFocus(); reply = Reply.About },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.sticker(Mint, 22, 2).padding(horizontal = 11.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Lock, null, Modifier.size(15.dp))
+                        Title("On device", 14)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1.25f)) {
+                    Title("What are we", 31)
+                    Box {
+                        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(0.89f).height(12.dp).rotate(-3f).background(Pink))
+                        Title("swapping?", 34)
+                    }
+                }
+                val attentive = editing || working
+                val tilt by animateFloatAsState(if (attentive) -6f else 0f, label = "Swappy listens")
+                Image(painterResource(if (attentive) R.drawable.swappythink else R.drawable.swappyhello),
+                    null, Modifier.weight(1f).aspectRatio(1.2f).rotate(tilt))
+            }
+            Column(Modifier.fillMaxWidth().sticker(Color.White, 24, 5).padding(horizontal = 17.dp)
+                .padding(top = 8.dp, bottom = 18.dp)) {
+                Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Edit, null, Modifier.size(16.dp))
+                    Text("YOUR REQUEST", Modifier.weight(1f).padding(start = 8.dp), fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.sp)
+                    if (input.isNotEmpty()) IconButton(onClick = { input = "" }, enabled = !working, modifier = Modifier.size(44.dp)) {
+                        Icon(Icons.Default.Close, "Clear request", Modifier.size(20.dp))
+                    }
+                }
+                val style = TextStyle(color = Ink, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.Medium)
+                BasicTextField(input, { input = it }, enabled = !working, textStyle = style, cursorBrush = SolidColor(Ink),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 66.dp).onFocusChanged { editing = it.isFocused }
+                        .semantics { contentDescription = "Swap request" },
+                    minLines = 2, maxLines = 5, keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                    decorationBox = { field ->
+                        Box {
+                            if (input.isEmpty()) Text(SwappyRequest.example, style = style.copy(color = Muted))
+                            field()
+                        }
+                    })
+                Spacer(Modifier.height(10.dp))
+                when {
+                    working -> Busy("Reading your swap...")
+                    input.isBlank() -> Action("Use this example", Aqua) { fill(SwappyRequest.example) }
+                    else -> Action("Prepare draft", Aqua) {
+                        focus.clearFocus()
+                        working = true
+                        scope.launch {
+                            try {
+                                val (draft, engine) = Swappy.prepare(input, state)
+                                reply = Reply.Ready(draft, engine)
+                            } catch (error: DraftError) {
+                                reply = Reply.Help(error.message ?: "Check the amount, tokens and networks.")
+                            } finally { working = false }
+                        }
+                    }
+                }
+            }
+            Row(Modifier.padding(top = 17.dp), verticalAlignment = Alignment.CenterVertically) {
+                Title("Quick picks", 22, Modifier.weight(1f))
+                TextButton(enabled = !working, onClick = { first = (first + 3) % examples.size }) {
+                    Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Title("More", 15)
+                }
+            }
+            Column(Modifier.fillMaxWidth().sticker(Color.White, 21, 4)) {
+                examples.subList(first, first + 3).forEachIndexed { index, example ->
+                    if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = Ink.copy(alpha = 0.18f))
+                    QuickPick(example, listOf(Gold, Pink, Aqua)[index], !working) { fill(example) }
+                }
+            }
+            Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Lock, null, Modifier.size(16.dp), tint = Muted)
+                Text("Your words stay on this device. Only the pair and amount go to Rift when you ask for a quote.",
+                    color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+            }
+            if (state == NanoState.Downloadable) {
+                TextButton(onClick = { reply = Reply.About }, enabled = !working) { Text("Set up Gemini Nano") }
+            }
+        }
+    }
+    reply?.let { response ->
+        ModalBottomSheet(onDismissRequest = { reply = null }, containerColor = Paper,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)
+                .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                when (response) {
+                    is Reply.Ready -> {
+                        ReplyHeading("Draft ready!", "${response.engine} · On device", R.drawable.swappyready)
+                        DraftTicket(response.draft)
+                        Text("Check both networks and the amount. A quote won't create an order or move funds.", color = Muted)
+                        Action("Get live quote") { apply(response.draft) }
+                        TextButton(onClick = { reply = null }, modifier = Modifier.fillMaxWidth()) { Title("Edit request", 17) }
+                    }
+                    is Reply.Help -> {
+                        ReplyHeading("One more detail", "No quote requested", R.drawable.swappyhelp)
+                        Text(response.message, Modifier.fillMaxWidth().sticker(Color.White).padding(16.dp), fontSize = 17.sp)
+                        Action("Edit request", Aqua) { reply = null }
+                        TextButton(onClick = { fill(SwappyRequest.example) }, modifier = Modifier.fillMaxWidth()) {
+                            Title("Use an example instead", 17)
+                        }
+                    }
+                    Reply.About -> {
+                        ReplyHeading("How I work", state.label, R.drawable.swappyhello)
+                        Text("I turn your words into a draft on this device. Include an amount, token symbols and their networks.")
+                        Text("Tap “Get live quote” to send only the pair and amount to Rift. I can't access keys, sign or send payments.",
+                            Modifier.fillMaxWidth().sticker(Mint).padding(16.dp))
+                        if (state == NanoState.Downloadable) TextButton(onClick = {
+                            state = NanoState.Downloading
+                            scope.launch { state = Swappy.status(download = true) }
+                        }) { Text("Download Gemini Nano (uses data and storage)") }
+                        Action("Got it") { reply = null }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickPick(example: String, accent: Color, enabled: Boolean, choose: () -> Unit) {
+    val draft = remember(example) { SwappyRequest(example).fallback() }
+    val (from, to) = draft.pair
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = choose)
+        .padding(horizontal = 15.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
+            for (asset in listOf(from, to)) Image(painterResource(asset.icon), null, Modifier.size(31.dp)
+                .background(Color.White, CircleShape).border(1.5.dp, Ink, CircleShape))
+        }
+        Column(Modifier.weight(1f)) {
+            Title("${draft.amount} ${from.ticker} → ${to.ticker}", 17)
+            Text("${from.network} to ${to.network}", color = Muted, fontSize = 13.sp, lineHeight = 17.sp)
+        }
+        Box(Modifier.size(30.dp).sticker(accent, 16, 2), contentAlignment = Alignment.Center) {
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(18.dp).rotate(-45f))
+        }
+    }
+}
+
+@Composable
+private fun ReplyHeading(heading: String, subtitle: String, avatar: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Image(painterResource(avatar), null, Modifier.width(94.dp).aspectRatio(1.2f))
+        Column(Modifier.weight(1f)) {
+            Title(heading, 26, Modifier.semantics { heading() })
+            Text(subtitle, fontSize = 14.sp, color = Muted)
+        }
+    }
+}
+
+@Composable
+private fun DraftTicket(draft: SwapDraft) {
+    val (from, to) = draft.pair
+    Column(Modifier.fillMaxWidth().sticker(Color.White, 22, 4)) {
+        for (sending in listOf(true, false)) {
+            val asset = if (sending) from else to
+            Row(Modifier.fillMaxWidth().background(if (sending) Color.White else Mint).padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Token(asset)
+                Column(Modifier.weight(1f)) {
+                    Text("${if (sending) "You send" else "You receive"} · ${asset.network}", fontSize = 14.sp, color = Muted)
+                    Title(if (sending) "${draft.amount} ${asset.ticker}" else asset.ticker, 22)
+                }
+                if (sending) Icon(Icons.AutoMirrored.Filled.ArrowForward, "To",
+                    Modifier.size(35.dp).sticker(Pink, 18, 2).padding(6.dp).rotate(90f))
+            }
+            if (sending) HorizontalDivider(color = Ink, thickness = 1.5.dp)
+        }
+    }
+}

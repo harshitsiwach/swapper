@@ -23,8 +23,12 @@ import java.math.BigInteger
 import java.time.Instant
 
 class SwapModel(app: Application) : AndroidViewModel(app) {
+    internal val evm = (app as SwapperApplication).evm
     private val prefs = app.getSharedPreferences("pairs", 0)
     var saved by mutableStateOf(prefs.getStringSet("saved", emptySet()).orEmpty().mapNotNull(SwapPair::restore))
+        private set
+    // Quotes are not orders. Only keep reviewed amounts for this session.
+    var recent by mutableStateOf<List<SwapDraft>>(emptyList())
         private set
     var pair by mutableStateOf(SwapPair(Asset.Ether, Asset.BaseUSD))
         private set
@@ -54,6 +58,13 @@ class SwapModel(app: Application) : AndroidViewModel(app) {
         fetch()
     }
 
+    fun applyDraft(draft: SwapDraft) {
+        require(exactAmount(draft.amount, draft.pair.from.decimals) == draft.amount)
+        pair = draft.pair
+        input = draft.amount
+        fetch()
+    }
+
     fun edit(text: String, typing: Boolean = true) {
         val previous = amount
         input = text
@@ -76,6 +87,7 @@ class SwapModel(app: Application) : AndroidViewModel(app) {
                 val result = Rift.quote(request, value, optimal)
                 ensureActive()
                 quote = result
+                if (optimal) recent = (listOf(SwapDraft(request, value)) + recent).distinct().take(6)
                 loading = false
                 while (Instant.now() < result.expires) {
                     delay((result.expires.toEpochMilli() - System.currentTimeMillis()).coerceIn(1L, 30_000L))

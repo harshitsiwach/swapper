@@ -19,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -49,21 +48,22 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.SecureFlagPolicy
 import com.solana.mobilewalletadapter.clientlib.ActivityResultSender
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.util.Locale
 
-private val Ink = Color(0xff19191c)
-private val Paper = Color(0xfffff7e1)
-private val Gold = Color(0xffffd22f)
-private val Pink = Color(0xffff69aa)
-private val Mint = Color(0xffccf8eb)
-private val Aqua = Color(0xff63e8d1)
-private val Muted = Color(0xff5c5548)
-private val Red = Color(0xffa32432)
+internal val Ink = Color(0xff19191c)
+internal val Paper = Color(0xfffff7e1)
+internal val Gold = Color(0xffffd22f)
+internal val Pink = Color(0xffff69aa)
+internal val Mint = Color(0xffccf8eb)
+internal val Aqua = Color(0xff63e8d1)
+internal val Muted = Color(0xff5c5548)
+internal val Red = Color(0xffa32432)
 @OptIn(ExperimentalTextApi::class)
-private val Display = FontFamily(Font(R.font.fredoka, weight = FontWeight.Bold,
+internal val Display = FontFamily(Font(R.font.fredoka, weight = FontWeight.Bold,
     variationSettings = FontVariation.Settings(FontVariation.weight(670))))
 
 class MainActivity : ComponentActivity() {
@@ -83,10 +83,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         model.expire()
+        model.evm.refresh()
     }
 }
 
-private fun Modifier.sticker(color: Color, radius: Int = 18, shadow: Int = 3): Modifier {
+internal fun Modifier.sticker(color: Color, radius: Int = 18, shadow: Int = 3): Modifier {
     val shape = RoundedCornerShape(radius.dp)
     return drawBehind {
         val shift = shadow.dp.toPx()
@@ -95,7 +96,7 @@ private fun Modifier.sticker(color: Color, radius: Int = 18, shadow: Int = 3): M
 }
 
 @Composable
-private fun PaperBackground() {
+internal fun PaperBackground() {
     Canvas(Modifier.fillMaxSize().background(Paper)) {
         val sun = Path().apply {
             lineTo(size.width, 0f)
@@ -113,13 +114,13 @@ private fun PaperBackground() {
 }
 
 @Composable
-private fun Title(text: String, size: Int, modifier: Modifier = Modifier) {
+internal fun Title(text: String, size: Int, modifier: Modifier = Modifier) {
     Text(text, modifier, color = Ink, fontSize = size.sp, fontWeight = FontWeight.Bold,
         fontFamily = Display, lineHeight = (size + 4).sp)
 }
 
 @Composable
-private fun Action(text: String, color: Color = Gold, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun Action(text: String, color: Color = Gold, enabled: Boolean = true, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().sticker(if (enabled) color else Color(0xffe5dfce))
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .heightIn(min = 56.dp).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
@@ -129,18 +130,29 @@ private fun Action(text: String, color: Color = Gold, enabled: Boolean = true, o
     }
 }
 
-private enum class Sheet { Send, Receive, Saved, Wallet }
+private enum class Sheet { Send, Receive, Saved, Wallet, Gas }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
     val focus = LocalFocusManager.current
     var modal by rememberSaveable { mutableStateOf<Sheet?>(null) }
+    var showingSwappy by remember { mutableStateOf(false) }
     val pair = model.pair
+    val evm = model.evm
+    val active = evm.session?.selected
     val saved = pair in model.saved
+    WatchGas(modal == Sheet.Gas)
     fun open(sheet: Sheet) {
         focus.clearFocus()
         modal = sheet
+    }
+    if (showingSwappy) {
+        SwappyPanel(close = { showingSwappy = false }) { draft ->
+            model.applyDraft(draft)
+            showingSwappy = false
+        }
+        return
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         PaperBackground()
@@ -154,8 +166,20 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
                 Row(Modifier.sticker(Color.White, 32).clickable(role = Role.Button) { open(Sheet.Wallet) }
                     .heightIn(min = 48.dp).padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Image(painterResource(R.drawable.tokensol), null, Modifier.size(20.dp))
-                    Title(model.address?.let { it.take(4) + "..." + it.takeLast(4) } ?: "Connect", 17)
+                    val both = active != null && model.address != null
+                    val address = active?.address ?: model.address
+                    val icon = active?.chain?.token?.badge ?: if (model.address != null) R.drawable.tokensol else null
+                    if (icon != null && !both) Image(painterResource(icon), null, Modifier.size(20.dp))
+                    else Box(Modifier.size(width = 32.dp, height = 20.dp)) {
+                        Image(painterResource(R.drawable.networkethereum), null, Modifier.size(20.dp))
+                        Image(painterResource(R.drawable.networksolana), null, Modifier.align(Alignment.CenterEnd).size(20.dp))
+                    }
+                    Title(when {
+                        both -> "2 wallets"
+                        address != null -> address.take(4) + "..." + address.takeLast(4)
+                        evm.pending -> "Connecting"
+                        else -> "Connect"
+                    }, 17)
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -163,8 +187,15 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
                     Title("Swap tokens", 29)
                     Text("Compare routes across chains", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 }
-                Image(painterResource(R.drawable.swapper), null, Modifier.rotate(10f).size(67.dp)
-                    .sticker(Gold, 21))
+                Row(Modifier.sticker(Mint, 20).clickable(role = Role.Button) {
+                    focus.clearFocus()
+                    showingSwappy = true
+                }
+                    .padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Image(painterResource(R.drawable.swappyhello), null, Modifier.size(39.dp))
+                    Title("Ask Swappy", 15)
+                }
             }
             Box(Modifier.fillMaxWidth().sticker(Color.White, 25, 5)) {
                 Column {
@@ -212,6 +243,7 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
                 }
                 TextButton(onClick = { open(Sheet.Saved) }) { Title("Saved pairs (${model.saved.size})", 16) }
                 Spacer(Modifier.weight(1f))
+                TextButton(onClick = { open(Sheet.Gas) }) { Title("Gas", 16) }
                 IconButton(onClick = { model.fetch() }, enabled = !model.loading && model.amount != null) {
                     Icon(Icons.Default.Refresh, "Refresh quote")
                 }
@@ -236,8 +268,13 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
         }
     }
     if (modal != null || model.reviewing) {
-        val close = { if (model.reviewing) model.closeReview() else modal = null }
+        val close = {
+            if (modal == Sheet.Wallet) evm.cancel()
+            if (model.reviewing) model.closeReview() else modal = null
+        }
         ModalBottomSheet(onDismissRequest = close, containerColor = Paper,
+            properties = ModalBottomSheetProperties(securePolicy =
+                if (evm.pending) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit),
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(start = 21.dp, end = 24.dp, bottom = 32.dp),
@@ -246,13 +283,15 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
                     Title(when (modal) {
                         Sheet.Send -> "Send token"
                         Sheet.Receive -> "Receive token"
-                        Sheet.Wallet -> "Solana wallet"
+                        Sheet.Wallet -> if (active == null && model.address == null) "Connect wallet" else "Your wallets"
+                        Sheet.Gas -> "Gas tracker"
                         Sheet.Saved -> "Saved pairs"
                         null -> "Route review"
                     }, 26, Modifier.weight(1f))
                     IconButton(onClick = close) { Icon(Icons.Default.Close, "Close") }
                 }
                 when (modal) {
+                    Sheet.Gas -> GasPanel()
                     Sheet.Send, Sheet.Receive -> {
                         val sending = modal == Sheet.Send
                         val other = if (sending) pair.to else pair.from
@@ -271,6 +310,21 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
                         }
                     }
                     Sheet.Saved -> {
+                        if (model.recent.isNotEmpty()) {
+                            Title("Repeat a quote", 20)
+                            Text("Reviews from this session only. Tap for a fresh estimate.", color = Muted)
+                            model.recent.forEach { draft ->
+                                val (from, to) = draft.pair
+                                Column(Modifier.fillMaxWidth().sticker(Mint).clickable(role = Role.Button) {
+                                    model.applyDraft(draft)
+                                    close()
+                                }.padding(14.dp)) {
+                                    Title("${draft.amount} ${from.ticker} to ${to.ticker}", 17)
+                                    Text("${from.network} to ${to.network}", fontSize = 13.sp)
+                                }
+                            }
+                            Title("Starred pairs", 20)
+                        }
                         if (model.saved.isEmpty()) Text("Tap the star to save a pair. Amounts are never saved.")
                         model.saved.forEach { item ->
                             Row(Modifier.fillMaxWidth().sticker(Color.White).clickable(role = Role.Button) {
@@ -287,16 +341,7 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
                             }
                         }
                     }
-                    Sheet.Wallet -> {
-                        val address = model.address
-                        if (address != null) {
-                            Title("Connected on mainnet", 18)
-                            SelectionContainer { Text(address, fontFamily = FontFamily.Monospace) }
-                        } else Text("Connect with a compatible Solana wallet on this phone. Only your public address is shown. No signing or payment request.")
-                        model.walletMessage?.let { Text(it, color = Red) }
-                        if (model.connecting) Busy("Waiting for wallet...")
-                        else Action(if (address == null) "Connect Solana wallet" else "Disconnect", Aqua) { model.wallet(sender) }
-                    }
+                    Sheet.Wallet -> WalletPanel(model, sender)
                     null -> {
                         if (model.loading) Busy("Comparing all routes...")
                         model.error?.let {
@@ -307,7 +352,9 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
                             Title("${result.amount} ${pair.from.ticker} on ${pair.from.network}", 18)
                             Title("~${result.output} ${pair.to.ticker} on ${pair.to.network}", 22)
                             Route(result)
+                            RateComparison(result)
                             Text("Rift execution cost: ${result.cost} ${pair.to.ticker} (included). Wallet network fees are separate.")
+                            CheckRecipient(pair.to)
                             Text("Quote only. This preview cannot create an order or send a deposit.", color = Muted)
                             Action("Back to swap", Aqua, onClick = close)
                         }
@@ -357,7 +404,7 @@ private fun AmountLine(value: String, asset: Asset, onPick: () -> Unit, edit: ((
 }
 
 @Composable
-private fun Token(asset: Asset) {
+internal fun Token(asset: Asset) {
     Box(Modifier.size(36.dp)) {
         Image(painterResource(asset.icon), null, Modifier.size(33.dp))
         if (asset != Asset.Bitcoin && asset != Asset.Sol && asset != Asset.Bnb) {
@@ -368,7 +415,7 @@ private fun Token(asset: Asset) {
 }
 
 @Composable
-private fun Busy(label: String) {
+internal fun Busy(label: String) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
         CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 3.dp)
@@ -419,7 +466,7 @@ private fun Countdown(expiry: Instant) {
 }
 
 @Composable
-private fun VenueIcon(venue: String) {
+internal fun VenueIcon(venue: String) {
     val id = when (venue.substringBefore('_')) {
         "aave" -> R.drawable.venueaave
         "across" -> R.drawable.venueacross
