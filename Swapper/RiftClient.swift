@@ -2,14 +2,15 @@ import Foundation
 
 // Rift Router API client.
 // iOS has no CORS, so the default base URL talks to the API directly.
-// Override in Settings (Awards tab) if you front it with your own proxy.
 // Keyless Rift limit is 1 req/s — requests are reserved through a shared
 // throttle so polling + quoting can't burst past it.
 
-enum RiftError: Error {
+enum RiftError: LocalizedError {
     case http(status: Int, message: String)
     case network(String)
     case decoding(String)
+
+    var errorDescription: String? { friendlyMessage }
 
     var status: Int {
         switch self {
@@ -37,8 +38,8 @@ enum RiftError: Error {
         case 422: return "No route found"
         case 429: return "Too fast!"
         case 503: return "Rift is busy"
-        case 0: return "Cannot reach Rift"
-        default: return "Something broke"
+        case 0: return "Unable to refresh"
+        default: return "Request failed"
         }
     }
 
@@ -62,43 +63,31 @@ enum RiftError: Error {
     }
 }
 
-/// Type-erased Encodable so request bodies can be passed generically.
-private struct AnyEncodable: Encodable {
-    let value: Encodable
-    func encode(to encoder: Encoder) throws {
-        try value.encode(to: encoder)
-    }
+protocol RiftServing {
+    func createQuote(_ payload: QuoteRequest) async throws -> QuoteResponse
+    func createOrder(_ payload: CreateOrderRequest) async throws -> OrderResponse
+    func getOrder(id: String) async throws -> OrderResponse
+    func findOrdersByDeposit(_ tx: String) async throws -> [OrderResponse]
 }
 
-final class RiftClient {
+actor RiftClient: RiftServing {
     static let shared = RiftClient()
 
-    static let baseURLKey = "riftBaseURL"
-    static let defaultBaseURL = "https://api.rift.trade"
+    // A build-time setting, not a runtime text field: it supplies deposit addresses.
+    static let defaultBaseURL = (Bundle.main.object(forInfoDictionaryKey: "RiftAPIURL") as? String)
+        .flatMap { $0.isEmpty ? nil : $0 } ?? "https://api.rift.trade"
 
-    private var baseURLString: String {
-        let saved = UserDefaults.standard.string(forKey: Self.baseURLKey) ?? ""
-        let trimmed = saved.trimmingCharacters(in: .whitespaces)
-        return trimmed.isEmpty ? Self.defaultBaseURL : trimmed
-    }
-
-    private let lock = NSLock()
-    private var nextSlot: Date = .distantPast
-    private let minInterval: TimeInterval = 1.05
+    private var nextSlot = ContinuousClock.now
 
     private init() {}
 
-    /// Reserve the next request slot so concurrent callers stay spaced.
-    private func reserveSlot() async {
-        lock.lock()
-        let now = Date()
-        let slot = max(now, nextSlot)
-        nextSlot = slot.addingTimeInterval(minInterval)
-        lock.unlock()
-        let wait = slot.timeIntervalSince(now)
-        if wait > 0 {
-            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+    // Recheck after waking: several callers can resume together on foregrounding.
+    private func reserveSlot() async throws {
+        while ContinuousClock.now < nextSlot {
+            try await Task.sleep(until: nextSlot, clock: .continuous)
         }
+        try Task.checkCancellation()
+        nextSlot = .now + .milliseconds(1050)
     }
 
     private func request<T: Decodable>(
@@ -106,16 +95,17 @@ final class RiftClient {
         method: String = "GET",
         body: Encodable? = nil
     ) async throws -> T {
-        await reserveSlot()
-        guard let url = URL(string: baseURLString + path) else {
+        try await reserveSlot()
+        guard let url = URL(string: Self.defaultBaseURL + path), url.scheme == "https",
+              url.host != nil, url.user == nil, url.password == nil else {
             throw RiftError.network("Invalid API endpoint")
         }
-        var req = URLRequest(url: url)
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         req.httpMethod = method
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.httpBody = try JSONEncoder().encode(AnyEncodable(body))
+            req.httpBody = try JSONEncoder().encode(body)
         }
         let data: Data
         let response: URLResponse
@@ -124,6 +114,7 @@ final class RiftClient {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
+            try Task.checkCancellation()
             throw RiftError.network("Could not reach the Rift API. Check your connection and try again.")
         }
         guard let http = response as? HTTPURLResponse else {
@@ -151,11 +142,14 @@ final class RiftClient {
     }
 
     func getOrder(id: String) async throws -> OrderResponse {
-        try await request(path: "/order/\(id)")
+        guard let escaped = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else {
+            throw RiftError.decoding("Invalid order ID.")
+        }
+        return try await request(path: "/order/\(escaped)")
     }
 
     func findOrdersByDeposit(_ tx: String) async throws -> [OrderResponse] {
-        let escaped = tx.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? tx
+        let escaped = tx.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
         let res: FindByDepositResponse = try await request(path: "/order?deposit_tx=\(escaped)")
         return res.orders
     }

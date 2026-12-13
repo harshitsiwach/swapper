@@ -1,324 +1,348 @@
+import BigInt
 import SwiftUI
-
-// Main swap screen: hero, swap card, live quote flow, safety note.
 
 struct SwapView: View {
     @ObservedObject var viewModel: SwapViewModel
     var onOpenDeposit: (String) -> Void
+    @EnvironmentObject private var store: GameStore
+    @EnvironmentObject private var wallets: WalletStore
+    @AppStorage(Preferences.hideBalances) private var hidden = false
+    @AppStorage(Preferences.showUSD) private var showUSD = true
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.locale) private var locale
+    @FocusState private var editing: Bool
+    @State private var picker: Side?
+    @State private var showingPairs = false
+    @State private var reviewing = false
+    @State private var created: String?
+    @State private var rotation = 0.0
+    @State private var balance: WalletBalance?
+    @State private var balanceFailed = false
+    @State private var reloadBalance = 0
 
-    @State private var showFromPicker: Bool = false
-    @State private var showToPicker: Bool = false
-    @State private var showReview: Bool = false
-    @State private var flipDegrees: Double = 0
-
-    private var store: GameStore { viewModel.store }
-
-    private var debounceKey: String {
-        "\(viewModel.fromId)|\(viewModel.toId)|\(viewModel.amount)"
+    private enum Side: String, Identifiable {
+        case send, receive
+        var id: String { rawValue }
     }
+
+    private var owner: String? { viewModel.fromAsset.flatMap { wallets.address(for: $0) } }
+    private var balanceKey: String { "\(owner ?? "")|\(viewModel.fromId)|\(reloadBalance)" }
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 22) {
-                Marquee()
-                hero
-                swapCard
-                safetyNote
+            VStack(spacing: 12) {
+                if let from = viewModel.fromAsset, let to = viewModel.toAsset {
+                    LevelBanner(xp: store.xp, mood: viewModel.quoteLoading ? .looking :
+                                    viewModel.quoteError != nil ? .concerned : .happy)
+                    VStack(spacing: 0) {
+                        sendPanel(from)
+                        ZStack {
+                            Rectangle().fill(Palette.mint)
+                            Line().stroke(Palette.ink, style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
+                        }.frame(height: 2).overlay { pairControls }.zIndex(1)
+                        receivePanel(to)
+                    }
+                    .brutalCard(fill: .white, radius: 25, shadow: 5)
+                    QuoteFlowView(viewModel: viewModel) { editing = false; reviewing = true }
+                    if let order = store.activeOrder {
+                        Button { onOpenDeposit(order.localId) } label: {
+                            HStack {
+                                Image(systemName: "clock.arrow.circlepath")
+                                Text("Track latest swap").font(.headline)
+                                Spacer(); StatusPill(status: order.status)
+                            }.padding(14).brutalCard(shadow: 3)
+                        }.buttonStyle(.plain)
+                    }
+                    Label(showUSD ? "USD via Coinbase. Rift quotes can change." :
+                            "Rift estimates can change at execution.", systemImage: "info.circle")
+                        .font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
+                        .frame(maxWidth: .infinity)
+                }
             }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 28)
+            .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 6)
+            .frame(maxWidth: 580).frame(maxWidth: .infinity)
         }
-        .background(Palette.cream)
-        .navigationTitle("Swap")
-        .navigationBarTitleDisplayMode(.inline)
-        .task(id: debounceKey) {
-            guard Amounts.isValid(viewModel.amount), !viewModel.sameAssetError() else { return }
-            try? await Task.sleep(nanoseconds: 650_000_000)
-            if Task.isCancelled { return }
+        .scrollDismissesKeyboard(.interactively)
+        .scrollBounceBehavior(.basedOnSize)
+        .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { editing = false } } }
+        .task(id: viewModel.quoteInput) {
+            guard viewModel.quoteInput != nil, !reviewing,
+                  (viewModel.quote?.expiresDate ?? .distantPast) <= Date() else { return }
+            if editing {
+                do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            }
+            guard !reviewing else { return }
             await viewModel.fetchQuote(mode: "fast")
         }
-        .sheet(isPresented: $showFromPicker) {
-            AssetPickerView(store: store, title: "You send — pick a fighter",
-                            selectedId: viewModel.fromId) { asset in
-                if asset.id.lowercased() == viewModel.toId.lowercased() {
-                    viewModel.toId = viewModel.fromId
+        .task(id: balanceKey) { await loadBalance() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                reloadBalance += 1
+                if !reviewing && !viewModel.quoteLoading &&
+                    (viewModel.quoteError != nil || (viewModel.quote?.expiresDate ?? .distantFuture) <= Date()) {
+                    Task { await viewModel.fetchQuote(mode: "fast") }
                 }
-                viewModel.fromId = asset.id
-                viewModel.quote = nil
-                viewModel.quoteError = nil
             }
         }
-        .sheet(isPresented: $showToPicker) {
-            AssetPickerView(store: store, title: "You receive — pick a prize",
-                            selectedId: viewModel.toId) { asset in
-                if asset.id.lowercased() == viewModel.fromId.lowercased() {
-                    viewModel.fromId = viewModel.toId
+        .sheet(isPresented: $showingPairs) {
+            PairPicker(current: viewModel.pair, select: viewModel.selectPair)
+                .presentationDetents([.medium, .large])
+        }
+        .sheet(item: $picker) { side in
+            AssetPickerView(store: store, title: side == .send ? "You send" : "You receive",
+                            selectedId: side == .send ? viewModel.fromId : viewModel.toId) { asset in
+                if side == .send {
+                    let to = AssetRegistry.sameID(asset.id, viewModel.toId) ? viewModel.fromId : viewModel.toId
+                    viewModel.selectPair(SwapPair(fromId: asset.id, toId: to))
+                } else {
+                    let from = AssetRegistry.sameID(asset.id, viewModel.fromId) ? viewModel.toId : viewModel.fromId
+                    viewModel.selectPair(SwapPair(fromId: from, toId: asset.id))
                 }
-                viewModel.toId = asset.id
-                viewModel.quote = nil
-                viewModel.quoteError = nil
             }
         }
-        .sheet(isPresented: $showReview) {
-            if viewModel.quote != nil {
-                ReviewView(viewModel: viewModel) { local in
-                    onOpenDeposit(local.localId)
-                }
-                .presentationDetents([.large])
+        .sheet(isPresented: $reviewing, onDismiss: {
+            if let created {
+                onOpenDeposit(created)
+                self.created = nil
+                viewModel.invalidate()
             }
+            if viewModel.quote == nil {
+                Task { await viewModel.fetchQuote(mode: "fast") }
+            }
+        }) {
+            ReviewView(viewModel: viewModel) { created = $0.localId }
         }
     }
 
-    // MARK: hero
-
-    private var hero: some View {
-        VStack(spacing: 14) {
-            ZStack {
-                Text("SWAP ANYTHING.\nANYWHERE.")
-                    .font(.display(40))
-                    .foregroundColor(Palette.ink)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(2)
-                    .shadow(color: Palette.cyan, radius: 0, x: 4, y: 4)
-                VStack {
-                    HStack {
-                        TokenBadge(asset: store.asset(id: "solana.sol"), size: 52)
-                            .offset(x: -118, y: -6)
-                            .rotationEffect(.degrees(-8))
-                        Spacer()
-                        TokenBadge(asset: store.asset(id: "bitcoin.btc"), size: 48)
-                            .offset(x: 112, y: 10)
-                            .rotationEffect(.degrees(7))
+    private func sendPanel(_ asset: Asset) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("YOU SEND").font(.mono(13)).tracking(0.8)
+                Spacer()
+                if owner != nil && asset.walletSupported && !hidden {
+                    Button { reloadBalance += 1 } label: {
+                        Label(balance.map { Amounts.formatted($0.amount) } ?? (balanceFailed ? "Retry balance" : "Loading…"),
+                              systemImage: "wallet.pass").font(.mono(12)).lineLimit(1)
+                    }.accessibilityLabel("Refresh balance")
+                } else {
+                    network(asset)
+                }
+            }
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 1) {
+                    TextField("0.00", text: Binding(get: { viewModel.amount }, set: { input in
+                        viewModel.amount = locale.decimalSeparator == "," ? input.replacingOccurrences(of: ",", with: ".") : input
+                    }))
+                    .focused($editing).keyboardType(.decimalPad).font(.display(42)).minimumScaleFactor(0.55)
+                    .accessibilityLabel("Amount to send in \(asset.ticker)").accessibilityIdentifier("send-amount")
+                    SwapDollarEstimate(asset: asset, amount: viewModel.inputError == nil ? viewModel.amount : nil)
+                }
+                token(asset, side: .send)
+            }
+            HStack(spacing: 9) {
+                let presets = asset.kind == .stable ? ["10", "50", "100", "500"] : ["0.01", "0.05", "0.1", "1"]
+                if let balance, balance.units > 0, !hidden {
+                    ForEach([25, 50, 75, asset.isNative ? 90 : 100], id: \.self) { percent in
+                        let units = balance.units * BigUInt(percent) / 100
+                        preset(percent == 100 ? "Max" : "\(percent)%", amount: Amounts.fromUnits(String(units), decimals: balance.decimals))
+                            .disabled(units == 0)
                     }
-                    Spacer()
-                    HStack {
-                        TokenBadge(asset: store.asset(id: "ethereum.eth"), size: 46)
-                            .offset(x: -104, y: 4)
-                        Spacer()
-                        TokenBadge(asset: store.asset(id: "base.usdc"), size: 46)
-                            .offset(x: 104, y: -2)
-                    }
-                }
-                .frame(height: 118)
-            }
-            .frame(height: 118)
-
-            Text("One quest, every chain. Get a live quote across 30+ venues, send one deposit, and Rift's execution engine delivers — BTC to stocks, stables to vaults, Solana to Base.")
-                .font(.body.weight(.semibold))
-                .multilineTextAlignment(.center)
-                .foregroundColor(Palette.ink.opacity(0.85))
-
-            Rectangle()
-                .fill(
-                    LinearGradient(
-                        colors: [Palette.ink, Palette.yellow, Palette.ink, Palette.yellow],
-                        startPoint: .leading, endPoint: .trailing
-                    )
-                )
-                .frame(width: 220, height: 12)
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Palette.ink, lineWidth: 3))
-        }
-        .padding(.top, 6)
-    }
-
-    // MARK: swap card
-
-    private var swapCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            fieldLabel("YOU SEND", fill: Palette.orange, foreground: .white)
-            assetField(asset: viewModel.fromAsset, isFrom: true) {
-                showFromPicker = true
-            }
-
-            HStack(spacing: 8) {
-                ForEach(["0.01", "0.1", "1", "10", "100"], id: \.self) { preset in
-                    Button(preset) { viewModel.amount = preset }
-                        .font(.mono(13))
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(Color.white)
-                        .clipShape(Capsule())
-                        .overlay(Capsule().stroke(Palette.ink, lineWidth: 2))
-                        .shadow(color: Palette.ink, radius: 0, x: 2, y: 2)
+                } else {
+                    ForEach(presets, id: \.self) { preset($0, amount: $0) }
                 }
             }
-
-            flipRow
-
-            fieldLabel("YOU RECEIVE ≈", fill: Palette.lime, foreground: Palette.ink)
-            assetField(asset: viewModel.toAsset, isFrom: false) {
-                showToPicker = true
+            if let balance, viewModel.inputError == nil, (try? balance.check(viewModel.amount, native: asset.isNative)) == nil {
+                Text("Not enough balance for this amount and fees.").font(.footnote.bold()).foregroundStyle(Palette.danger)
             }
-
-            walletStrip
-
-            QuoteFlowView(viewModel: viewModel) {
-                showReview = true
-            }
+            if owner != nil && !hidden { network(asset) }
         }
-        .padding(18)
-        .brutalCard(radius: 22, shadow: 8)
+        .padding(18).padding(.bottom, 13).background(Color.white)
     }
 
-    private func fieldLabel(_ text: String, fill: Color, foreground: Color) -> some View {
-        HStack {
-            Sticker(text: text, fill: fill, foreground: foreground)
-            Spacer()
-        }
-    }
-
-    private func assetField(asset: Asset?, isFrom: Bool, action: @escaping () -> Void) -> some View {
-        HStack(spacing: 12) {
-            Button(action: action) {
-                HStack(spacing: 10) {
-                    TokenBadge(asset: asset, size: 50)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 4) {
-                            Text(asset?.ticker ?? "—")
-                                .font(.display(20))
-                                .foregroundColor(Palette.ink)
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 12, weight: .black))
-                                .foregroundColor(Palette.ink)
-                        }
-                        HStack(spacing: 4) {
-                            NetworkBadge(chainId: asset?.chain ?? "", size: 16)
-                            Text(asset?.chainMeta.name ?? "")
-                                .font(.caption.weight(.bold))
-                                .foregroundColor(Palette.muted)
-                        }
-                    }
+    private func receivePanel(_ asset: Asset) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("YOU RECEIVE").font(.mono(13)).tracking(0.8)
+                Spacer(); network(asset)
+            }
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 1) {
+                    if let quote = viewModel.quote {
+                        Text(Amounts.formatted(quote.estimatedAmountOut, maxFrac: 8))
+                            .font(.display(38)).lineLimit(1).minimumScaleFactor(0.42)
+                            .accessibilityLabel("Estimated receipt: \(quote.estimatedAmountOut) \(asset.ticker)")
+                            .accessibilityIdentifier("estimated-receipt")
+                    } else if viewModel.inputError == nil && viewModel.quoteError == nil {
+                        RoundedRectangle(cornerRadius: 10).fill(Palette.ink.opacity(0.08))
+                            .frame(maxWidth: 150).frame(height: 34)
+                            .overlay { ProgressView().tint(Palette.ink).accessibilityLabel("Fetching quote") }
+                    } else { Text("0.00").font(.display(38)).foregroundStyle(Palette.muted) }
+                    SwapDollarEstimate(asset: asset, amount: viewModel.quote?.estimatedAmountOut)
                 }
+                Spacer(minLength: 0); token(asset, side: .receive)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(isFrom ? "Choose token to send" : "Choose token to receive")
-
-            Spacer()
-
-            if isFrom {
-                TextField("0.0", text: Binding(
-                    get: { viewModel.amount },
-                    set: { viewModel.amount = Amounts.sanitize($0) }
-                ))
-                .font(.mono(26))
-                .keyboardType(.decimalPad)
-                .multilineTextAlignment(.trailing)
-                .frame(maxWidth: 170)
-                .accessibilityLabel("Amount to send")
-            } else {
-                Text(viewModel.quoteLoading ? "…" : Amounts.formatted(viewModel.quote?.estimatedAmountOut, maxFrac: 8))
-                    .font(.mono(20))
-                    .foregroundColor(viewModel.quote?.estimatedAmountOut == nil ? Palette.muted : Palette.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .accessibilityLabel("Estimated amount to receive")
-            }
+            if let quote = viewModel.quote, let from = viewModel.fromAsset,
+               let rate = Amounts.rate(input: quote.amountIn, output: quote.estimatedAmountOut) {
+                Text("1 \(from.ticker) ≈ \(rate) \(asset.ticker)").font(.mono(13)).lineLimit(1).minimumScaleFactor(0.75)
+            } else { Text("Estimated output").font(.mono(13)).foregroundStyle(Palette.muted) }
         }
-        .padding(12)
-        .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Palette.ink, lineWidth: 3))
-        .shadow(color: Palette.ink, radius: 0, x: 3, y: 3)
+        .padding(18).padding(.top, 18).background(Palette.mint)
     }
 
-    private var flipRow: some View {
-        HStack {
+    private func network(_ asset: Asset) -> some View {
+        HStack(spacing: 6) {
+            NetworkBadge(chainId: asset.chain, size: 18).accessibilityHidden(true)
+            Text(asset.chainMeta.name).font(.system(.footnote, design: .rounded, weight: .bold))
+        }
+    }
+
+    private func preset(_ label: String, amount: String) -> some View {
+        Button { viewModel.amount = amount; editing = false } label: {
+            Text(label).font(.mono(13)).frame(maxWidth: .infinity).padding(.vertical, 7)
+                .background(viewModel.amount == amount ? Palette.yellow : Palette.card, in: Capsule())
+                .overlay(Capsule().strokeBorder(Palette.ink, lineWidth: 1.5))
+                .frame(minHeight: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    private func token(_ asset: Asset, side: Side) -> some View {
+        Button { editing = false; picker = side } label: {
+            HStack(spacing: 7) {
+                TokenBadge(asset: asset, size: 32).accessibilityHidden(true)
+                Text(asset.ticker).font(.display(18)).lineLimit(1).minimumScaleFactor(0.68)
+                Image(systemName: "chevron.down").font(.caption.bold())
+            }
+            .padding(.leading, 8).padding(.trailing, 12).frame(height: 48)
+            .background(Color.white, in: Capsule()).overlay(Capsule().stroke(Palette.ink, lineWidth: 2.2))
+            .compositingGroup()
+            .shadow(color: Palette.ink, radius: 0, x: 2, y: 3)
+        }.buttonStyle(.plain).layoutPriority(1)
+        .accessibilityLabel("Change \(side.rawValue) asset, \(asset.ticker) on \(asset.chainMeta.name)")
+        .accessibilityIdentifier("pick-\(side.rawValue)")
+    }
+
+    private var pairControls: some View {
+        let saved = store.savedPairs.contains(viewModel.pair)
+        return HStack {
+            Button { store.togglePair(viewModel.pair) } label: {
+                Label(saved ? "Saved" : "Save", systemImage: saved ? "star.fill" : "star")
+                    .padding(.horizontal, 11).frame(height: 31)
+                    .brutalCard(fill: saved ? Palette.yellow : Palette.card, radius: 16, shadow: 2)
+                    .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel(saved ? "Remove saved pair" : "Save this pair")
+            .accessibilityIdentifier("save-pair")
+            .sensoryFeedback(.selection, trigger: saved)
             Spacer()
-            Button {
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) {
-                    flipDegrees += 180
+            Button { editing = false; showingPairs = true } label: {
+                HStack(spacing: 6) {
+                    Text("Pairs")
+                    Image(systemName: "chevron.down").font(.caption.bold())
                 }
-                let from = viewModel.fromId
-                viewModel.fromId = viewModel.toId
-                viewModel.toId = from
-                viewModel.quote = nil
-                viewModel.quoteError = nil
-            } label: {
-                Image(systemName: "arrow.up.arrow.down")
-                    .font(.system(size: 20, weight: .black))
-                    .foregroundColor(.white)
-                    .frame(width: 54, height: 54)
-                    .background(Palette.pink)
-                    .clipShape(Circle())
-                    .overlay(Circle().stroke(Palette.ink, lineWidth: 3.5))
-                    .shadow(color: Palette.ink, radius: 0, x: 3, y: 3)
-                    .rotationEffect(.degrees(flipDegrees))
+                .padding(.horizontal, 11).frame(height: 31)
+                .brutalCard(fill: Palette.card, radius: 16, shadow: 2)
+                .frame(minHeight: 44).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Flip swap direction")
-            Spacer()
+            .accessibilityLabel("Choose a swap pair")
+            .accessibilityIdentifier("open-pairs")
         }
-        .offset(y: -2)
+        .font(.display(14)).buttonStyle(.plain).padding(.horizontal, 18)
+        .overlay { flipButton }
     }
 
-    private var walletStrip: some View {
-        let chainName = viewModel.fromAsset?.chainMeta.name ?? ""
-        return HStack(spacing: 10) {
-            Image(systemName: "wallet.pass")
-                .font(.system(size: 18, weight: .bold))
-            Text("Deposits are guided on mobile: after creating the order, Swapper shows a deposit address + QR and you send from your \(chainName) wallet app (MetaMask, Phantom, exchange…). Tracking starts automatically.")
-                .font(.footnote.weight(.semibold))
-                .foregroundColor(Palette.ink.opacity(0.85))
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(hex: 0xFFFBE9))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .stroke(Palette.ink, style: StrokeStyle(lineWidth: 3, dash: [7, 5])))
+    private var flipButton: some View {
+        Button {
+            editing = false
+            viewModel.selectPair(SwapPair(fromId: viewModel.toId, toId: viewModel.fromId))
+            withAnimation(reduced ? nil : .snappy(duration: 0.32)) { rotation += 180 }
+        } label: {
+            Image(systemName: "arrow.up.arrow.down").font(.system(size: 22, weight: .black))
+                .rotationEffect(.degrees(rotation)).frame(width: 50, height: 50)
+                .brutalCard(fill: Palette.pink, radius: 16, shadow: 3)
+        }.buttonStyle(.plain).accessibilityLabel("Reverse swap").sensoryFeedback(.selection, trigger: rotation)
     }
 
-    private var safetyNote: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Text("★").font(.system(size: 18, weight: .black)).foregroundColor(Palette.pink)
-            Text("House rules: Swapper never asks for your seed phrase or private key — your wallet signs, keys stay yours. Deposits are irreversible, and quotes re-price at execution (there is no slippage knob).")
-                .font(.footnote.weight(.semibold))
-                .foregroundColor(Palette.ink.opacity(0.85))
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(hex: 0xFFF1F8))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .stroke(Palette.pink, style: StrokeStyle(lineWidth: 2.5, dash: [6, 5])))
+    private func loadBalance() async {
+        balance = nil; balanceFailed = false
+        guard let asset = viewModel.fromAsset, asset.walletSupported, let owner else { return }
+        do {
+            let fetched = try await ChainRPC.balance(asset, owner: owner)
+            if !Task.isCancelled { balance = fetched }
+        } catch { if !Task.isCancelled { balanceFailed = true } }
     }
 }
 
-// MARK: - Marquee
+private struct PairPicker: View {
+    let current: SwapPair
+    let select: (SwapPair) -> Void
+    @EnvironmentObject private var store: GameStore
+    @Environment(\.dismiss) private var dismiss
 
-private struct Marquee: View {
-    @State private var phase: CGFloat = 0
-
-    private let items = [
-        "SWAP ANYTHING", "ANY CHAIN", "30+ VENUES", "ZERO ADDED FEES",
-        "BITCOIN ⇄ SOLANA", "STOCKS ⇄ STABLES", "VAULTS IN ONE CLICK",
-        "NO BRIDGES TO BABYSIT", "SWAPPER ★",
+    private let shortcuts = [
+        SwapPair(fromId: "ethereum.eth", toId: "base.usdc"),
+        SwapPair(fromId: "ethereum.eth", toId: "solana.sol"),
+        SwapPair(fromId: "base.usdc", toId: "solana.usdc"),
+        SwapPair(fromId: "solana.sol", toId: "ethereum.eth"),
+        SwapPair(fromId: "bitcoin.btc", toId: "base.usdc")
     ]
 
     var body: some View {
-        GeometryReader { geo in
-            let text = items.map { "\($0) ✦ " }.joined()
-            ZStack {
-                Rectangle().fill(Palette.ink)
-                Text(text)
-                    .font(.display(13))
-                    .foregroundColor(Palette.yellow)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .frame(width: geo.size.width * 2, alignment: .leading)
-                    .offset(x: phase)
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    if !store.savedPairs.isEmpty {
+                        Sticker(text: "SAVED", fill: Palette.yellow)
+                        ForEach(store.savedPairs, id: \.self) { row($0) }
+                    }
+                    let picks = shortcuts.filter { !store.savedPairs.contains($0) }
+                    if !picks.isEmpty {
+                        Sticker(text: "QUICK PICKS", fill: Palette.cyan)
+                        ForEach(picks, id: \.self) { row($0) }
+                    }
+                    Text("Tap the star to save a pair on this phone. Amounts and addresses aren't saved.")
+                        .font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
+                }.padding(20)
             }
-        }
-        .frame(height: 34)
-        .clipShape(RoundedRectangle(cornerRadius: 0, style: .continuous))
-        .offset(x: -18)
-        .padding(.trailing, -36)
-        .onAppear {
-            phase = 0
-            withAnimation(.linear(duration: 22).repeatForever(autoreverses: false)) {
-                phase = -520
+            .background(Palette.cream)
+            .navigationTitle("Swap pairs").navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+        }.foregroundStyle(Palette.ink).tint(Palette.ink)
+    }
+
+    @ViewBuilder private func row(_ pair: SwapPair) -> some View {
+        if let from = store.asset(id: pair.fromId), let to = store.asset(id: pair.toId) {
+            let saved = store.savedPairs.contains(pair)
+            HStack(spacing: 6) {
+                Button {
+                    select(pair)
+                    dismiss()
+                } label: {
+                    HStack(spacing: 12) {
+                        HStack(spacing: 4) {
+                            AssetBadge(asset: from, size: 32)
+                            AssetBadge(asset: to, size: 32)
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(from.ticker) → \(to.ticker)").font(.display(17))
+                            Text("\(from.chainMeta.name) → \(to.chainMeta.name)").font(.footnote.weight(.medium))
+                            if from.custom || to.custom {
+                                Text("\(from.id) → \(to.id)").font(.mono(11))
+                            }
+                        }.multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                    }.frame(minHeight: 48).contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("pair-\(pair.fromId)-\(pair.toId)")
+                .accessibilityAddTraits(current == pair ? .isSelected : [])
+                Button { store.togglePair(pair) } label: {
+                    Image(systemName: saved ? "star.fill" : "star").font(.title3.bold())
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("\(saved ? "Unsave" : "Save") \(from.ticker) on \(from.chainMeta.name) to \(to.ticker) on \(to.chainMeta.name)")
             }
+            .buttonStyle(.plain)
+            .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 8)
+            .brutalCard(fill: current == pair ? Palette.mint : .white, radius: 16, shadow: 3)
         }
-        .accessibilityHidden(true)
     }
 }

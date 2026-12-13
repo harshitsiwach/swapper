@@ -1,228 +1,267 @@
 import SwiftUI
 
-/// Deposit panel for one order. Native v1 sends are guided: the user sends
-/// from their own wallet app (MetaMask/Phantom/exchange) to the order's
-/// fresh deposit address, then Swapper tracks the order automatically.
-/// In-app signing (WalletConnect/Reown for EVM, Solana wallet standards)
-/// plugs in behind this same screen — see README.
 struct DepositView: View {
     @ObservedObject var viewModel: SwapViewModel
     let localId: String
-
+    @EnvironmentObject private var store: GameStore
+    @EnvironmentObject private var wallets: WalletStore
     @Environment(\.dismiss) private var dismiss
-    @State private var manualTx: String = ""
-    @State private var busy: Bool = false
-
-    private var order: LocalOrder? { viewModel.store.order(localId: localId) }
+    @State private var manualTx = ""
+    @State private var busy = false
+    @State private var showWallets = false
+    @State private var confirming = false
+    @State private var reviewed: DepositReview?
+    @State private var message: String?
+    @State private var showManual = false
+    @State private var unlock = false
+    @State private var removeTracker = false
 
     var body: some View {
         NavigationStack {
-            Group {
-                if let order {
-                    content(order)
-                } else {
-                    Text("Order not found").foregroundColor(Palette.muted)
-                }
+            ScrollView {
+                if let order = store.order(localId: localId), let from = store.asset(id: order.fromId),
+                   let to = store.asset(id: order.toId) {
+                    VStack(alignment: .leading, spacing: 20) {
+                        summary(order, from: from, to: to)
+                        if let receipt = SwapReceipt(order: order) {
+                            NavigationLink { ReceiptPreview(receipt: receipt) } label: {
+                                Label("Preview shareable receipt", systemImage: "square.and.arrow.up")
+                                    .frame(maxWidth: .infinity)
+                            }.buttonStyle(.brutal(fill: Palette.yellow)).accessibilityIdentifier("preview-receipt")
+                        }
+                        if let error = viewModel.pollErrors[order.orderId] {
+                            Text(error).font(.subheadline.bold()).foregroundStyle(Palette.danger)
+                        }
+                        if let message { Text(message).font(.subheadline.bold()).foregroundStyle(Palette.danger) }
+                        if let progress = wallets.progress, !showWallets {
+                            HStack { ProgressView(); Text(progress).font(.headline) }
+                            if wallets.canCancel {
+                                Button("Stop waiting") { wallets.cancelRequest() }.buttonStyle(.brutal())
+                            }
+                        } else if order.status == "awaiting_deposit" {
+                            if order.trackingOnly == true {
+                                Text("Recovered for tracking only. This view cannot send a deposit. Check your wallet history before taking any action.")
+                                    .font(.headline)
+                            } else {
+                                TimelineView(.periodic(from: .now, by: 1)) { clock in
+                                    if order.acceptsDeposit(at: clock.date), viewModel.pollErrors[order.orderId] == nil {
+                                        payment(order, asset: from)
+                                    } else if (ISO8601Parser.date(order.depositDeadline) ?? .distantPast) <= clock.date {
+                                        Text("Deposit window closed. Do not send funds.").font(.headline)
+                                    } else if order.walletPending == true || order.submittedTx != nil || order.depositTx != nil {
+                                        Text("Waiting for deposit confirmation. Check your wallet history and do not send twice.").font(.headline)
+                                        if order.depositTx == nil && !busy && !wallets.busy {
+                                            Button("My transfer failed or wasn't sent") { unlock = true }
+                                                .font(.subheadline.bold()).frame(minHeight: 44)
+                                        }
+                                    }
+                                }
+                                lookup(order)
+                            }
+                        } else if order.isTerminal {
+                            terminal(order)
+                        } else {
+                            Text("Deposit received. Rift is executing the route. No further payment is required.").font(.headline)
+                        }
+                        if let tx = order.depositTx ?? order.submittedTx {
+                            transaction(order.depositTx == nil ? "Wallet transaction" : "Deposit", tx: tx, asset: from)
+                        }
+                        if let tx = order.payoutTx {
+                            transaction(order.status == "refunded" ? "Refund" : "Payout", tx: tx,
+                                        asset: order.status == "refunded" ? from : to)
+                        }
+                        if !order.isTerminal {
+                            LiveSwapControl(order: order, from: from, to: to) {
+                                await viewModel.pollOrder(orderId: order.orderId)
+                            }.disabled(busy || wallets.busy)
+                            Button { Task { await viewModel.pollOrder(orderId: order.orderId) } } label: {
+                                Label("Refresh status", systemImage: "arrow.clockwise").frame(minHeight: 44)
+                            }.disabled(busy)
+                        }
+                        HStack {
+                            Text("Order ID\n\(order.orderId)").font(.mono(12)).textSelection(.enabled)
+                            Spacer(); CopyButton(value: order.orderId)
+                        }
+                        NavigationLink { SupportView(order: order) } label: {
+                            Label("Help with this swap", systemImage: "questionmark.circle.fill")
+                                .font(.headline).frame(minHeight: 44)
+                        }
+                        if order.trackingOnly == true {
+                            Button("Remove from Activity", role: .destructive) { removeTracker = true }
+                                .frame(minHeight: 44).disabled(busy)
+                        }
+                    }
+                    .padding(20)
+                    .alert("Confirm irreversible deposit", isPresented: $confirming, presenting: reviewed) { review in
+                        Button("Cancel", role: .cancel) {}
+                        Button("Continue to wallet") { send(review, asset: from) }
+                    } message: { review in
+                        let note = from.chain == "solana" ? "Check all details in \(wallets.solana?.provider.rawValue ?? "your wallet")." : "Your wallet shows the final fee, including any extra network costs."
+                        Text("\(review.order.amountIn) \(from.ticker) on \(from.chainMeta.name)\n\(review.cost.summary)\nFrom: \(review.sender)\nTo: \(review.order.depositAddress)\n\(from.address.map { "Token: \($0)\n" } ?? "")\(note)")
+                    }
+                    .alert("Allow another attempt?", isPresented: $unlock) {
+                        Button("Keep tracking", role: .cancel) {}
+                        Button("I verified no funds were sent", role: .destructive) {
+                            busy = true
+                            Task {
+                                defer { busy = false }
+                                let cleared = await viewModel.clearFailedRequest(order)
+                                message = cleared ? nil : "Couldn't confirm this order is still waiting for payment. Check its status before continuing."
+                            }
+                        }
+                    } message: { Text("Only continue after verifying in your wallet that no deposit was sent and nothing is pending. Swapper will check Rift again. A second deposit can also be spent.") }
+                    .confirmationDialog("Remove this recovered swap?", isPresented: $removeTracker) {
+                        Button("Stop tracking", role: .destructive) {
+                            Task {
+                                await LiveSwap.stop(localId)
+                                store.removeTracker(localId)
+                                dismiss()
+                            }
+                        }
+                    } message: { Text("This removes the local tracker, not the order. Keep your order ID to recover it again.") }
+                    .sheet(isPresented: $showWallets) { WalletView(preferred: from) }
+                } else { Text("Order not found") }
             }
             .background(Palette.cream)
-            .navigationTitle("Send the deposit")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("Swap details").navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() }.disabled(busy) }
         }
+        .tint(Palette.ink).interactiveDismissDisabled(busy)
     }
 
-    private func content(_ order: LocalOrder) -> some View {
-        let fromAsset = viewModel.store.asset(id: order.fromId)
-        let toAsset = viewModel.store.asset(id: order.toId)
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+    private func summary(_ order: LocalOrder, from: Asset, to: Asset) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SwapJourney(state: LiveSwap.content(order).state)
+            AssetLine(asset: from, amount: order.amountIn, label: "Order amount")
+            if let amount = order.amountOut, ["refunded", "delivered"].contains(order.status) {
+                let returned = order.status == "refunded"
+                AssetLine(asset: returned ? from : to, amount: amount, label: returned ? "Refunded" : "Delivered")
+            } else if let estimate = order.estimatedOut {
+                AssetLine(asset: to, amount: estimate, label: "Original estimate")
+            }
+            if let venues = order.quotedVenues, !venues.isEmpty {
                 HStack(spacing: 10) {
-                    if let fromAsset { TokenBadge(asset: fromAsset, size: 44) }
-                    Text("→").font(.display(18)).foregroundColor(Palette.pink)
-                    if let toAsset { TokenBadge(asset: toAsset, size: 44) }
-                    Spacer()
-                    StatusPill(status: order.status)
-                }
-
-                Text("Send \(Amounts.formatted(order.amountIn, maxFrac: 8)) \(fromAsset?.ticker ?? "") on \(fromAsset?.chainMeta.name ?? "") — only that asset on that chain counts.\(deadlineText(order))")
-                    .font(.body.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-
-                addressCard(order)
-
-                if let tx = order.depositTx, !tx.isEmpty {
-                    HStack(spacing: 8) {
-                        Text("Deposit tx:").font(.mono(12, weight: .medium)).foregroundColor(Palette.muted)
-                        Text(tx).font(.mono(12)).lineLimit(1).truncationMode(.middle)
-                        if let fromAsset, let url = AddressValidator.explorerTxURL(chainId: fromAsset.chain, hash: tx) {
-                            Link("view", destination: url).font(.body.weight(.bold))
-                        }
-                    }
-                }
-
-                if order.isTerminal {
-                    terminalNote(order)
-                } else {
-                    guidedSection(order: order, fromAsset: fromAsset)
-                    manualAttach(order)
+                    VenueStrip(venues: venues, size: 26).accessibilityHidden(true)
+                    Text("Quoted via \(venues.map(RouteVenue.name).joined(separator: " → "))")
+                        .font(.footnote.bold()).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .padding(18)
-        }
+            if let address = order.toAddress { Text("Recipient: \(address)").font(.mono(12)).textSelection(.enabled) }
+            if let address = order.refundAddress { Text("Refund: \(address)").font(.mono(12)).textSelection(.enabled) }
+        }.padding(16).brutalCard(fill: order.status == "delivered" ? Palette.mint : .white, shadow: 4)
     }
 
-    private func deadlineText(_ order: LocalOrder) -> String {
-        guard let raw = order.depositDeadline, let date = ISO8601Parser.date(raw) else { return "" }
-        let fmt = DateFormatter()
-        fmt.dateStyle = .medium
-        fmt.timeStyle = .short
-        return " Deadline: \(fmt.string(from: date))."
-    }
-
-    private func addressCard(_ order: LocalOrder) -> some View {
-        HStack(alignment: .center, spacing: 10) {
-            Text("DEPOSIT ADDRESS")
-                .font(.display(9))
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(Palette.cyan)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Palette.ink, lineWidth: 2))
-            Text(order.depositAddress)
-                .font(.mono(13))
-                .textSelection(.enabled)
-                .lineLimit(2)
-                .truncationMode(.middle)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            CopyButton(value: order.depositAddress)
-        }
-        .padding(12)
-        .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Palette.ink, lineWidth: 3))
-        .shadow(color: Palette.ink, radius: 0, x: 4, y: 4)
-    }
-
-    @ViewBuilder
-    private func guidedSection(order: LocalOrder, fromAsset: Asset?) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let fromAsset, fromAsset.chain == "bitcoin" {
-                let uri = "bitcoin:\(order.depositAddress)?amount=\(order.amountIn)"
-                HStack(alignment: .top, spacing: 16) {
-                    VStack(spacing: 6) {
-                        QRCodeView(value: uri)
-                        Text("Scan with your BTC wallet").font(.caption.weight(.bold))
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("1. Open any Bitcoin wallet and send the deposit amount above.")
-                        Text("2. Or open this payment link:")
-                        HStack {
-                            Text(uri).font(.mono(10)).lineLimit(2).truncationMode(.middle)
-                            CopyButton(value: uri, label: "Copy link")
-                        }
-                        Text("3. Bitcoin deposits usually confirm in 10–60 minutes. Swapper polls the order automatically.")
-                    }
-                    .font(.body.weight(.semibold))
-                }
-            } else if let fromAsset, fromAsset.chain == "hyperliquid" {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("1. Hyperliquid deposits are signed spot transfers, not on-chain transactions. Send from the Hyperliquid app/API with the account holding \(fromAsset.ticker).")
-                    Text("2. Destination is the deposit address above (a fresh 0x address).")
-                    Text("Heads up: Hyperliquid charges 1 USDC for a transfer to a new address, and every Rift deposit address is new — keep at least 1 USDC more than the amount in your account.")
-                        .foregroundColor(Color(hex: 0x9A4A00))
-                        .fontWeight(.bold)
-                }
-                .font(.body.weight(.semibold))
-            } else if let fromAsset {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Send the deposit from your \(fromAsset.chainMeta.name) wallet app (MetaMask, Phantom, Rabby, or an exchange withdrawal) to the deposit address above.")
-                    Text("Only \(fromAsset.ticker) on \(fromAsset.chainMeta.name) counts. Token transfers also need a little of that chain's gas coin in the sending wallet.")
-                    if !fromAsset.isNative && fromAsset.address == nil {
-                        Text("This token isn't in Swapper's built-in registry with a verified contract, so double-check you're sending the right token from your wallet before you confirm.")
-                            .foregroundColor(Color(hex: 0x9A4A00)).fontWeight(.bold)
-                    }
-                }
-                .font(.body.weight(.semibold))
+    private func payment(_ order: LocalOrder, asset: Asset) -> some View {
+        let address = wallets.address(for: asset)
+        let bitcoin = asset.chain == "bitcoin"
+        let uri = bitcoin ? "bitcoin:\(order.depositAddress)?amount=\(order.amountIn)" : order.depositAddress
+        return VStack(alignment: .leading, spacing: 14) {
+            Text("Send only \(asset.ticker) on \(asset.chainMeta.name)").font(.display(20))
+            if let deadline = ISO8601Parser.date(order.depositDeadline) {
+                Text("Before \(deadline.formatted(date: .abbreviated, time: .shortened)) · One deposit only")
+                    .font(.subheadline.weight(.semibold))
             }
-
-            HStack(spacing: 12) {
-                Button("Poll now") {
-                    Task { await viewModel.pollOrder(orderId: order.orderId) }
+            Text(order.depositAddress).font(.mono(15)).textSelection(.enabled).brutalField()
+            if asset.walletSupported && (!bitcoin || wallets.supportsRelay) {
+                ActionButton(title: address == nil ? "Connect wallet" : "Review deposit", symbol: "wallet.pass.fill", busy: busy) {
+                    guard let address else { showWallets = true; return }
+                    prepare(order, asset: asset, sender: address)
                 }
-                .buttonStyle(.brutal(fill: Palette.cyan))
-                Text("Swapper checks every few seconds and stops at a final status.")
-                    .font(.caption.weight(.semibold)).foregroundColor(Palette.muted)
-            }
-        }
-        .padding(16)
-        .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Palette.ink, lineWidth: 3))
+                Text(bitcoin ? "Checks confirmed funds at the connected address only. Your wallet selects the coins and final fee." :
+                    (asset.isNative ? "Leave enough \(asset.ticker) for network fees." : "Keep \(asset.chainMeta.nativeSymbol.uppercased()) for fees. Token accounts may also require rent on Solana."))
+                    .font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
+                DisclosureGroup("Send manually", isExpanded: $showManual) {
+                    manual(order, asset: asset, uri: uri)
+                }.font(.headline).padding(.vertical, 8)
+            } else { manual(order, asset: asset, uri: uri) }
+        }.disabled(busy)
     }
 
-    private func manualAttach(_ order: LocalOrder) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Already sent? Paste the transaction hash / txid / signature")
-                .font(.body.weight(.bold))
-            HStack(spacing: 10) {
-                TextField(placeholder(for: order), text: $manualTx)
-                    .font(.mono(14, weight: .semibold))
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .padding(12)
-                    .background(Color.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Palette.ink, lineWidth: 3))
-                Button("Attach") {
-                    let tx = manualTx
+    private func manual(_ order: LocalOrder, asset: Asset, uri: String) -> some View {
+        VStack(spacing: 14) {
+            if asset.chain == "hyperliquid" {
+                Text("Use a Hyperliquid spot transfer, not an EVM transfer. Keep an extra 1 USDC for the new address fee.")
+            } else {
+                Text("Send from your wallet to this one-time address. Check the asset and network before confirming.")
+                QRCodeView(value: uri)
+            }
+            CopyButton(value: order.depositAddress, label: "Copy deposit address")
+            if asset.chain == "bitcoin" { CopyButton(value: uri, label: "Copy Bitcoin payment link") }
+        }.font(.subheadline).frame(maxWidth: .infinity).padding(.vertical, 12)
+    }
+
+    private func lookup(_ order: LocalOrder) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Already sent?").font(.headline)
+            Text("Checking a deposit pauses new payments while you wait for confirmation.")
+                .font(.footnote).foregroundStyle(Palette.muted)
+            HStack {
+                TextField("Hash, txid or signature", text: $manualTx)
+                    .autocorrectionDisabled().textInputAutocapitalization(.never).brutalField()
+                    .accessibilityLabel("Deposit transaction ID").disabled(busy)
+                Button("Check") {
                     busy = true
                     Task {
-                        _ = await viewModel.attachDepositTx(tx, for: order)
-                        busy = false
-                        manualTx = ""
+                        defer { busy = false }
+                        do { message = try await viewModel.attachDepositTx(manualTx, for: order) }
+                        catch { message = error.localizedDescription }
                     }
-                }
-                .buttonStyle(.brutal(fill: Palette.yellow))
-                .disabled(busy || manualTx.trimmingCharacters(in: .whitespaces).isEmpty)
-                .opacity(busy ? 0.6 : 1)
+                }.buttonStyle(.brutal(fill: Palette.cyan)).disabled(busy || manualTx.isEmpty)
             }
-            Text("Attaching looks the order up by its deposit transaction and starts tracking it.")
-                .font(.caption.weight(.semibold)).foregroundColor(Palette.muted)
-        }
-        .padding(.top, 4)
-    }
-
-    private func placeholder(for order: LocalOrder) -> String {
-        switch AssetRegistry.chain(id: order.fromId.split(separator: ".").first.map { String($0) } ?? "").type {
-        case .solana: return "Solana signature…"
-        case .bitcoin: return "Bitcoin txid…"
-        default: return "0x transaction hash…"
         }
     }
 
-    private func terminalNote(_ order: LocalOrder) -> some View {
-        let text: String
+    private func prepare(_ order: LocalOrder, asset: Asset, sender: String) {
+        guard !busy, !wallets.busy else { return }
+        busy = true
+        message = nil
+        reviewed = nil
+        Task {
+            defer { busy = false }
+            do {
+                let review = try await ChainRPC.review(order, asset: asset, sender: sender)
+                guard let current = store.order(localId: localId) else { throw WalletError.invalid }
+                try review.validate(current: current, account: wallets.address(for: asset))
+                reviewed = review
+                confirming = true
+            } catch { message = error.localizedDescription }
+        }
+    }
+
+    private func send(_ review: DepositReview, asset: Asset) {
+        guard !busy, !wallets.busy else { return }
+        busy = true
+        message = nil
+        Task {
+            defer { busy = false }
+            guard let current = await viewModel.pollOrder(orderId: review.order.orderId), current.acceptsDeposit() else {
+                message = "Deposit unavailable. Refresh the status before continuing."; return
+            }
+            do {
+                try await wallets.send(review, asset: asset, store: store)
+                await viewModel.pollOrder(orderId: current.orderId)
+            } catch { message = error.localizedDescription }
+        }
+    }
+
+    private func transaction(_ name: String, tx: String, asset: Asset) -> some View {
+        HStack {
+            Text("\(name): \(tx)").lineLimit(1).truncationMode(.middle).font(.mono(13)).textSelection(.enabled)
+            if let url = AddressValidator.explorerTxURL(chainId: asset.chain, hash: tx) {
+                Link("Explorer", destination: url).font(.subheadline.bold()).frame(minHeight: 44)
+            }
+        }
+    }
+
+    @ViewBuilder private func terminal(_ order: LocalOrder) -> some View {
         switch order.status {
-        case "delivered":
-            text = "Delivered! \(Amounts.formatted(order.amountOut, maxFrac: 8)) landed at your destination."
-        case "refunded":
-            text = "This order was refunded to the refund address."
-        case "expired":
-            text = "This order expired before any deposit arrived."
-        case "underfunded":
-            text = "Too little arrived to fill this order. Contact Rift support from rift.trade if you need help."
+        case "delivered": Label("Swap complete", systemImage: "checkmark.seal.fill").font(.display(22))
+        case "refunded": Text("The deposit was refunded on the sending network.")
+        case "expired": Text("This order expired. Do not send a deposit.")
         default:
-            text = "This order is frozen and needs an operator. Contact Rift support from rift.trade."
+            Text("Do not send more funds. Contact Rift support with your order ID.")
+            Link("Open Rift support", destination: URL(string: "https://www.rift.trade")!)
         }
-        return Text(text)
-            .font(.body.weight(.bold))
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.card)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Palette.ink, lineWidth: 3))
     }
 }

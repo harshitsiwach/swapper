@@ -1,10 +1,8 @@
 import Foundation
 
 // Asset registry built from the Rift docs (llms.txt token list).
-// Only assets with a docs-verified `address` are marked deposit-ready in the
-// web app; in this native build all deposits are guided (sent from the
-// user's wallet app), so `address` is informational here — but kept accurate
-// for the future in-app signing integration. Never guess addresses/decimals.
+// Only built-in native assets and verified contracts/mints can request a transfer.
+// Resolve unknown decimals on-chain; never infer them from a ticker.
 
 enum AssetRegistry {
 
@@ -40,7 +38,7 @@ enum AssetRegistry {
         A("ethereum", "eth", "ETH", "Ether", .native, 18),
         A("ethereum", "usdc", "USDC", "USD Coin", .stable, 6, "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"),
         A("ethereum", "usdt", "USDT", "Tether", .stable, 6, "0xdAC17F958D2ee523a2206206994597C13D831ec7"),
-        A("ethereum", "weth", "WETH", "Wrapped Ether", .token, 18, "0xC02aaA39b223FE8D0A0e5c4FcAEd770f6A033c"),
+        A("ethereum", "weth", "WETH", "Wrapped Ether", .token, 18, "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"),
         A("ethereum", "steakhouseUSDCHighYield", "bbqUSDC", "Steakhouse USDC High Yield (Morpho)", .vault, 18, "0xbeeff2C5bF38f90e3482a8b19F12E5a6D2FCa757"),
         // Base
         A("base", "eth", "ETH", "Ether", .native, 18),
@@ -52,15 +50,15 @@ enum AssetRegistry {
         // Arbitrum
         A("arbitrum", "eth", "ETH", "Ether", .native, 18),
         A("arbitrum", "usdc", "USDC", "USD Coin", .stable, 6, "0xaf88d065e77c8cc2239327c5edb3a432268e5831"),
-        A("arbitrum", "usdt0", "USDT0", "Tether0", .stable, 6),
+        A("arbitrum", "usdt0", "USDT0", "Tether0", .stable, 6, "0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9"),
         // Polygon
         A("polygon", "pol", "POL", "Polygon Eco Token", .native, 18),
-        A("polygon", "usdc", "USDC", "USD Coin", .stable, 6),
-        A("polygon", "usdt0", "USDT0", "Tether0", .stable, 6),
+        A("polygon", "usdc", "USDC", "USD Coin", .stable, 6, "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359"),
+        A("polygon", "usdt0", "USDT0", "Tether0", .stable, 6, "0xc2132d05d31c914a87c6611c10748aeb04b58e8f"),
         // BNB Chain
         A("bsc", "bnb", "BNB", "BNB", .native, 18),
-        A("bsc", "usdt", "USDT", "Tether (BSC-USD)", .stable, nil),
-        A("bsc", "usdc", "USDC", "USD Coin (BSC)", .stable, nil),
+        A("bsc", "usdt", "USDT", "Tether (BSC-USD)", .stable, nil, "0x55d398326f99059ff775485246999027b3197955"),
+        A("bsc", "usdc", "USDC", "USD Coin (BSC)", .stable, nil, "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d"),
         // Ink / Mantle / Gnosis / Plasma / Fraxtal
         A("ink", "eth", "ETH", "Ether", .native, 18),
         A("ink", "usdc", "USDC", "USD Coin", .stable, 6, "0x2d270e6886d130d724215a266106e6832161eaed"),
@@ -74,7 +72,7 @@ enum AssetRegistry {
         // Robinhood (tokenized stocks)
         A("robinhood", "eth", "ETH", "Ether", .native, 18),
         A("robinhood", "nvda", "NVDA", "NVIDIA (tokenized)", .stock, 18, "0xd0601CE157Db5bdC3162BbaC2a2C8aF5320D9EEC"),
-        A("robinhood", "aapl", "AAPL", "Apple (tokenized)", .stock, nil),
+        A("robinhood", "aapl", "AAPL", "Apple (tokenized)", .stock, nil, "0xaf3d76f1834a1d425780943c99ea8a608f8a93f9"),
         // Bitcoin
         A("bitcoin", "btc", "BTC", "Bitcoin", .native, 8),
         // Hyperliquid (guided deposits)
@@ -92,10 +90,18 @@ enum AssetRegistry {
         A("solana", "aapl", "AAPL", "Apple (Backpack tokenized)", .stock, nil, "AAPLEDt8RpzPgXyhvFzkMBofvFSQw9gpeMCoUdPdLnB8"),
     ]
 
+    private static let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
+
     static func asset(id: String, in list: [Asset]? = nil) -> Asset? {
-        let haystack = list ?? all
-        let lower = id.lowercased()
-        return haystack.first { $0.id.lowercased() == lower }
+        if list == nil, let exact = byID[id] { return exact }
+        // Rift aliases are case insensitive, but Solana mints are not.
+        return (list ?? all).first { sameID($0.id, id) }
+    }
+
+    static func sameID(_ lhs: String, _ rhs: String) -> Bool {
+        guard let a = parseAssetId(lhs), let b = parseAssetId(rhs), a.chain == b.chain else { return false }
+        if a.chain == "solana", a.asset.count >= 32 || b.asset.count >= 32 { return a.asset == b.asset }
+        return a.asset.lowercased() == b.asset.lowercased()
     }
 
     static func search(_ query: String, in list: [Asset]? = nil) -> [Asset] {

@@ -125,6 +125,32 @@ enum GameLogic {
 
 // MARK: - Persistent store (UserDefaults JSON; local-only by design)
 
+struct SwapPair: Codable, Hashable {
+    let fromId: String
+    let toId: String
+}
+
+struct SavedAddress: Codable, Identifiable, Equatable {
+    let id: UUID
+    let name: String
+    let chain: String
+    let address: String
+
+    var comparisonKey: String {
+        switch AssetRegistry.chain(id: chain).type {
+        case .evm, .hyperliquid: return address.lowercased()
+        case .bitcoin where address.lowercased().hasPrefix("bc1"): return address.lowercased()
+        default: return address
+        }
+    }
+
+    var isValid: Bool {
+        !name.isEmpty && name.count <= 40 && !name.unicodeScalars.contains(where: {
+            CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0)
+        }) && AddressValidator.isValid(chainId: chain, address: address)
+    }
+}
+
 private struct PersistedGame: Codable {
     var xp: Int = 0
     var awardedQuoteIds: [String] = []
@@ -137,6 +163,9 @@ final class GameStore: ObservableObject {
     @Published private(set) var orders: [LocalOrder] = []
     @Published private(set) var xp: Int = 0
     @Published private(set) var customAssets: [Asset] = []
+    @Published private(set) var savedPairs: [SwapPair] = []
+    @Published private(set) var favorites: Set<String> = []
+    @Published private(set) var contacts: [SavedAddress] = []
 
     // NOTE: no didSet persistence here — saveGame() must never assign back
     // into `game` (that recursed infinitely in an earlier draft manually).
@@ -146,18 +175,71 @@ final class GameStore: ObservableObject {
     private static let ordersKey = "swapper.orders.v1"
     private static let gameKey = "swapper.game.v1"
     private static let customKey = "swapper.customAssets.v1"
+    private static let pairsKey = "swapper.pairs.v1"
+    private static let favoritesKey = "swapper.favoriteAssets.v1"
+    private static let contactsKey = "swapper.contacts.v1"
 
-    init() {
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         load()
     }
 
     var allAssets: [Asset] { AssetRegistry.all + customAssets }
 
     func asset(id: String) -> Asset? {
-        AssetRegistry.asset(id: id, in: allAssets) ?? AssetRegistry.pseudoAsset(id: id)
+        AssetRegistry.asset(id: id) ?? AssetRegistry.asset(id: id, in: customAssets) ?? AssetRegistry.pseudoAsset(id: id)
     }
 
-    var stats: GameLogic.Stats { GameLogic.stats(orders: orders, xp: xp) }
+    func togglePair(_ pair: SwapPair) {
+        if let index = savedPairs.firstIndex(of: pair) {
+            savedPairs.remove(at: index)
+        } else {
+            guard !AssetRegistry.sameID(pair.fromId, pair.toId) else { return }
+            savedPairs.insert(pair, at: 0)
+        }
+        if let data = try? JSONEncoder().encode(savedPairs) {
+            defaults.set(data, forKey: Self.pairsKey)
+        }
+    }
+
+    func toggleFavorite(_ asset: Asset) {
+        guard allAssets.contains(asset) else { return }
+        if !favorites.insert(asset.id).inserted { favorites.remove(asset.id) }
+        defaults.set(favorites.sorted(), forKey: Self.favoritesKey)
+    }
+
+    func contacts(on chain: String?) -> [SavedAddress] {
+        contacts.filter { chain == nil || $0.chain == chain }
+    }
+
+    func contactError(_ entry: SavedAddress) -> String? {
+        guard entry.isValid else { return "Check the name, network and address." }
+        for other in contacts where other.chain == entry.chain && other.id != entry.id {
+            if other.comparisonKey == entry.comparisonKey { return "Already saved as \(other.name) on this network." }
+            if other.name.localizedCaseInsensitiveCompare(entry.name) == .orderedSame { return "Choose a different name for this network." }
+        }
+        return nil
+    }
+
+    @discardableResult
+    func saveContact(_ entry: SavedAddress) -> Bool {
+        guard contactError(entry) == nil else { return false }
+        let updated = (contacts.filter { $0.id != entry.id } + [entry])
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        guard let data = try? JSONEncoder().encode(updated) else { return false }
+        defaults.set(data, forKey: Self.contactsKey)
+        contacts = updated
+        return true
+    }
+
+    func removeContact(_ id: UUID) {
+        contacts.removeAll { $0.id == id }
+        defaults.set(try? JSONEncoder().encode(contacts), forKey: Self.contactsKey)
+    }
+
+    var stats: GameLogic.Stats { GameLogic.stats(orders: orders.filter { $0.trackingOnly != true }, xp: xp) }
 
     var activeOrder: LocalOrder? { orders.first { !$0.isTerminal } }
 
@@ -166,18 +248,27 @@ final class GameStore: ObservableObject {
     private func load() {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        if let data = UserDefaults.standard.data(forKey: Self.ordersKey),
+        if let data = defaults.data(forKey: Self.ordersKey),
            let decoded = try? decoder.decode([LocalOrder].self, from: data) {
             orders = decoded
         }
-        if let data = UserDefaults.standard.data(forKey: Self.gameKey),
+        if let data = defaults.data(forKey: Self.gameKey),
            let decoded = try? decoder.decode(PersistedGame.self, from: data) {
             game = decoded
             xp = decoded.xp
         }
-        if let data = UserDefaults.standard.data(forKey: Self.customKey),
+        if let data = defaults.data(forKey: Self.customKey),
            let decoded = try? decoder.decode([Asset].self, from: data) {
             customAssets = decoded
+        }
+        if let data = defaults.data(forKey: Self.pairsKey),
+           let pairs = try? decoder.decode([SwapPair].self, from: data) {
+            savedPairs = pairs
+        }
+        favorites = Set(defaults.stringArray(forKey: Self.favoritesKey) ?? []).intersection(allAssets.map(\.id))
+        if let data = defaults.data(forKey: Self.contactsKey),
+           let saved = try? decoder.decode([SavedAddress].self, from: data) {
+            contacts = saved.filter(\.isValid)
         }
     }
 
@@ -185,7 +276,7 @@ final class GameStore: ObservableObject {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         if let data = try? encoder.encode(orders) {
-            UserDefaults.standard.set(data, forKey: Self.ordersKey)
+            defaults.set(data, forKey: Self.ordersKey)
         }
     }
 
@@ -193,21 +284,27 @@ final class GameStore: ObservableObject {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         if let data = try? encoder.encode(game) {
-            UserDefaults.standard.set(data, forKey: Self.gameKey)
+            defaults.set(data, forKey: Self.gameKey)
         }
     }
 
     private func saveCustomAssets() {
         if let data = try? JSONEncoder().encode(customAssets) {
-            UserDefaults.standard.set(data, forKey: Self.customKey)
+            defaults.set(data, forKey: Self.customKey)
         }
     }
 
     // MARK: mutations
 
     func addOrder(_ order: LocalOrder) {
+        guard !orders.contains(where: { $0.orderId.caseInsensitiveCompare(order.orderId) == .orderedSame }) else { return }
         orders.insert(order, at: 0)
-        orders = Array(orders.prefix(50))
+        if orders.count > 50, let index = orders.lastIndex(where: \.isTerminal), index > 0 { orders.remove(at: index) }
+        saveOrders()
+    }
+
+    func removeTracker(_ localId: String) {
+        orders.removeAll { $0.localId == localId && $0.trackingOnly == true }
         saveOrders()
     }
 
@@ -215,6 +312,7 @@ final class GameStore: ObservableObject {
         guard let idx = orders.firstIndex(where: { $0.localId == localId }) else { return }
         var copy = orders[idx]
         mutate(&copy)
+        guard copy != orders[idx] else { return }
         orders[idx] = copy
         saveOrders()
     }
@@ -224,19 +322,23 @@ final class GameStore: ObservableObject {
     }
 
     func addCustomAsset(_ asset: Asset) {
-        customAssets.removeAll { $0.id.lowercased() == asset.id.lowercased() }
+        customAssets.removeAll { AssetRegistry.sameID($0.id, asset.id) }
         customAssets.append(asset)
         saveCustomAssets()
     }
 
     func resetAll() {
+        guard activeOrder == nil else { return }
         orders = []
         customAssets = []
+        savedPairs = []
+        favorites = []
+        contacts = []
+        defaults.removeObject(forKey: Self.contactsKey)
+        defaults.removeObject(forKey: Self.favoritesKey)
+        defaults.removeObject(forKey: Self.pairsKey)
         xp = 0
         game = PersistedGame()
-        UserDefaults.standard.removeObject(forKey: Self.ordersKey)
-        UserDefaults.standard.removeObject(forKey: Self.gameKey)
-        UserDefaults.standard.removeObject(forKey: Self.customKey)
         saveOrders()
         saveGame()
         saveCustomAssets()

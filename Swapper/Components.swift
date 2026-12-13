@@ -1,41 +1,67 @@
 import SwiftUI
 import UIKit
 
-// MARK: - Token / network / venue badges (native, no asset catalog needed)
+// MARK: - Bundled artwork. A custom ticker must not inherit a trusted token's logo.
+
+extension Asset {
+    var iconName: String? {
+        guard !custom, AssetRegistry.asset(id: id) == self else { return nil }
+        switch ticker {
+        case "steakUSDC", "bbqUSDC": return "TokenSteakhouse"
+        case "gtUSDCp": return "TokenGauntlet"
+        case "USDC.e": return "TokenUSDC"
+        default: return "Token" + ticker
+        }
+    }
+}
+
+struct RoundIcon: View {
+    let name: String
+    let size: CGFloat
+
+    var body: some View {
+        let dark = ["TokenSOL", "TokenFRAX", "TokenMNT", "NetworkMantle", "NetworkSolana"].contains(name)
+        let zoom = ["TokenUSDC", "TokenUSDT"].contains(name) ? 1.32 : 1.0
+        Image(name).resizable().scaledToFit().scaleEffect(zoom)
+            .frame(width: size, height: size)
+            .background(dark ? Palette.ink : Color.white)
+            .clipShape(Circle())
+            .overlay(Circle().stroke(Palette.ink, lineWidth: size > 24 ? 1.8 : 1.2))
+    }
+}
 
 struct TokenBadge: View {
     let asset: Asset?
     var size: CGFloat = 44
 
     var body: some View {
-        if let asset {
-            ZStack {
-                Circle()
-                    .fill(seedColor(asset.id))
-                Circle()
-                    .stroke(Palette.ink, lineWidth: 2)
-                Text(badgeText(asset))
-                    .font(.system(size: max(9, size * 0.3), weight: .black, design: .rounded))
-                    .foregroundColor(Palette.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .padding(2)
-            }
-            .frame(width: size, height: size)
-            .accessibilityLabel(asset.ticker)
+        if let name = asset?.iconName {
+            RoundIcon(name: name, size: size).accessibilityLabel(asset?.ticker ?? "")
         } else {
             ZStack {
-                Circle().fill(Palette.card)
-                Circle().stroke(Palette.ink, lineWidth: 2)
-                Text("?").font(.display(size * 0.45)).foregroundColor(Palette.ink)
+                Circle().fill(seedColor(asset?.id ?? "token"))
+                Image(systemName: "hexagon.fill").font(.system(size: size * 0.64))
+                Text(asset.map { String($0.ticker.prefix(2)).uppercased() } ?? "?")
+                    .font(.display(size * 0.26)).foregroundStyle(.white)
+                Circle().stroke(Palette.ink, lineWidth: 1.8)
             }
-            .frame(width: size, height: size)
+            .foregroundStyle(Palette.ink).frame(width: size, height: size)
+            .accessibilityElement(children: .ignore).accessibilityLabel("Custom token \(asset?.ticker ?? "")")
         }
     }
+}
 
-    private func badgeText(_ asset: Asset) -> String {
-        let t = asset.ticker.uppercased()
-        return t.count <= 5 ? t : String(t.prefix(2))
+struct AssetBadge: View {
+    let asset: Asset
+    let size: CGFloat
+
+    var body: some View {
+        TokenBadge(asset: asset, size: size)
+            .overlay(alignment: .bottomTrailing) {
+                NetworkBadge(chainId: asset.chain, size: size * 0.45)
+                    .offset(x: 3, y: 3)
+            }
+            .accessibilityHidden(true)
     }
 }
 
@@ -43,18 +69,103 @@ struct NetworkBadge: View {
     let chainId: String
     var size: CGFloat = 24
 
-    var body: some View {
-        let meta = AssetRegistry.chain(id: chainId)
-        ZStack {
-            Circle().fill(Color(hex: meta.accentHex))
-            Circle().stroke(Palette.ink, lineWidth: size > 30 ? 2 : 1.5)
-            Text(String(meta.name.prefix(1)).uppercased())
-                .font(.system(size: size * 0.5, weight: .black, design: .rounded))
-                .foregroundColor(.white)
-        }
-        .frame(width: size, height: size)
-        .accessibilityLabel(meta.name)
+    var iconName: String? {
+        guard let id = AssetRegistry.chains[chainId.lowercased()]?.id else { return nil }
+        return "Network" + (["arbitrum": "ArbitrumOne", "bsc": "BinanceSmartChain"][id] ?? id.capitalized)
     }
+
+    var body: some View {
+        Group {
+            if let iconName {
+                RoundIcon(name: iconName, size: size)
+            } else {
+                Image(systemName: "network").resizable().scaledToFit().frame(width: size, height: size)
+            }
+        }
+        .accessibilityLabel(AssetRegistry.chain(id: chainId).name)
+    }
+}
+
+enum RouteVenue {
+    // Rift returns execution variants, not just the venue group. Preserve the
+    // variant in the name, but share a single offline image per provider.
+    static let catalog: [String: (name: String, icon: String)] = [
+        "aave": ("Aave", "VenueAave"),
+        "across": ("Across", "VenueAcross"),
+        "across_swap": ("Across Swap", "VenueAcross"),
+        "cctp": ("CCTP", "VenueCCTP"),
+        "cctp_fast": ("CCTP Fast", "VenueCCTP"),
+        "cctp_standard": ("CCTP Standard", "VenueCCTP"),
+        "cctp_hyperliquid_fast": ("CCTP Hyperliquid Fast", "VenueCCTP"),
+        "cctp_hyperliquid_standard": ("CCTP Hyperliquid Standard", "VenueCCTP"),
+        "chainflip": ("Chainflip", "VenueChainflip"),
+        "cowswap": ("CoW Swap", "VenueCowSwap"),
+        "dflow": ("DFlow", "VenueDFlow"),
+        "euler": ("Euler", "VenueEuler"),
+        "flytrade": ("Fly.trade", "VenueFly"),
+        "frax_mesh": ("Frax Mesh", "VenueFrax"),
+        "fraxswap": ("Fraxswap", "VenueFrax"),
+        "hyperliquid": ("Hyperliquid", "NetworkHyperliquid"),
+        "hyperliquid_spot": ("Hyperliquid Spot", "NetworkHyperliquid"),
+        "jupiter": ("Jupiter", "VenueJupiter"),
+        "kamino": ("Kamino", "VenueKamino"),
+        "kyberswap": ("KyberSwap", "VenueKyberSwap"),
+        "layerswap": ("Layerswap", "VenueLayerSwap"),
+        "layerzero": ("LayerZero", "VenueLayerZero"),
+        "lifi": ("LI.FI", "VenueLiFi"),
+        "lifi_fast": ("LI.FI Fast", "VenueLiFi"),
+        "lifi_standard": ("LI.FI Standard", "VenueLiFi"),
+        "mayan": ("Mayan", "VenueMayan"),
+        "mayan_swap": ("Mayan Swap", "VenueMayan"),
+        "meteora": ("Meteora", "VenueMeteora"),
+        "metric": ("Metric", "VenueMetric"),
+        "morpho": ("Morpho", "VenueMorpho"),
+        "near_intents": ("NEAR Intents", "VenueNear"),
+        "near_intents_bridge": ("NEAR Intents Bridge", "VenueNear"),
+        "nordstern": ("Nordstern", "VenueNordstern"),
+        "okx": ("OKX", "VenueOKX"),
+        "orca": ("Orca", "VenueOrca"),
+        "pump": ("Pump", "VenuePump"),
+        "raydium": ("Raydium", "VenueRaydium"),
+        "relay": ("Relay", "VenueRelay"),
+        "relay_bridge": ("Relay Bridge", "VenueRelay"),
+        "relay_swap": ("Relay Swap", "VenueRelay"),
+        "rift_aggregator": ("Rift Aggregator", "VenueRift"),
+        "rift_otc": ("Rift OTC", "VenueRift"),
+        "titan": ("Titan", "VenueTitan"),
+        "transit": ("Transit", "VenueTransit"),
+        "tydro": ("Tydro", "VenueTydro"),
+        "ultrayield": ("UltraYield", "VenueUltraYield"),
+        "ultrayield_deposit": ("UltraYield Deposit", "VenueUltraYield"),
+        "ultrayield_withdrawal": ("UltraYield Withdrawal", "VenueUltraYield"),
+        "uniswap": ("Uniswap", "VenueUniswap"),
+        "unit": ("Unit", "VenueUnit"),
+        "velora": ("Velora", "VenueVelora"),
+        "weth_contract": ("WETH Contract", "TokenWETH"),
+        "xstocks": ("xStocks", "VenueXStocks")
+    ]
+
+    static func name(_ id: String) -> String {
+        catalog[id.lowercased()]?.name ?? (id.isEmpty ? "Swap" : id.replacingOccurrences(of: "_", with: " ").capitalized)
+    }
+}
+
+// Common intermediate assets that aren't selectable. Display only: these IDs
+// must never add signing metadata to the asset registry.
+enum RouteToken {
+    static let icons: [String: String] = [
+        "arbitrum.usdg": "TokenUSDG", "ethereum.usdg": "TokenUSDG", "ink.usdg": "TokenUSDG",
+        "robinhood.usdg": "TokenUSDG", "solana.usdg": "TokenUSDG",
+        "arbitrum.cbbtc": "TokenCBBTC", "base.cbbtc": "TokenCBBTC",
+        "ethereum.cbbtc": "TokenCBBTC", "solana.cbbtc": "TokenCBBTC",
+        "arbitrum.wbtc": "TokenWBTC", "ethereum.wbtc": "TokenWBTC",
+        "gnosis.wbtc": "TokenWBTC", "polygon.wbtc": "TokenWBTC",
+        "ink.usdt0": "TokenUSDT0", "hyperliquid.usdt0": "TokenUSDT0",
+        "mantle.usdt0": "TokenUSDT0", "plasma.usdt0": "TokenUSDT0",
+        "arbitrum.weth": "TokenWETH", "bsc.weth": "TokenWETH", "gnosis.weth": "TokenWETH",
+        "ink.weth": "TokenWETH", "mantle.weth": "TokenWETH", "plasma.weth": "TokenWETH",
+        "polygon.weth": "TokenWETH", "robinhood.weth": "TokenWETH", "gnosis.usdt": "TokenUSDT"
+    ]
 }
 
 struct VenueBadge: View {
@@ -62,17 +173,34 @@ struct VenueBadge: View {
     var size: CGFloat = 30
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.32, style: .continuous)
-                .fill(seedColor(venue))
-            RoundedRectangle(cornerRadius: size * 0.32, style: .continuous)
-                .stroke(Palette.ink, lineWidth: 2)
-            Text(String(venue.prefix(2)).uppercased())
-                .font(.system(size: size * 0.42, weight: .black, design: .rounded))
-                .foregroundColor(Palette.ink)
+        Group {
+            if let venue = RouteVenue.catalog[venue.lowercased()] {
+                RoundIcon(name: venue.icon, size: size)
+            } else {
+                Image(systemName: "arrow.left.arrow.right").font(.system(size: size * 0.45, weight: .heavy))
+                    .frame(width: size, height: size).background(seedColor(venue), in: Circle())
+                    .overlay(Circle().stroke(Palette.ink, lineWidth: 1.8))
+            }
+        }.accessibilityLabel(RouteVenue.name(venue))
+    }
+}
+
+struct VenueStrip: View {
+    let venues: [String]
+    var size: CGFloat = 30
+
+    var body: some View {
+        HStack(spacing: -size * 0.17) {
+            ForEach(venues.prefix(3).indices, id: \.self) { index in
+                VenueBadge(venue: venues[index], size: size)
+            }
+            if venues.count > 3 {
+                Text("+\(venues.count - 3)").font(.mono(12)).foregroundStyle(.white)
+                    .frame(width: size, height: size).background(Palette.ink, in: Circle())
+            }
         }
-        .frame(width: size, height: size)
-        .accessibilityLabel(venue)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(venues.map(RouteVenue.name).joined(separator: ", "))
     }
 }
 
@@ -117,6 +245,7 @@ struct QRCodeView: View {
         .background(Color.white)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Palette.ink, lineWidth: 3))
+        .compositingGroup()
         .shadow(color: Palette.ink, radius: 0, x: 4, y: 4)
         .accessibilityLabel("QR code for deposit")
     }
@@ -138,6 +267,7 @@ struct QRCodeView: View {
 
 struct XpHud: View {
     @ObservedObject var store: GameStore
+    @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
         let level = GameLogic.level(forXP: store.xp)
@@ -158,6 +288,7 @@ struct XpHud: View {
             .background(Palette.purple)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Palette.ink, lineWidth: 3))
+            .compositingGroup()
             .shadow(color: Palette.ink, radius: 0, x: 3, y: 3)
             .rotationEffect(.degrees(-3))
 
@@ -191,7 +322,7 @@ struct XpHud: View {
                                     .stroke(Palette.ink, lineWidth: 2)
                             )
                             .frame(width: geo.size.width * CGFloat(level.progress))
-                            .animation(.spring(response: 0.5, dampingFraction: 0.8), value: level.progress)
+                            .animation(reduced ? nil : .spring(response: 0.5, dampingFraction: 0.8), value: level.progress)
                     }
                 }
                 .frame(height: 18)
@@ -242,6 +373,6 @@ struct StatusPill: View {
     }
 
     private var foreground: Color {
-        fill == Palette.red ? .white : Palette.ink
+        Palette.ink
     }
 }

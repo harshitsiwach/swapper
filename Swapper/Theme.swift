@@ -14,14 +14,16 @@ extension Color {
 }
 
 enum Palette {
-    static let cream = Color(hex: 0xFFF3D6)
-    static let card = Color(hex: 0xFFFBF0)
-    static let ink = Color(hex: 0x171410)
-    static let yellow = Color(hex: 0xFFD21F)
-    static let pink = Color(hex: 0xFF4FA3)
-    static let cyan = Color(hex: 0x2ED9FF)
-    static let lime = Color(hex: 0x7DFF3A)
-    static let purple = Color(hex: 0x9B5CFF)
+    static let cream = Color(hex: 0xFFF7E1)
+    static let card = Color(hex: 0xFFFDF6)
+    static let ink = Color(hex: 0x19191C)
+    static let yellow = Color(hex: 0xFFD22F)
+    static let pink = Color(hex: 0xFF69AA)
+    static let cyan = Color(hex: 0x63E8D1)
+    static let mint = Color(hex: 0xCCF8EB)
+    static let lime = Color(hex: 0xBAF25A)
+    static let danger = Color(hex: 0xA32432)
+    static let purple = Color(hex: 0x6332B8)
     static let orange = Color(hex: 0xFF7A1A)
     static let red = Color(hex: 0xFF4040)
     static let muted = Color(hex: 0x5C5548)
@@ -49,8 +51,9 @@ struct BrutalCardModifier: ViewModifier {
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .stroke(Palette.ink, lineWidth: 3)
+                    .stroke(Palette.ink, lineWidth: 2.5)
             )
+            .compositingGroup()
             .shadow(color: Palette.ink, radius: 0, x: shadow, y: shadow)
             .rotationEffect(.degrees(rotation))
     }
@@ -59,6 +62,15 @@ struct BrutalCardModifier: ViewModifier {
 extension View {
     func brutalCard(fill: Color = Palette.card, radius: CGFloat = 18, shadow: CGFloat = 6, rotation: Double = 0) -> some View {
         modifier(BrutalCardModifier(fill: fill, radius: radius, shadow: shadow, rotation: rotation))
+    }
+}
+
+struct Line: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: 0, y: rect.midY))
+            path.addLine(to: CGPoint(x: rect.width, y: rect.midY))
+        }
     }
 }
 
@@ -78,6 +90,7 @@ struct Sticker: View {
             .background(fill)
             .clipShape(Capsule())
             .overlay(Capsule().stroke(Palette.ink, lineWidth: 2))
+            .compositingGroup()
             .shadow(color: Palette.ink, radius: 0, x: 2, y: 2)
             .rotationEffect(.degrees(-2))
     }
@@ -85,6 +98,7 @@ struct Sticker: View {
 
 /// Squashy hard-shadow button: press collapses the shadow like the web app.
 struct BrutalButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
     var fill: Color = Palette.card
     var foreground: Color = Palette.ink
     var horizontalPadding: CGFloat = 18
@@ -97,17 +111,61 @@ struct BrutalButtonStyle: ButtonStyle {
             .foregroundColor(foreground)
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
+            .frame(minHeight: 44)
             .background(fill)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .stroke(Palette.ink, lineWidth: 3)
             )
+            .compositingGroup()
             .shadow(color: Palette.ink, radius: 0,
                     x: configuration.isPressed ? 0 : 4,
                     y: configuration.isPressed ? 0 : 4)
             .offset(x: configuration.isPressed ? 4 : 0, y: configuration.isPressed ? 4 : 0)
-            .opacity(configuration.isPressed ? 0.92 : 1.0)
+            .opacity(enabled ? (configuration.isPressed ? 0.92 : 1.0) : 0.58)
+    }
+}
+
+struct ActionButton: View {
+    var title: String
+    var symbol: String = "arrow.right"
+    var busy: Bool = false
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                if busy { ProgressView().tint(Palette.ink) }
+                Text(title)
+                if !busy { Image(systemName: symbol).font(.headline.bold()) }
+            }
+            .frame(maxWidth: .infinity).frame(minHeight: 28)
+        }
+        .buttonStyle(BrutalButtonStyle(fill: Palette.yellow, verticalPadding: 13, fontSize: 19))
+        .disabled(busy)
+    }
+}
+
+struct AssetLine: View {
+    let asset: Asset
+    let amount: String
+    let label: String
+    var showReference: Bool = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            AssetBadge(asset: asset, size: 44)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(label) · \(asset.chainMeta.name)").font(.subheadline.bold()).foregroundStyle(Palette.muted)
+                Text("\(amount) \(asset.ticker)").font(.display(21)).fixedSize(horizontal: false, vertical: true)
+                if showReference { SwapDollarEstimate(asset: asset, amount: amount) }
+                if asset.custom {
+                    Text("Custom: \(asset.id)").font(.mono(12)).textSelection(.enabled)
+                }
+            }
+            Spacer(minLength: 0)
+        }
     }
 }
 

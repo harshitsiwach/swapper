@@ -1,82 +1,208 @@
-# Swapper — Native iOS (SwiftUI)
+# Swapper for iPhone
 
-A fully native Swift + SwiftUI port of the Swapper cross-chain exchange,
-as a **separate project** from the web/Capacitor app. Same Rift flow, same
-colorful maximal-brutalist game feel — designed for iPhone from the start.
+Native SwiftUI client for the Rift Router API. This project is on the `iphone`
+branch; the React/Vite client is on `web`. No WebView or JS build is needed.
 
-## Open & run (Mac + Xcode required to build/sign)
+## Run
 
-1. Open `Swapper.xcodeproj` in Xcode (committed project; regenerate any
-   time with `python3 tools/generate_xcodeproj.py` after adding files, or
-   `xcodegen generate` from `project.yml`).
-2. Select the **Swapper** target → Signing & Capabilities → pick your
-   Team (personal team works for device testing).
-3. Plug in your iPhone (or pick a simulator) → Run.
+1. Open `Swapper.xcodeproj` with Xcode 16+ and let Swift Package Manager resolve the pinned packages. Deployment target: iOS 17+. Tested with Xcode 27.2.
+2. Run the **Swapper** scheme in an iPhone simulator for quotes, routing, address entry and history. Simulator images do not include real mobile wallets.
+3. For a device, select your signing team and a unique bundle ID in Signing & Capabilities. Install your wallet apps on the phone and run from Xcode. Use a unique registered callback scheme for a public distribution; the development scheme is `swapper-ios://`.
 
-Requirements: Xcode 15+, iOS 17+ deployment target. No third-party
-dependencies — pure Swift stdlib + SwiftUI + Foundation.
+## First swap tutorial
 
-## What's inside
+On first launch, try a sample ETH-to-USDC swap or skip straight to live quotes.
+The guide uses fixed examples, not live prices. It never connects a wallet,
+creates an order or changes your swap. Finishing or skipping is remembered on
+this device. Existing orders bypass the welcome screen so tracking stays accessible.
+Tap **?** next to the wallet button to replay the guide from any tab.
 
-| Area | Files |
-|---|---|
-| App shell | `SwapperApp.swift`, `ContentView.swift` (header XP HUD, tabs, toasts, celebration overlay, 9s polling loop) |
-| Swap screen | `SwapView.swift` (hero, marquee, swap card, flip, presets, safety note) |
-| Live quote | `QuoteFlowView.swift` — single-line traceable route flow: YOU SEND → venue nodes → Delivery, animated dashed connectors, expiry countdown |
-| Review & order | `ReviewView.swift` (per-chain address validation, order creation) |
-| Deposits | `DepositView.swift` (guided flow: QR payable via CoreImage for BTC, copy-address for all chains, paste-tx attach, poll now) |
-| Quests & awards | `QuestView.swift` (quest level-map + quest log), `AwardsView.swift` (achievements, API endpoint setting, reset) |
-| Core logic | `RiftClient.swift` (queued 1 req/s-throttled API client, friendly errors), `SwapViewModel.swift` (quote/order/poll orchestration, XP awards), `GameStore.swift` (localStorage-equivalent UserDefaults persistence, levels/achievements) |
-| Data | `AssetRegistry.swift` (43 assets, 14 chains, docs-verified contracts), `Models.swift`, `Amount.swift` (exact decimal-string math — never floats), `AddressValidator.swift` (EVM/BTC/Solana wallet validation, mint rejection) |
-| Design | `Theme.swift` (palette, brutal cards/buttons/stickers), `Components.swift` (token/network/venue badges, QR view, XP HUD, status pills) |
+## Wallets
 
-Behaviour mirrors the web app: fast quotes while typing, optimal re-quote,
-10-minute quote expiry (410 handling), quote→order binding rules, terminal
-status handling (incl. surfacing frozen/underfunded), XP for quotes/orders/
-deliveries, achievements, custom assets, and history that survives restarts.
+| Wallet | Connection | Supported flow |
+| --- | --- | --- |
+| Phantom, Solflare, Backpack | Encrypted universal links, no API key | Mainnet SOL and registered SPL tokens. Approve `signTransaction` in the selected wallet. Swapper checks the signature and exact message before submitting to Solana. |
+| Bifrost Wallet, Bitcoin WalletConnect QR | Reown Sign, separate from EVM | One Bitcoin mainnet account that authorizes `sendTransfer`. The wallet chooses inputs and signs and broadcasts only after approval. |
+| Coinbase Wallet | Coinbase Wallet Mobile SDK, no API key | Native assets and verified ERC-20 transfers on networks supported by the wallet. |
+| MetaMask, Rainbow, WalletConnect QR | Reown Sign | EVM accounts and chains specifically authorized by the wallet. Requires a Reown project ID. |
+| Apple, Google, email | Reown Wallet in the default browser, via Reown Sign | EVM only. Sign in and approve the connection in the browser; return there to review deposit requests. No password or code is collected in Swapper. |
+| Other wallets | Manual deposit | Send the exact asset on the named network. Bitcoin has a BIP-21 QR. Hyperliquid uses a spot transfer. Custom assets are always manual. |
 
-## Deposits & wallets — read this
+In [Reown Dashboard](https://dashboard.reown.com), add the signed bundle ID
+(`com.swapper.ios` by default) under Mobile Application IDs. In Accounts &
+Authentication, enable Apple, Google and email for this project and apply the
+changes. Set the **public** 32-character project ID in
+`Local.xcconfig` next to `Swapper.xcconfig` (ignored by Git):
 
-This build uses **guided deposits** on every chain: after creating an order,
-Swapper shows the fresh deposit address (plus a scannable QR / `bitcoin:`
-payment URI on Bitcoin), you send from your own wallet app (MetaMask,
-Phantom, Rabby, an exchange…), and Swapper tracks the order automatically —
-or you paste the tx hash/signature to attach it instantly.
+```xcconfig
+WALLETCONNECT_PROJECT_ID = your_project_id_here
+```
 
-Why guided? There is no injected wallet in a native app; in-app signing
-needs a wallet-sdk integration, which is the documented next step:
+Rebuild after changing settings. Set the same build setting for CI and distribution.
+Without a validly formatted ID the app offers Coinbase, the Solana wallets and manual deposits.
+The app uses the signed application's default Keychain access group for Reown.
+The selected Solana wallet's channel state is stored in the device-only Keychain. Old Phantom sessions remain readable. All transfers are
+signed in a wallet, not with keys supplied to Swapper. Never enter a seed phrase,
+wallet signing key or secret API key into the app or build settings.
 
-- **EVM:** add [Reown AppKit (Swift)](https://github.com/reown-com/reown-swift)
-  via Swift Package Manager, configure it with a free
-  [WalletConnect/Reown project ID](https://cloud.walletconnect.com), and
-  send `eth_sendTransaction` / ERC-20 `transfer` requests from the session.
-  The seam is `DepositView` + `SwapViewModel.createOrder` — the order flow
-  is identical; only the "send" step changes.
-- **Solana:** add a Solana Swift SDK or the WalletConnect Solana namespace
-  the same way; guided flow remains the fallback.
-- Never prompt for private keys or seed phrases in-app, regardless of SDK.
+Reown's [Swift SDK](https://docs.reown.com/appkit/features) doesn't ship a social login
+picker. Swapper follows the [Reown mobile browser flow](https://github.com/reown-com/appkit-react-native/blob/main/packages/appkit/src/views/w3m-connecting-social-view/index.tsx):
+open a fresh pairing with the selected provider on `https://web-wallet.walletconnect.org/wc`,
+then wait for the matching approval through WalletConnect. Returning to Swapper alone
+never authenticates a user. Only the selected session and its approved accounts are used.
+Disconnect ends the connection to Swapper, not the provider's browser login. Reconnect if
+the wallet's browser session expires. Do not share the pairing link or QR.
 
-## Configuration
+Tap the connected wallet, choose an approved network, and expand **Balances** to
+read its gas coin and the selected token (or USDC where registered). Changing this
+view does not change the swap or authorize a chain. Failed reads are not zero balances.
 
-- **Rift endpoint:** defaults to `https://api.rift.trade` (iOS has no CORS,
-  so direct calls work). Override in the Awards tab → API endpoint if you
-  front it with your own proxy.
-- **Rate limits:** keyless Rift is 1 req/s; `RiftClient` reserves spaced
-  slots centrally, so don't add raw URLSession calls elsewhere.
+### Bitcoin
 
-## Regenerating the Xcode project
+Use [Bifrost Wallet](https://docs.bifrostwallet.com/integrate/walletconnect/utxo-blockchains/)
+on the same phone (return to Swapper manually if necessary) or scan the
+**Bitcoin WalletConnect** pairing QR with a second device. It is not the BIP-21
+payment QR. A valid [Bitcoin session](https://docs.walletconnect.com/wallets/chains/bitcoin)
+must grant mainnet `bip122:000000000019d6689c085ae165831e93` and `sendTransfer`.
+Xverse's [documented mobile flow](https://docs.xverse.app/sats-connect/guides/mobile-integration)
+requires its in-app browser, not the native handoff used here.
 
-The committed `Swapper.xcodeproj` is generated deterministically by
-`tools/generate_xcodeproj.py` (run after adding/removing Swift files). A
-`project.yml` XcodeGen spec is included as an alternative.
+For Swap, Wallets and deposit checks, Swapper queries mempool.space (Blockstream
+as a backup) for confirmed unspent outputs **at the connected address only**. It estimates
+a standard payment and change using the half-hour fee recommendation, or the
+backup's three-block rate rounded up to whole sat/vB, and largest inputs first. A
+wallet's actual coin selection, fee rate and final fee may differ. Insufficient
+confirmed funds, an unsupported witness script or unavailable fee data block
+the wallet request. Check the exact destination, satoshis and fee before
+approval. You can still pay manually with the BIP-21 link or QR. If a request
+times out or a fee bump replaces the transaction, check wallet activity and
+track the latest txid; **do not send another payment**.
 
-## Honest status
+**Portfolio only:** With a compatible wallet, open **Wallets > Bitcoin >
+Include wallet addresses** to request `getAccountAddresses`. Older sessions may
+need reconnecting to grant that method. No signature or payment is requested.
+Checking multiple addresses lets public providers link them. The list is kept
+in memory, not restored on launch, and can be turned off at any time. After
+opt-in, `bip122_addressesChanged` updates the list for that session and chain.
+Swapper accepts up to 50 mainnet entries including the connected account. It
+deduplicates addresses, counts confirmed outputs once and rejects conflicting
+outpoints or incomplete reads. The displayed result covers only what the wallet
+shared; it is not HD wallet recovery. Additional funds do not increase the
+amount available to the payment preflight.
 
-- Built and structurally validated on Windows (no Swift compiler here —
-  iOS builds need macOS/Xcode), and hand-reviewed for SwiftUI correctness.
-  **First build on your Mac may surface small fixes** (Swift is strict);
-  send me the errors and I'll patch them.
-- Live quote/order/tracking paths are the same API shapes verified against
-  the production Rift API from the web build.
-- No real deposit can be sent *before* the wallet-sdk step above — guided
-  sending from your wallet app works end-to-end today.
+## Swap lifecycle
+
+- Choose assets and enter a decimal amount. Typing waits 300 ms for the next edit. Opening the swap screen and tapping a preset skip that wait, subject to the same Rift rate limit. Equivalent inputs such as `0.05` and `0.050` keep the same valid quote.
+- Tap **Save** to keep the selected tokens, networks and direction on this phone. **Pairs** opens saved pairs and quick picks. No amount, address or quote is saved with a pair. Switching to a different sending asset clears the amount.
+- Tap the venue logos or **Route details** to see each step, delivery and execution cost. The optimal route may differ from the initial quote. Activity and swap details show the original quoted venues for new orders, not a claim about final execution. Older orders without that data still open normally.
+- Review swap obtains an optimal quote. Use an approved wallet address or enter a destination on the receiving chain. Refunds belong on the sending chain. Quotes are indicative and repriced at execution. The cost breakdown uses Rift's delivery step. Execution and any integrator fee are already deducted from the estimated receipt; Swapper requests no integrator fee.
+- Create order binds the reviewed quote to those addresses; it does **not** send funds. Verify the deposit amount, network, token and full address before confirming the separate wallet prompt. Wallet network fees and Solana account rent are extra.
+- Review deposit checks the sending balance and estimates network costs. EVM gas uses `eth_estimateGas` and `eth_gasPrice`; extra L1 data fees on rollups and wallet adjustments may apply. Check the wallet's final total. Solana simulates the exact unsigned message and uses the payer's balance change to include new token account rent. Missing or failed simulation data blocks signing. After 45 seconds, an account change or a changed order, review again before sending.
+- Activity stores orders locally and resumes sequential checks in the foreground. After a wallet timeout, check wallet activity before retrying. Never pay twice. For a Bitcoin replacement transaction use the new txid; Solana signatures are case-sensitive. Contact Rift for frozen or underfunded orders.
+- The app uses Rift's keyless HTTPS endpoint with one centralized request limiter. `RIFT_API_URL` is a build setting rather than an editable in-app field because the endpoint supplies deposit addresses. If using a trusted proxy, set `RIFT_API_URL = https:/$()/your-host.example/rift` in `Local.xcconfig` (no trailing slash). Public chain RPCs can rate-limit.
+
+## Recovery and support
+
+- **Activity > Recover a swap** (also in Settings) accepts a Rift order UUID, EVM/HyperCore deposit hash, Bitcoin txid or Solana signature. Keep a private copy of your order ID before leaving for a wallet. After reinstalling, you need one of these references; reconnecting a wallet does not reconstruct its history.
+- The app uses the same throttled read endpoints as normal tracking. A transaction can fund several orders. Check the date, pair and full recipient before choosing **Add to Activity** for each match. Only verified `formatted` responses on supported networks are imported. This does not establish ownership.
+- Recovered entries are tracking-only across launches: no deposit address, QR or wallet approval is offered, no rewards are granted and an existing local order is never replaced. Removing a tracker does not cancel or refund the order.
+- In a local order, **Already sent?** pauses new payment attempts while checking the deposit transaction. A timeout or empty result does not mean payment failed. Check your wallet and explorer. Only confirm another attempt when nothing was sent or pending; Swapper rechecks the same order and deadline first. Never top up a frozen or underfunded order.
+- **Help & support** explains pending, expired and refunded orders. An order ID can reveal transaction details. Share it only with trusted support. Never share wallet keys or recovery phrases.
+
+## Settings and network reads
+
+- Tap the gear to manage wallets, alerts, iPhone notifications, saved addresses, USD display, balance masking and local data. Hidden balances do not hide swap amounts, addresses or Activity. Resetting clears and pauses portfolio history, resets the watchlist, forgets additional Bitcoin addresses and deletes contacts, order history, awards, favorite tokens, pairs, alerts and custom assets. Wallets stay connected. Active orders block reset.
+- **Address book** stores names and public wallet addresses on the device. The book buttons in Review only show the relevant network, even between two EVM chains. Selecting a contact fills one field and never creates an order. Verify the full address every time.
+- Star individual tokens in either asset picker. Use the star beside Search to filter, or pick a favorite directly from the shortcut row. Each favorite includes its network. Changing the sending asset clears the previous quantity.
+- USD amounts on Swap and Review are optional Coinbase references calculated with integer fractions, not executable prices or a fee calculation. Stale, missing or unsupported prices do not become zero. Quote requests do not wait on Coinbase.
+- On transient provider failures, public balance and fee reads can restart once on a second provider. The app checks the EVM chain ID or Solana genesis and checks Bitcoin genesis before using Blockstream. PublicNode covers Solana and nine EVM networks; Ink uses dRPC. Plasma remains single-provider. A backup can see the same public address and simulation details as the primary. Wrong networks, invalid data and failed simulations do not trigger retries. Wallet approvals, broadcasts and Rift order creation are never replayed by this mechanism.
+
+## Portfolio and price alerts
+
+- Open **Portfolio > Watchlist > Edit** to follow USD markets without connecting a wallet. The initial list is BTC, ETH and SOL. Changes persist on this device. A market is shared across networks; a swap favorite is network-specific.
+- Tap a market or holding for token details, a chart, price alerts and the sending network for **Swap**. Swap always opens with a blank amount. For 1D, 1W, 1M and 1Y, drag or use the VoiceOver adjustable action to inspect actual samples. The daily change compares the earliest available day sample with the current reference, not the user's cost basis. Highs and lows are sampled, not exchange OHLC extrema.
+- Price charts use Coinbase's public [historical price response](https://api.coinbase.com/v2/prices/BTC-USD/historic?period=day), cached in memory for five minutes. Coinbase receives the market symbol and period, not balances or wallet addresses. This API can change or lack sufficient data; the chart shows a retry state rather than inventing prices. History never drives quotes, signing or alert triggers.
+- Connected Bitcoin, Solana and EVM accounts show registered balances on their authorized networks, not an exhaustive wallet index. Filter by network to change holdings, total and value history. **Filter > Hide under $1** changes the list, never the total. Unavailable balances and unpriced positions remain visible and are excluded from totals. The arrow button beside a holding opens Swap directly.
+- Portfolio checks balances on opening, on manual refresh, roughly every five minutes while active and on returning after a pause. History starts at the first complete check per network or account group. A missing balance or missing price for a nonzero holding skips that observation. Value changes include deposits, withdrawals and fees; **not profit or loss**. No retroactive positions are inferred from token prices.
+- **Settings > Save value history** controls recording. USD observations are kept in a protected, backup-excluded file on the phone, grouped by hashes of the network/account sets. The file contains no raw addresses. Older samples are downsampled and entries older than 365 days are pruned on recording. **Hide balances** masks the chart without stopping collection. **Clear value history** erases it and pauses recording without removing orders.
+- Tap **Alert** in token details or **Alerts** on Portfolio to choose an inclusive upper or lower target. Save a pair on Swap to watch a supported cross rate. Pairs representing the same market on two networks are not separate prices. One-time targets and hits stay on this device by default. Notifications are optional; enable them from the alert sheet. Alerts never submit orders or open a wallet.
+- The public [Coinbase exchange rates](https://api.coinbase.com/v2/exchange-rates?currency=USD) request contains no wallet addresses, balances or target values. These are indicative market prices, not executable quotes. The app checks roughly once a minute in the foreground while Portfolio is open, Swap has USD display enabled or a target is active. A price move between checks can be missed.
+
+## Home Screen prices
+
+Long-press the Home Screen, choose **Edit > Add Widget** and search for
+**Swapper**. Choose **Favourite prices**. Long-press the widget and select
+**Edit Widget** to choose one USD market (small) or three (medium). Each
+widget has its own configuration, independent of the in-app watchlist. A tap
+opens token details, not a swap or wallet request.
+
+The widget requests Coinbase's public USD rates, never wallet data. The time
+is the last successful check. WidgetKit decides the actual schedule: Swapper
+requests a refresh after 15 minutes and supplies an unavailable entry after
+30 minutes if a fresh timeline has not arrived. Missing prices never become
+zero. Verify gallery configuration, individual links and refresh scheduling
+on a signed device.
+
+## Journeys and receipts
+
+Open an order in **Activity** to see the four stages. The coin follows the
+same status as the Live Activity, never an estimated completion time. Waiting
+for a wallet or transaction confirmation does not imply receipt of funds.
+Refunds, expiry and issues replace the progress track. Reduce Motion disables
+the travel animation.
+
+For delivered orders with registered assets, **Preview shareable receipt**
+opens a local PNG preview. **Share receipt** opens the system share sheet
+with that image only. The image shows the public token pair and networks,
+not amounts, wallet addresses, dates, transaction hashes or order IDs.
+It is a keepsake, not verifiable evidence of payment. Custom tokens and
+non-delivered orders do not offer a receipt.
+
+## Live Activities
+
+Open a nonterminal order under **Activity**, then choose **Show on Lock Screen**.
+This starts a Live Activity for that order only. The Lock Screen and Dynamic
+Island show the pair, networks and last known status, not amounts, wallet
+addresses or Rift IDs. Tap to return to the local order. **Stop Live Activity**
+only removes the display; it does not cancel the order. Terminal states end
+tracking. After 90 seconds without a refresh (or sooner at the deposit deadline)
+the display prompts you to open the app for current status.
+
+Both alerts and Live Activities use iOS Background App Refresh when available.
+The system decides when to run it and may not run it at all. This is not an
+always-on monitor. For optional updates while suspended, see the
+[notification service setup](notifications/README.md). The app does not
+require a push key for local updates.
+Sign both `Swapper` and `SwapperLive` with the same team. If changing the
+app bundle ID, update the extension ID to keep the parent prefix. On a signed
+iPhone verify notification permission, backgrounding, stale display, tapping
+the activity, stopping, and final delivery/refund transitions.
+
+## Development
+
+`project.yml` is the source of truth for the committed Xcode project. Install XcodeGen
+(`brew install xcodegen`) only for regeneration after source or target changes.
+Run `xcodegen generate` or `python3 tools/generate_xcodeproj.py`.
+
+```sh
+xcodebuild -scheme Swapper -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.1' -parallel-testing-enabled NO test
+xcodebuild -scheme Swapper -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+```
+
+Set `TEST_RUNNER_LIVE_QUOTE=1` on the test command for the fast-to-optimal quote, BTC and SOL quote checks, historical price windows and live reference price/alert UI flow. Set `TEST_RUNNER_LIVE_ACTIVITY=1` for an ActivityKit simulator lifecycle check with a mock order. UI launches can fetch fast quotes. Order creation, polling transitions, Bitcoin address discovery and cryptographic fixtures use offline tests; the suite never places a live order or sends funds. Before release, verify real wallet connections, Bitcoin address changes, account changes, rejection, timeout and app return on a signed physical iPhone. A real swap requires separate, explicit approval.
+
+## Artwork
+
+Icons ship in the asset catalog and never require a request at display time.
+`RouteVenue.catalog` maps the [Rift venue IDs](https://www.rift.trade/docs/openapi.json)
+and known live variants to their marks. New venues get a generic swap symbol and
+their name. Custom tokens never borrow a verified logo by ticker. `RouteToken`
+is display-only; it must not be used to determine which assets can be sent.
+
+Token, network, venue and wallet marks: `@web3icons/react` 4.1.28 (MIT,
+`Web3Icons-LICENSE.txt`), [Rift](https://www.rift.trade/), [DefiLlama](https://defillama.com/),
+[CoinGecko](https://www.coingecko.com/), [Trust Wallet](https://github.com/trustwallet/assets),
+[Mayan](https://mayan.finance/) and [Transit](https://www.transit.finance/).
+The Bifrost Wallet icon comes from [Bifrost](https://www.bifrostwallet.com/icons/icon-144x144.png).
+Third-party marks belong to their respective owners.
+Google sign-in mark: [Google Identity](https://developers.google.com/static/identity/images/g-logo.png).

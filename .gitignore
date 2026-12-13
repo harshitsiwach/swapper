@@ -1,4 +1,6 @@
 DerivedData/
+.build/
+Local.xcconfig
 build/
 .swiftpm/
 xcuserdata/
@@ -8,3 +10,6 @@ xcuserdata/
 .DS_Store
 *.ipa
 *.dSYM.zip
+*.p8
+*.sqlite*
+.env

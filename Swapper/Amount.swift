@@ -1,3 +1,4 @@
+import BigInt
 import Foundation
 
 enum AmountError: Error {
@@ -9,28 +10,45 @@ enum AmountError: Error {
 /// Money amounts are NEVER handled as floating point in Swapper.
 enum Amounts {
 
-    static func sanitize(_ raw: String) -> String {
-        var result = ""
-        var sawDot = false
-        for ch in raw {
-            if ch.isNumber {
-                result.append(ch)
-            } else if ch == "." && !sawDot {
-                sawDot = true
-                result.append(ch)
-            }
+    static func canonical(_ raw: String) -> String? {
+        guard isValid(raw) else { return nil }
+        var value = raw.trimmingCharacters(in: .whitespaces)
+        if value.contains(".") {
+            while value.last == "0" { value.removeLast() }
+            if value.last == "." { value.removeLast() }
         }
-        return result
+        value = String(value.drop(while: { $0 == "0" }))
+        return value.hasPrefix(".") ? "0" + value : value
+    }
+
+    static func fromUnits(_ digits: String, decimals: Int) -> String {
+        guard decimals > 0 else { return digits }
+        let padded = String(repeating: "0", count: max(0, decimals + 1 - digits.count)) + digits
+        return canonical("\(padded.dropLast(decimals)).\(padded.suffix(decimals))") ?? "0"
+    }
+
+    // Display only; never use a rounded exchange rate to derive an order amount.
+    static func rate(input: String, output: String) -> String? {
+        guard let left = canonical(input), let right = canonical(output),
+              let sell = BigUInt(left.filter(\.isNumber)), let buy = BigUInt(right.filter(\.isNumber)),
+              sell > 0 else { return nil }
+        func scale(_ amount: String) -> BigUInt {
+            BigUInt(10).power(amount.split(separator: ".").dropFirst().first?.count ?? 0)
+        }
+        let rate = buy * scale(left) * 100_000_000 / (sell * scale(right))
+        if rate == 0 { return "<0.00000001" }
+        if rate >= 100_000_000 { return formatted(fromUnits(String(rate / 10_000), decimals: 4)) }
+        return formatted(fromUnits(String(rate), decimals: 8), maxFrac: 8)
     }
 
     static func isValid(_ raw: String) -> Bool {
         let v = raw.trimmingCharacters(in: .whitespaces)
-        if v.isEmpty { return false }
+        if v.isEmpty || v.utf8.count > 100 { return false }
         var sawDot = false
         var sawDigit = false
         var sawNonZero = false
         for ch in v {
-            if ch.isNumber {
+            if ch.isASCII && ch.isNumber {
                 sawDigit = true
                 if ch != "0" { sawNonZero = true }
             } else if ch == "." && !sawDot {
@@ -46,7 +64,7 @@ enum Amounts {
     /// Throws on excess precision instead of silently truncating.
     static func baseUnitsString(_ amount: String, decimals: Int) throws -> String {
         let v = amount.trimmingCharacters(in: .whitespaces)
-        guard isNumeric(v) else { throw AmountError.invalid }
+        guard (0...77).contains(decimals), isValid(v) else { throw AmountError.invalid }
         let parts = v.split(separator: ".", omittingEmptySubsequences: false)
         let intRaw = parts.count > 0 ? String(parts[0]) : ""
         let fracRaw = parts.count > 1 ? String(parts[1]) : ""
@@ -58,18 +76,6 @@ enum Amounts {
             digits.removeFirst()
         }
         return digits.isEmpty ? "0" : digits
-    }
-
-    private static func isNumeric(_ v: String) -> Bool {
-        if v.isEmpty { return false }
-        var sawDot = false
-        var sawDigit = false
-        for ch in v {
-            if ch.isNumber { sawDigit = true }
-            else if ch == "." && !sawDot { sawDot = true }
-            else { return false }
-        }
-        return sawDigit
     }
 
     /// Display formatting: thousands separators, capped fractional digits.

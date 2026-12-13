@@ -1,278 +1,182 @@
 import SwiftUI
 
-/// Live quote card with the single-line traceable route flow:
-/// YOU SEND -> venue -> ... -> Delivery (horizontally scrollable).
 struct QuoteFlowView: View {
     @ObservedObject var viewModel: SwapViewModel
     var onReview: () -> Void
 
-    @State private var bounce = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let issue = viewModel.inputError {
+                Text(issue).font(.subheadline.bold()).foregroundStyle(Palette.muted)
+            } else if let error = viewModel.quoteError {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(error.friendlyTitle, systemImage: "exclamationmark.circle.fill").font(.headline)
+                    Text(error.friendlyMessage).font(.subheadline)
+                }.foregroundStyle(Palette.danger)
+                ActionButton(title: "Try again", symbol: "arrow.clockwise", action: refresh)
+            } else if let quote = viewModel.quote, let asset = viewModel.toAsset {
+                RouteDetails(quote: quote, destination: asset, onRefresh: refresh)
+                let expiry = quote.expiresDate ?? .distantPast
+                TimelineView(.periodic(from: .now, by: 1)) { time in
+                    if expiry > time.date {
+                        ActionButton(title: "Review swap", action: onReview).accessibilityIdentifier("review-swap")
+                    } else {
+                        ActionButton(title: "Refresh expired quote", symbol: "arrow.clockwise", action: refresh)
+                    }
+                }
+            } else {
+                ActionButton(title: "Finding a route", busy: true) {}
+            }
+        }
+    }
+
+    private func refresh() { Task { await viewModel.fetchQuote(mode: "fast") } }
+}
+
+struct RouteDetails: View {
+    let quote: QuoteResponse
+    let destination: Asset
+    var onRefresh: (() -> Void)?
+    @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Sticker(text: "LIVE QUOTE", fill: Palette.cyan)
-                Spacer()
-                Text(viewModel.quoteMode == "optimal" ? "OPTIMAL · ~10s" : "FAST · ~1.5s")
-                    .font(.mono(11))
-                    .padding(.horizontal, 10).padding(.vertical, 4)
-                    .foregroundColor(Palette.lime)
-                    .background(Palette.ink)
-                    .clipShape(Capsule())
-            }
-
-            if viewModel.quoteLoading {
-                loadingState
-            } else if let error = viewModel.quoteError {
-                errorState(error)
-            } else if let quote = viewModel.quote {
-                quoteState(quote)
-            } else if viewModel.sameAssetError() {
-                errorState(.http(status: 400, message: "Pick a different destination — swapping a token for itself goes nowhere."))
-            } else {
-                emptyState
-            }
-        }
-        .padding(16)
-        .brutalCard(fill: .white, radius: 18, shadow: 6)
-    }
-
-    private var loadingState: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                ForEach(0..<3, id: \.self) { i in
-                    Circle()
-                        .fill([Palette.pink, Palette.yellow, Palette.cyan][i])
-                        .frame(width: 16, height: 16)
-                        .overlay(Circle().stroke(Palette.ink, lineWidth: 2.5))
-                        .offset(y: bounce ? -12 : 0)
-                        .animation(.easeInOut(duration: 0.35).repeatForever(autoreverses: true).delay(Double(i) * 0.12), value: bounce)
-                }
-            }
-            .onAppear { bounce = true }
-            Text("Asking 30+ venues who wants your business…")
-                .font(.body.weight(.bold))
-                .foregroundColor(Palette.muted)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 18)
-    }
-
-    private func errorState(_ error: RiftError) -> some View {
+        let venues = quote.venues
+        let expiry = quote.expiresDate ?? .distantPast
         VStack(alignment: .leading, spacing: 8) {
-            Text(error.friendlyTitle.uppercased())
-                .font(.display(15))
-            Text(error.friendlyMessage)
-                .font(.body.weight(.semibold))
-            if error.isRetryable {
-                Button("Try again") {
-                    Task { await viewModel.fetchQuote(mode: "fast") }
+            HStack(spacing: 4) {
+                Button {
+                    withAnimation(reduced ? nil : .snappy(duration: 0.22)) { expanded.toggle() }
+                } label: {
+                    HStack(spacing: 9) {
+                        if venues.isEmpty {
+                            NetworkBadge(chainId: destination.chain, size: 30)
+                        } else {
+                            VenueStrip(venues: venues)
+                        }
+                        ViewThatFits(in: .horizontal) {
+                            Text("Route details").fixedSize()
+                            Text("Route").fixedSize()
+                            Color.clear.frame(width: 0, height: 1)
+                        }.font(.system(.subheadline, design: .rounded, weight: .heavy))
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption.bold())
+                    }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                 }
-                .buttonStyle(.brutal(fill: Palette.yellow))
+                .accessibilityIdentifier("route-details")
+                .accessibilityLabel("Route details")
+                .accessibilityValue((expanded ? "Expanded. " : "Collapsed. ") + venues.map(RouteVenue.name).joined(separator: ", "))
+                TimelineView(.periodic(from: .now, by: 1)) { time in
+                    let seconds = max(0, Int(ceil(expiry.timeIntervalSince(time.date))))
+                    HStack(spacing: 5) {
+                        Circle().fill(seconds > 0 ? Palette.lime : Palette.red).frame(width: 9, height: 9)
+                            .overlay(Circle().stroke(Palette.ink, lineWidth: 1.3))
+                        Text(seconds > 0 ? String(format: "%d:%02d", seconds / 60, seconds % 60) : "Expired")
+                            .font(.mono(13))
+                    }.fixedSize().accessibilityLabel(seconds > 0 ? "Quote expires in \(seconds) seconds" : "Quote expired")
+                }
+                if let onRefresh {
+                    Button(action: onRefresh) {
+                        Image(systemName: "arrow.clockwise").font(.headline.bold()).frame(width: 44, height: 44)
+                    }.accessibilityLabel("Refresh quote")
+                }
             }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(hex: 0xFFE3E3))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Palette.ink, lineWidth: 3))
-    }
-
-    private var emptyState: some View {
-        VStack(spacing: 10) {
-            TokenBadge(asset: viewModel.fromAsset, size: 54)
-            Text(viewModel.amount.isEmpty ? "Pick a fighter, then dial in an amount to summon a quote." : "Dial in an amount to summon a quote.")
-                .font(.body.weight(.semibold))
-                .foregroundColor(Palette.muted)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 14)
-    }
-
-    private func quoteState(_ quote: QuoteResponse) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(spacing: 2) {
-                Text("YOU RECEIVE ≈").font(.system(size: 12, weight: .heavy, design: .rounded)).foregroundColor(Palette.muted)
-                Text("\(Amounts.formatted(quote.estimatedAmountOut, maxFrac: 8)) \(viewModel.toAsset?.ticker ?? "")")
-                    .font(.mono(28))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                Text("for \(Amounts.formatted(quote.amountIn, maxFrac: 8)) \(viewModel.fromAsset?.ticker ?? "")\(quote.estimatedExecutionCost != nil ? " · exec cost ≈ \(Amounts.formatted(quote.estimatedExecutionCost, maxFrac: 8)) \(viewModel.toAsset?.ticker ?? "")" : "")")
-                    .font(.mono(12, weight: .medium))
-                    .foregroundColor(Palette.muted)
-                    .multilineTextAlignment(.center)
-            }
-            .frame(maxWidth: .infinity)
-
-            routeFlow(quote)
-
-            TimelineView(.periodic(from: Date(), by: 1)) { context in
-                expiryRow(quote: quote, now: context.date)
-            }
-
-            HStack(spacing: 12) {
-                if viewModel.quoteMode == "fast" {
-                    Button("Get optimal quote") {
-                        Task { await viewModel.fetchQuote(mode: "optimal") }
+            if expanded {
+                VStack(alignment: .leading, spacing: 14) {
+                    if quote.route.isEmpty {
+                        Text("Rift didn't provide a breakdown for this quote.").font(.subheadline)
                     }
-                    .buttonStyle(.brutal(fill: Palette.cyan))
-                }
-                Button("Review & swap →") { onReview() }
-                    .buttonStyle(.brutal(fill: Palette.yellow))
-                    .disabled(isExpired(quote))
-                    .opacity(isExpired(quote) ? 0.5 : 1)
-                    .frame(maxWidth: .infinity)
-            }
-
-            Text("Quotes are indicative — Rift re-prices at execution and fills at the best available rate. No slippage setting exists; your order always executes.")
-                .font(.caption.weight(.semibold))
-                .foregroundColor(Palette.muted)
-        }
-    }
-
-    private func isExpired(_ quote: QuoteResponse) -> Bool {
-        guard let expiry = quote.expiresDate else { return false }
-        return Date() > expiry
-    }
-
-    @ViewBuilder
-    private func expiryRow(quote: QuoteResponse, now: Date) -> some View {
-        if let expiry = quote.expiresDate {
-            let remaining = expiry.timeIntervalSince(now)
-            let expired = remaining <= 0
-            let progress = max(0, min(1, remaining / 600))
-            let mm = Int(max(0, remaining)) / 60
-            let ss = Int(max(0, remaining)) % 60
-            VStack(alignment: .leading, spacing: 4) {
-                ProgressView(value: progress)
-                    .tint(expired ? Palette.red : Palette.lime)
-                    .background(Color.white)
-                    .clipShape(Capsule())
-                    .overlay(Capsule().stroke(Palette.ink, lineWidth: 2))
-                Text(expired ? "Quote expired — re-quote to continue" : "Quote lives \(mm):\(String(format: "%02d", ss))")
-                    .font(.mono(12))
-                    .foregroundColor(expired ? Palette.red : Palette.ink)
-            }
-        }
-    }
-
-    // MARK: single-line route flow
-
-    private func routeFlow(_ quote: QuoteResponse) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .center, spacing: 0) {
-                // Source node
-                VStack(spacing: 4) {
-                    TokenBadge(asset: viewModel.fromAsset, size: 40)
-                    Text("\(Amounts.formatted(quote.amountIn, maxFrac: 6)) \(viewModel.fromAsset?.ticker ?? "")")
-                        .font(.mono(12))
-                        .lineLimit(1)
-                    Text(viewModel.fromAsset?.chainMeta.name ?? "")
-                        .font(.mono(10, weight: .medium)).foregroundColor(Palette.muted)
-                    Text("YOU SEND")
-                        .font(.display(8))
-                        .padding(.horizontal, 8).padding(.vertical, 2)
-                        .background(Palette.orange).foregroundColor(.white)
-                        .clipShape(Capsule())
-                        .overlay(Capsule().stroke(Palette.ink, lineWidth: 2))
-                }
-                .padding(12)
-                .frame(minWidth: 118)
-                .background(Color(hex: 0xFFF8DC))
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Palette.ink, lineWidth: 3))
-                .shadow(color: Palette.ink, radius: 0, x: 4, y: 4)
-                .rotationEffect(.degrees(-1))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("You send \(Amounts.formatted(quote.amountIn)) \(viewModel.fromAsset?.ticker ?? "")")
-
-                ForEach(Array(quote.venueSteps.enumerated()), id: \.offset) { index, step in
-                    RouteConnector()
-                    VStack(spacing: 4) {
-                        VenueBadge(venue: step.venue ?? "?", size: 40)
-                        Text((step.venue ?? "?").replacingOccurrences(of: "_", with: " "))
-                            .font(.display(11))
-                            .lineLimit(1)
-                        Text("\(Amounts.formatted(step.amountOut, maxFrac: 6)) \(AssetRegistry.shortAssetLabel(step.to))")
-                            .font(.mono(11))
-                            .lineLimit(1)
-                        Text("\(AssetRegistry.shortAssetLabel(step.from)) → \(AssetRegistry.shortAssetLabel(step.to))")
-                            .font(.mono(9, weight: .medium)).foregroundColor(Palette.muted)
-                            .lineLimit(1)
+                    ForEach(Array(quote.route.enumerated()), id: \.offset) { index, step in
+                        if index > 0 { Divider().padding(.leading, 50) }
+                        RouteLeg(step: step, destination: destination)
                     }
-                    .padding(12)
-                    .frame(minWidth: 118)
-                    .background(Palette.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Palette.ink, lineWidth: 3))
-                    .shadow(color: Palette.ink, radius: 0, x: 4, y: 4)
-                    .overlay(alignment: .topLeading) {
-                        Text("\(index + 1)")
-                            .font(.display(11))
-                            .foregroundColor(.white)
-                            .frame(width: 24, height: 24)
-                            .background(Palette.pink)
-                            .clipShape(Circle())
-                            .overlay(Circle().stroke(Palette.ink, lineWidth: 2))
-                            .offset(x: -8, y: -10)
+                    if onRefresh != nil {
+                        Divider()
+                        QuoteCosts(quote: quote, destination: destination)
                     }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Hop \(index + 1): \(step.venue ?? "") converts \(AssetRegistry.shortAssetLabel(step.from)) to \(AssetRegistry.shortAssetLabel(step.to))")
-                    .transition(.scale.combined(with: .opacity))
                 }
-
-                RouteConnector()
-
-                // Delivery node
-                VStack(spacing: 4) {
-                    NetworkBadge(chainId: viewModel.toAsset?.chain ?? "", size: 40)
-                    Text("Delivery ✓").font(.display(11))
-                    Text("\(Amounts.formatted(quote.estimatedAmountOut, maxFrac: 6)) \(viewModel.toAsset?.ticker ?? "")")
-                        .font(.mono(11))
-                        .lineLimit(1)
-                    Text("to your address")
-                        .font(.mono(10, weight: .medium)).foregroundColor(Palette.muted)
-                }
-                .padding(12)
-                .frame(minWidth: 118)
-                .background(Palette.lime)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Palette.ink, lineWidth: 3))
-                .shadow(color: Palette.ink, radius: 0, x: 4, y: 4)
-                .rotationEffect(.degrees(1))
-                .accessibilityLabel("Delivery of approximately \(Amounts.formatted(quote.estimatedAmountOut)) \(viewModel.toAsset?.ticker ?? "") to your address")
+                .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                .brutalCard(fill: .white, radius: 18, shadow: 3)
+                .padding(.bottom, 6)
             }
-            .padding(.vertical, 10)
-            .padding(.horizontal, 4)
-        }
-        .accessibilityElement(children: .contain)
+        }.foregroundStyle(Palette.ink)
     }
 }
 
-/// Animated dashed connector between route nodes.
-struct RouteConnector: View {
-    @State private var phase: CGFloat = 0
+struct QuoteCosts: View {
+    let quote: QuoteResponse
+    let destination: Asset
 
     var body: some View {
-        ZStack {
-            Path { path in
-                path.move(to: CGPoint(x: 0, y: 6))
-                path.addLine(to: CGPoint(x: 38, y: 6))
+        let delivery = quote.route.last { $0.stepType == "delivery" }
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Included in your estimate").font(.subheadline.bold())
+                .accessibilityIdentifier("included-costs")
+            cost("Rift execution", amount: delivery?.executionCost ?? quote.estimatedExecutionCost)
+            cost("Swapper fee", amount: delivery?.integratorFee ?? "0")
+            Label("The deposit network fee is separate. Check it in your wallet before approving.",
+                  systemImage: "wallet.pass")
+                .foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+        }.font(.footnote.weight(.medium))
+    }
+
+    private func cost(_ title: String, amount: String?) -> some View {
+        LabeledContent(title) {
+            if let amount, let value = Amounts.canonical(amount) {
+                Text("\(value) \(destination.ticker)").font(.mono(13)).textSelection(.enabled)
+            } else if let amount, amount.range(of: #"^0+(\.0+)?$"#, options: .regularExpression) != nil {
+                Text("None").bold()
+            } else {
+                Text("Not itemized").bold()
             }
-            .stroke(Palette.pink, style: StrokeStyle(lineWidth: 4, lineCap: .round, dash: [9, 7], dashPhase: phase))
-            .frame(width: 38, height: 12)
-            Text("›")
-                .font(.system(size: 20, weight: .black, design: .rounded))
-                .foregroundColor(Palette.pink)
-                .offset(x: 14)
-        }
-        .frame(width: 38, height: 14)
-        .onAppear {
-            withAnimation(.linear(duration: 0.7).repeatForever(autoreverses: false)) {
-                phase = 16
+        }.foregroundStyle(Palette.ink)
+    }
+}
+
+private struct RouteLeg: View {
+    let step: RouteStep
+    let destination: Asset
+
+    var body: some View {
+        let delivery = step.stepType == "delivery"
+        let output = delivery ? destination : step.to.flatMap { AssetRegistry.asset(id: $0) }
+        let ticker = output?.ticker ?? AssetRegistry.shortAssetLabel(step.to)
+        HStack(alignment: .center, spacing: 12) {
+            if delivery {
+                AssetBadge(asset: destination, size: 38)
+            } else {
+                VenueBadge(venue: step.venue ?? "", size: 38).accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(delivery ? "Delivery on \(destination.chainMeta.name)" : RouteVenue.name(step.venue ?? ""))
+                    .font(.system(.headline, design: .rounded, weight: .heavy))
+                if !delivery, let from = step.from, let to = step.to {
+                    Text("\(label(from)) → \(label(to))")
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted)
+                }
+                if let amount = step.amountOut {
+                    Text("\(amount) \(ticker)").font(.mono(12)).textSelection(.enabled)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            if !delivery, let to = step.to {
+                if let output {
+                    AssetBadge(asset: output, size: 28)
+                } else if let id = AssetRegistry.parseAssetId(to) {
+                    if let icon = RouteToken.icons[to.lowercased()] {
+                        RoundIcon(name: icon, size: 28).accessibilityHidden(true)
+                    } else {
+                        NetworkBadge(chainId: id.chain, size: 24).accessibilityHidden(true)
+                    }
+                }
             }
         }
-        .accessibilityHidden(true)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(delivery ? "route-delivery" : "route-venue")
+    }
+
+    private func label(_ id: String) -> String {
+        guard let parts = AssetRegistry.parseAssetId(id) else { return id }
+        let symbol = AssetRegistry.asset(id: id)?.ticker ?? AssetRegistry.shortAssetLabel(id)
+        return "\(symbol) · \(AssetRegistry.chain(id: parts.chain).name)"
     }
 }

@@ -1,0 +1,5 @@
+// Public WalletConnect project identifier, not a secret. Override in Local.xcconfig.
+WALLETCONNECT_PROJECT_ID =
+RIFT_API_URL =
+PUSH_SERVICE_URL =
+#include? "Local.xcconfig"

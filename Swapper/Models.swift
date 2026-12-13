@@ -23,13 +23,6 @@ enum AssetKind: String, Codable, CaseIterable {
     case native, stable, token, vault, stock
 }
 
-enum DepositMode: String {
-    /// Deposit is sent from the user's own wallet app; Swapper shows the
-    /// deposit address/QR and tracks the order. (In-app signing via
-    /// WalletConnect/Reown is the documented next integration — see README.)
-    case guided
-}
-
 struct Asset: Codable, Identifiable, Hashable {
     let id: String            // Rift asset id: "<chain>.<asset>"
     let chain: String
@@ -47,12 +40,15 @@ struct Asset: Codable, Identifiable, Hashable {
         address == nil && chainMeta.nativeSymbol == riftSymbol.lowercased()
     }
 
-    var depositMode: DepositMode { .guided }
+    var walletSupported: Bool {
+        !custom && (isNative || address != nil) && AssetRegistry.asset(id: id) == self &&
+        (id == "bitcoin.btc" || chainMeta.type == .solana || EVMNetwork.all[chain] != nil)
+    }
 }
 
 // MARK: - Rift API
 
-struct QuoteRequest: Encodable {
+struct QuoteRequest: Encodable, Equatable {
     var format: String = "formatted"
     let from: String
     let to: String
@@ -109,6 +105,7 @@ struct QuoteResponse: Decodable, Hashable {
     }
 
     var venueSteps: [RouteStep] { route.filter { $0.isVenue } }
+    var venues: [String] { venueSteps.map { $0.venue ?? "" } }
     var expiresDate: Date? { ISO8601Parser.date(expiresAt) }
 }
 
@@ -148,9 +145,10 @@ struct OrderResponse: Decodable {
     let status: String
     let depositDeadline: String?
     let createdAt: String?
+    var format: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, from, to, status
+        case id, from, to, status, format
         case quoteId = "quote_id"
         case amountIn = "amount_in"
         case amountOut = "amount_out"
@@ -173,14 +171,16 @@ struct APIErrorBody: Decodable {
 }
 
 enum ISO8601Parser {
+    private static let fractional: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+    private static let basic = ISO8601DateFormatter()
+
     static func date(_ s: String?) -> Date? {
         guard let s else { return nil }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = plain.date(from: s) { return d }
-        let basic = ISO8601DateFormatter()
-        basic.formatOptions = [.withInternetDateTime]
-        return basic.date(from: s)
+        return fractional.date(from: s) ?? basic.date(from: s)
     }
 }
 
@@ -208,6 +208,16 @@ struct LocalOrder: Codable, Identifiable, Hashable {
     var refundAddress: String?
     var createdAt: Date
     var xpAwardedDelivered: Bool = false
+    // Set before handing control to another app. A timeout is NOT a rejection.
+    var walletPending: Bool?
+    var submittedTx: String?
+    var quotedVenues: [String]?
+    var trackingOnly: Bool?
+
+    func acceptsDeposit(at date: Date = Date()) -> Bool {
+        trackingOnly != true && status == "awaiting_deposit" && depositTx == nil && submittedTx == nil &&
+        walletPending != true && (ISO8601Parser.date(depositDeadline) ?? .distantPast) > date
+    }
 
     var isTerminal: Bool {
         ["delivered", "refunded", "expired", "frozen", "underfunded"].contains(status)

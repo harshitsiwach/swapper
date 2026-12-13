@@ -2,6 +2,40 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array><string>$(PRODUCT_BUNDLE_IDENTIFIER).refresh</string></array>
+	<key>UIBackgroundModes</key>
+	<array><string>fetch</string></array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>PushServiceURL</key>
+	<string>$(PUSH_SERVICE_URL)</string>
+	<key>WalletConnectProjectID</key>
+	<string>$(WALLETCONNECT_PROJECT_ID)</string>
+	<key>RiftAPIURL</key>
+	<string>$(RIFT_API_URL)</string>
+	<key>WalletAccessGroup</key>
+	<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>cbwallet</string>
+		<string>mwp+1.1</string>
+		<string>metamask</string>
+		<string>rainbow</string>
+	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleURLSchemes</key>
+			<array><string>swapper-ios</string></array>
+		</dict>
+	</array>
 	<key>CFBundleDisplayName</key>
 	<string>Swapper</string>
 	<key>CFBundleName</key>
