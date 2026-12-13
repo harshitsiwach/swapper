@@ -1,5 +1,9 @@
 # Swapper
 
+**Native Android preview:** open the [Android Studio project](android/README.md).
+It supports live Rift quotes, route review, saved pairs and Solana wallet
+connection. It does not submit orders or payments. The web app is described below.
+
 **Swap anything. Anywhere.** A colorful, maximal-brutalist, game-like
 cross-chain exchange front-end built on the [Rift Router API](https://www.rift.trade/docs):
 live quotes across 30+ venues, one-deposit execution, and a quest tracker

@@ -1,0 +1,9 @@
+<resources>
+    <color name="launcher_gold">#FFD22F</color>
+    <style name="Swapper" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFD22F</item>
+        <item name="android:colorAccent">#19191C</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">#FFF7E1</item>
+    </style>
+</resources>
