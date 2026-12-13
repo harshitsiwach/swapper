@@ -5,11 +5,13 @@ import android.content.Intent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -55,6 +57,17 @@ internal fun WalletPanel(model: SwapModel, sender: ActivityResultSender) {
     }
     Text("Quote only. Connect to view public accounts. Swapper won't ask for a signature or payment.",
         fontSize = 14.sp, color = Muted)
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .toggleable(model.hideBalances, role = Role.Switch, onValueChange = model::changeBalancePrivacy),
+        verticalAlignment = Alignment.CenterVertically) {
+        Title("Hide balances", 17, Modifier.weight(1f))
+        Switch(checked = model.hideBalances, onCheckedChange = null)
+    }
+    if (!model.hideBalances && (session != null || model.address != null)) {
+        var show by remember { mutableStateOf(false) }
+        Action("View wallet balances", Gold) { show = true }
+        if (show) InsightSheet(SwappyQuestion.Portfolio, model) { show = false }
+    }
     Title("EVM wallets", 20)
     if (evm.restoring) Busy("Checking saved wallet...")
     else if (session == null) {

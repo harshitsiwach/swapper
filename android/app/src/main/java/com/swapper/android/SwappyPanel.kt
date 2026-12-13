@@ -37,6 +37,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private sealed interface Reply {
     data object About : Reply
+    data object Voice : Reply
+    data class Insight(val question: SwappyQuestion) : Reply
     data class Help(val message: String) : Reply
     data class Ready(val draft: SwapDraft, val engine: String) : Reply
 }
@@ -52,7 +54,7 @@ private val examples = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SwappyPanel(close: () -> Unit, apply: (SwapDraft) -> Unit) {
+internal fun SwappyPanel(model: SwapModel, close: () -> Unit, apply: (SwapDraft) -> Unit) {
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val scroll = rememberScrollState()
@@ -62,6 +64,7 @@ internal fun SwappyPanel(close: () -> Unit, apply: (SwapDraft) -> Unit) {
     var reply by remember { mutableStateOf<Reply?>(null) }
     var state by remember { mutableStateOf(NanoState.Checking) }
     var first by remember { mutableIntStateOf(0) }
+    val question = remember(input) { SwappyQuestion.parse(input) }
     BackHandler(enabled = reply == null, onBack = close)
 
     fun fill(text: String) {
@@ -100,10 +103,10 @@ internal fun SwappyPanel(close: () -> Unit, apply: (SwapDraft) -> Unit) {
             }
             Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1.25f)) {
-                    Title("What are we", 31)
+                    Title("What can I", 31)
                     Box {
                         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(0.89f).height(12.dp).rotate(-3f).background(Pink))
-                        Title("swapping?", 34)
+                        Title("help with?", 34)
                     }
                 }
                 val attentive = editing || working
@@ -120,11 +123,12 @@ internal fun SwappyPanel(close: () -> Unit, apply: (SwapDraft) -> Unit) {
                     if (input.isNotEmpty()) IconButton(onClick = { input = "" }, enabled = !working, modifier = Modifier.size(44.dp)) {
                         Icon(Icons.Default.Close, "Clear request", Modifier.size(20.dp))
                     }
+                    VoiceButton(enabled = !working) { focus.clearFocus(); reply = Reply.Voice }
                 }
                 val style = TextStyle(color = Ink, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.Medium)
                 BasicTextField(input, { input = it }, enabled = !working, textStyle = style, cursorBrush = SolidColor(Ink),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 66.dp).onFocusChanged { editing = it.isFocused }
-                        .semantics { contentDescription = "Swap request" },
+                        .semantics { contentDescription = "Swap or question" },
                     minLines = 2, maxLines = 5, keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
                     decorationBox = { field ->
@@ -137,6 +141,10 @@ internal fun SwappyPanel(close: () -> Unit, apply: (SwapDraft) -> Unit) {
                 when {
                     working -> Busy("Reading your swap...")
                     input.isBlank() -> Action("Use this example", Aqua) { fill(SwappyRequest.example) }
+                    question != null -> Action("Ask Swappy", Aqua) {
+                        focus.clearFocus()
+                        reply = Reply.Insight(question)
+                    }
                     else -> Action("Prepare draft", Aqua) {
                         focus.clearFocus()
                         working = true
@@ -151,7 +159,15 @@ internal fun SwappyPanel(close: () -> Unit, apply: (SwapDraft) -> Unit) {
                     }
                 }
             }
-            Row(Modifier.padding(top = 17.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(top = 17.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                listOf("My portfolio" to SwappyQuestion.Portfolio, "Explain quote" to SwappyQuestion.Explain)
+                    .forEach { (title, action) ->
+                        Box(Modifier.weight(1f).sticker(if (action == SwappyQuestion.Portfolio) Gold else Mint, 16)
+                            .clickable(enabled = !working, role = Role.Button) { focus.clearFocus(); reply = Reply.Insight(action) }
+                            .heightIn(min = 46.dp).padding(6.dp), contentAlignment = Alignment.Center) { Title(title, 16) }
+                    }
+            }
+            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Title("Quick picks", 22, Modifier.weight(1f))
                 TextButton(enabled = !working, onClick = { first = (first + 3) % examples.size }) {
                     Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
@@ -176,11 +192,17 @@ internal fun SwappyPanel(close: () -> Unit, apply: (SwapDraft) -> Unit) {
         }
     }
     reply?.let { response ->
+        if (response is Reply.Insight) {
+            InsightSheet(response.question, model) { reply = null }
+            return@let
+        }
         ModalBottomSheet(onDismissRequest = { reply = null }, containerColor = Paper,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)
                 .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 when (response) {
+                    Reply.Voice -> VoicePanel(replacing = input.isNotBlank(), use = ::fill) { reply = null }
+                    is Reply.Insight -> Unit
                     is Reply.Ready -> {
                         ReplyHeading("Draft ready!", "${response.engine} · On device", R.drawable.swappyready)
                         DraftTicket(response.draft)
@@ -198,7 +220,8 @@ internal fun SwappyPanel(close: () -> Unit, apply: (SwapDraft) -> Unit) {
                     }
                     Reply.About -> {
                         ReplyHeading("How I work", state.label, R.drawable.swappyhello)
-                        Text("I turn your words into a draft on this device. Include an amount, token symbols and their networks.")
+                        Text("Try “How much SOL do I own?”, “Show my stablecoins”, “Largest network” or “Explain fees”. Answers use app data, not model guesses.")
+                        Text("For a swap, include an amount, token symbols and their networks. Voice input is optional and stays on device.")
                         Text("Tap “Get live quote” to send only the pair and amount to Rift. I can't access keys, sign or send payments.",
                             Modifier.fillMaxWidth().sticker(Mint).padding(16.dp))
                         if (state == NanoState.Downloadable) TextButton(onClick = {
@@ -235,7 +258,7 @@ private fun QuickPick(example: String, accent: Color, enabled: Boolean, choose: 
 }
 
 @Composable
-private fun ReplyHeading(heading: String, subtitle: String, avatar: Int) {
+internal fun ReplyHeading(heading: String, subtitle: String, avatar: Int) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Image(painterResource(avatar), null, Modifier.width(94.dp).aspectRatio(1.2f))
         Column(Modifier.weight(1f)) {

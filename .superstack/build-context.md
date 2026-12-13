@@ -24,3 +24,9 @@ local commands for drafts only. Address QR checks are local and reviewed
 quote history is session-only. Fee alerts use foreground checks and best-effort
 WorkManager jobs. Do not infer support for orders or signing from a successful
 quote or mock wallet connection.
+
+Swappy portfolio answers are opt-in, in-memory, read-only RPC checks for
+approved EVM and Solana accounts. Missing prices or balances suppress totals
+and comparisons. Explanations use the current unexpired estimate. English
+speech input requires Android 12+ local recognition and explicit transcript
+review. The emulator verified typed fallback, not real microphone capture.

@@ -61,6 +61,22 @@ No signing, payment, deposit or order creation is part of these checks.
   then tap **Edit request** to make changes or **Get live quote** to continue.
   Only the pair and amount go to Rift, not the sentence. No order or payment
   tools are exposed. The app does not save or log prompts.
+- **Voice input** is optional. Tap the microphone, then **Start listening**
+  on an Android 12+ device with local English recognition. Review the text,
+  tap **Use transcript** (or **Replace request**) and correct any numbers,
+  tickers or networks in the editor. Recording never submits a request.
+  No cloud speech fallback is used. Typing works without microphone access.
+- **My portfolio** and **View wallet balances** offer one-time balance
+  checks. Try `How much ETH do I own?`, `Show my stablecoins` or `Largest
+  network`. **Check balances** queries public RPC providers with addresses
+  from approved accounts on the relevant networks. Includes ETH, BNB, SOL
+  and registered USDC/USDT tokens, not arbitrary tokens or Bitcoin. Multiple
+  approved accounts on the same chain are combined. USD estimates use public
+  Coinbase rates. Missing data prevents a total or ranking. **Hide balances**
+  in the wallet panel blocks checks. Balance sheets block screen capture.
+- **Explain quote** and `Explain fees` read the current Rift estimate from
+  the swap screen, not an unquoted draft. **Explain this quote** is also
+  available during optimal review. Answers use app data, not model output.
 - Gemini Nano uses ML Kit's on-device structured output (experimental, KSP).
   Devices with AICore, a ready model and structured output support can also
   interpret questions such as `How much SOL would I get for 100 USDC on Base?`.
@@ -100,7 +116,7 @@ on supported physical hardware before release.
   A shortened display amount does not replace the full review value.
 - The star saves only the directed pair on the device, never amounts or
   addresses. Changing the sending asset clears the input.
-- EVM and Solana connections are for viewing public accounts. The app does
+- EVM and Solana connections are for viewing public accounts and balances. The app does
   not ask for keys, sign messages or transactions, create orders, submit
   deposits or pass wallet addresses to Rift.
 

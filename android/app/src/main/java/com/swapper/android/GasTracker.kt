@@ -37,11 +37,20 @@ enum class FeeChain(val token: Asset, val chainId: Int? = null, private val host
     }
     fun limit(raw: String) = exactAmount(raw, if (chainId == null) 0 else 9)
 
-    private suspend fun rpc(method: String): Any {
+    internal suspend fun rpc(method: String, params: JSONArray = JSONArray()): Any {
         val response = readPublicJson("https://$host", JSONObject().put("jsonrpc", "2.0").put("id", 1)
-            .put("method", method).put("params", JSONArray()))
+            .put("method", method).put("params", params))
         require(!response.has("error") && response.getInt("id") == 1)
         return response.get("result")
+    }
+
+    internal suspend fun verifyNetwork() {
+        if (this == Solana) {
+            require(rpc("getGenesisHash") == "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d")
+        } else {
+            val id = rpc("eth_chainId") as String
+            require(id.startsWith("0x") && id.drop(2).toInt(16) == chainId)
+        }
     }
 
     suspend fun read(): String {
@@ -49,16 +58,14 @@ enum class FeeChain(val token: Asset, val chainId: Int? = null, private val host
             val value = readPublicJson("https://mempool.space/api/v1/fees/recommended").get("halfHourFee")
             return requireNotNull(exactAmount(value.toString(), 0))
         }
+        verifyNetwork()
         if (this == Solana) {
-            require(rpc("getGenesisHash") == "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d")
             val samples = rpc("getRecentPrioritizationFees") as JSONArray
             val fees = (0 until samples.length()).map {
                 samples.getJSONObject(it).get("prioritizationFee").toString().toULong()
             }.sorted()
             return fees[fees.size / 2].toString()
         }
-        val id = rpc("eth_chainId") as String
-        require(id.startsWith("0x") && id.drop(2).toInt(16) == chainId)
         val gas = rpc("eth_gasPrice") as String
         require(gas.matches(Regex("0x[0-9a-fA-F]{1,16}")))
         return BigDecimal(gas.drop(2).toBigInteger(16), 9).also { require(it.signum() > 0) }

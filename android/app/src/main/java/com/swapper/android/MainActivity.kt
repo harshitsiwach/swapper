@@ -148,7 +148,7 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
         modal = sheet
     }
     if (showingSwappy) {
-        SwappyPanel(close = { showingSwappy = false }) { draft ->
+        SwappyPanel(model, close = { showingSwappy = false }) { draft ->
             model.applyDraft(draft)
             showingSwappy = false
         }
@@ -354,6 +354,7 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
                             Route(result)
                             RateComparison(result)
                             Text("Rift execution cost: ${result.cost} ${pair.to.ticker} (included). Wallet network fees are separate.")
+                            ExplainQuoteButton(result)
                             CheckRecipient(pair.to)
                             Text("Quote only. This preview cannot create an order or send a deposit.", color = Muted)
                             Action("Back to swap", Aqua, onClick = close)

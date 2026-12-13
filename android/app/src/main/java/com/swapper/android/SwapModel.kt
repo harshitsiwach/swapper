@@ -25,6 +25,14 @@ import java.time.Instant
 class SwapModel(app: Application) : AndroidViewModel(app) {
     internal val evm = (app as SwapperApplication).evm
     private val prefs = app.getSharedPreferences("pairs", 0)
+    var hideBalances by mutableStateOf(prefs.getBoolean("hideBalances", false))
+        private set
+    internal val balanceScope get() = BalanceScope(evm.session, address)
+
+    fun changeBalancePrivacy(hidden: Boolean) {
+        hideBalances = hidden
+        prefs.edit().putBoolean("hideBalances", hidden).apply()
+    }
     var saved by mutableStateOf(prefs.getStringSet("saved", emptySet()).orEmpty().mapNotNull(SwapPair::restore))
         private set
     // Quotes are not orders. Only keep reviewed amounts for this session.

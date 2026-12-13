@@ -1,6 +1,7 @@
 package com.swapper.android
 
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -25,6 +26,50 @@ class SmartSwapTest {
         ${candidate("bad", "2100.0000001")},${candidate("relay", "1995")}]},
         "multi_hop":{"rank":{"routes":[{"estimated_amount_out":"3100"}]},"routes":[${candidate("other", "1900")}]}}
     }""", pair, "1", true, now)
+
+    @Test fun explanationsUseTheCurrentNetQuoteAndSeparateGas() {
+        val answer = SwappyAnswer.quote(quote, false, now).lines.joinToString()
+        assertTrue(answer.contains("1995.000001 USDC") && answer.contains("0.50 USDC"))
+        assertTrue(answer.contains("fee in ETH") && !answer.contains("1995.500001"))
+        assertTrue(SwappyAnswer.quote(quote, true, quote.expires).lines.isEmpty())
+        assertNull(SwappyQuestion.parse("show my portfolio and send 1 ETH"))
+        assertEquals(SwappyQuestion.Balance("SOL"), SwappyQuestion.parse("How much Solana do I own?"))
+    }
+
+    @Test fun portfolioNeverRanksMissingDataOrTreatsAnUnpricedTokenAsZero() {
+        val eth = Holding(Asset.Ether, "0.000500000000000001".toBigDecimal())
+        val usd = Holding(Asset.BaseUSD, "2".toBigDecimal())
+        val rates = mapOf("ETH" to "0.0005".toBigDecimal(), "USDC" to "1".toBigDecimal())
+        val rows = listOf(eth, usd)
+        assertEquals("Estimated value: $3.00", SwappyAnswer.portfolio(SwappyQuestion.Portfolio, rows, rates).title)
+        assertEquals("Highest value: Base", SwappyAnswer.portfolio(SwappyQuestion.LargestNetwork, rows, rates).title)
+        assertEquals("Incomplete balance check", SwappyAnswer.portfolio(SwappyQuestion.LargestNetwork, rows, rates - "ETH").title)
+        assertEquals("Incomplete balance check", SwappyAnswer.portfolio(SwappyQuestion.Portfolio, rows + Holding(Asset.Sol, null), rates).title)
+        assertEquals("Estimated value: $2.00", SwappyAnswer.portfolio(SwappyQuestion.Stablecoins, rows, rates - "ETH").title)
+    }
+
+    @Test fun balancesAreLimitedToDistinctApprovedAccountsAndUnexpiredNetworks() {
+        val address = "0x" + "1".repeat(40)
+        val account = EvmAccount(FeeChain.Base, address)
+        val session = EvmSession("test", now.epochSecond + 1, listOf(account, account), account)
+        val scope = BalanceScope(session, "solana-account")
+        assertEquals(listOf(address), scope.owners(now)[FeeChain.Base])
+        assertNull(scope.owners(now)[FeeChain.Ethereum])
+        assertEquals(setOf(FeeChain.Solana), scope.owners(now.plusSeconds(1)).keys)
+    }
+
+    @Test fun rpcDecodingChecksOwnerMintPrecisionAndDuplicateAccounts() {
+        fun account(id: String) = """{"pubkey":"$id","account":{"owner":"TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "data":{"parsed":{"info":{"owner":"test","mint":"EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            "tokenAmount":{"decimals":6,"amount":"9007199254740993"}}}}}}"""
+        val entries = JSONArray("[${account("A")},${account("B")}]")
+        assertEquals("18014398509481986", WalletBalances.splUnits(entries, "test", Asset.SolUSD).toString())
+        assertThrows(IllegalArgumentException::class.java) { WalletBalances.splUnits(entries, "other", Asset.SolUSD) }
+        assertThrows(IllegalArgumentException::class.java) { WalletBalances.splUnits(entries, "test", Asset.SolTether) }
+        assertThrows(IllegalArgumentException::class.java) { WalletBalances.splUnits(entries.put(JSONObject(account("A"))), "test", Asset.SolUSD) }
+        assertThrows(IllegalArgumentException::class.java) { WalletBalances.evmUnits("0x0", false) }
+        assertEquals("9007199254740993", WalletBalances.evmUnits("0x20000000000001", true).toString())
+    }
 
     @Test fun onlyDistinctSuccessfulLiveNetQuotesAreCompared() {
         val rows = quote.ranked(now)
