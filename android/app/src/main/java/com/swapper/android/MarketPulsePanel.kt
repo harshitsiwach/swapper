@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
@@ -41,7 +42,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.*
 import java.math.RoundingMode
-import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
@@ -62,27 +62,6 @@ internal fun CoachChoices(labels: List<String>, selected: Int, choose: (Int) -> 
             }
         }
     }
-}
-
-private suspend fun <T> available(block: suspend () -> T): T? = try {
-    block()
-} catch (_: Exception) {
-    currentCoroutineContext().ensureActive()
-    null
-}
-
-private data class PulseSnapshot(val rows: List<PulseReading>, val checked: Instant?)
-
-private suspend fun loadPulse(assets: List<Asset>, period: PulsePeriod): PulseSnapshot = coroutineScope {
-    val reference = async { available { MarketRates.fetch() } }
-    val series = assets.map { asset -> async { asset to available { PriceHistory.series(asset, period) } } }.awaitAll()
-    val rates = reference.await()
-    val now = Instant.now()
-    val rows = series.mapNotNull { (asset, points) ->
-        val current = rates?.point(asset, now) ?: return@mapNotNull null
-        PulseReading.create(asset, points.orEmpty(), current, period, now)
-    }
-    PulseSnapshot(rows, rates?.checked)
 }
 
 @Composable
@@ -156,7 +135,8 @@ internal fun MarketPulsePanel(initial: PulseQuery, engine: String, rememberQuery
                     if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 14.dp))
                     Box(Modifier.fillMaxWidth().clickable(role = Role.Button) { query = query.copy(assets = listOf(asset)) }
                         .padding(horizontal = 14.dp, vertical = 9.dp)) {
-                        PulseRow(asset, readings.firstOrNull { it.asset == asset }, query)
+                        PulseRow(asset, readings.firstOrNull { it.asset == asset }, PulseLens.Move,
+                            sparkline = true, arrow = Icons.AutoMirrored.Filled.KeyboardArrowRight)
                     }
                 }
             }
@@ -166,7 +146,7 @@ internal fun MarketPulsePanel(initial: PulseQuery, engine: String, rememberQuery
                 val row = readings.firstOrNull { it.asset == asset }
                 Column(Modifier.fillMaxWidth().sticker(Color.White, 20, 3).padding(15.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    PulseRow(asset, row, query)
+                    PulseRow(asset, row, query.lens, sparkline = query.single == null)
                     if (row != null) {
                         if (query.single != null) PulseChart(row, Modifier.fillMaxWidth().height(110.dp), detailed = true)
                         Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
@@ -192,29 +172,28 @@ internal fun MarketPulsePanel(initial: PulseQuery, engine: String, rememberQuery
 }
 
 @Composable
-private fun PulseRow(asset: Asset, row: PulseReading?, query: PulseQuery) {
-    val overview = query.assets.size > 2
+internal fun PulseRow(asset: Asset, row: PulseReading?, lens: PulseLens, sparkline: Boolean, arrow: ImageVector? = null) {
     Row(Modifier.fillMaxWidth().heightIn(min = 46.dp), horizontalArrangement = Arrangement.spacedBy(9.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Image(painterResource(asset.icon), null, Modifier.size(33.dp))
         Title(asset.ticker, 18)
-        if (query.single == null && row != null) PulseChart(row, Modifier.weight(1f).height(35.dp))
+        if (sparkline && row != null) PulseChart(row, Modifier.weight(1f).height(35.dp))
         else Spacer(Modifier.weight(1f))
         if (row != null) {
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(row.last.price, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                val label = row.value(if (overview) PulseLens.Move else query.lens)
+                val label = row.value(lens)
                 val color = when { label.startsWith('-') -> Pink; label.startsWith('+') -> Lime; else -> Paper }
                 Text(label, Modifier.sticker(color, 16, 0).padding(horizontal = 9.dp, vertical = 3.dp),
                     fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold)
             }
         } else Text("Unavailable", color = Muted, fontSize = 14.sp)
-        if (overview) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp))
+        if (arrow != null) Icon(arrow, null, Modifier.size(18.dp))
     }
 }
 
 @Composable
-private fun PulseChart(row: PulseReading, modifier: Modifier, detailed: Boolean = false) {
+internal fun PulseChart(row: PulseReading, modifier: Modifier, detailed: Boolean = false) {
     // Only plot coordinates are floats. Every value label is an actual sample.
     val positions = remember(row) {
         val span = row.last.time.epochSecond - row.first.time.epochSecond

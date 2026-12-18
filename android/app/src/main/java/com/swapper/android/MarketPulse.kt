@@ -1,5 +1,10 @@
 package com.swapper.android
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.NumberFormat
@@ -97,6 +102,23 @@ internal class PulseReading private constructor(val asset: Asset, val points: Li
             return PulseReading(asset, points)
         }
 
+        fun boardBrief(board: MarketBoard, readings: List<PulseReading>): String {
+            val rows = board.assets.mapNotNull { asset -> readings.firstOrNull { it.asset == asset } }
+            if (rows.size != board.assets.size || rows.size <= 2)
+                return summary(PulseQuery(board.assets, board.period, board.lens), rows)
+            val leader = rows.maxBy { it.ratio(board.lens) }
+            val label = when (board.lens) {
+                PulseLens.Move -> "highest return"
+                PulseLens.Range -> "widest range"
+                PulseLens.Dip -> "biggest dip"
+            }
+            val result = leader.value(board.lens)
+            val same = rows.count { it.value(board.lens) == result }
+            val subject = if (same == 1) "${leader.asset.ticker} had" else "$same markets show"
+            val rising = rows.count { it.last.value > it.first.value }
+            return "$subject the $label: $result. $rising of ${rows.size} markets rose."
+        }
+
         fun summary(query: PulseQuery, readings: List<PulseReading>): String {
             val rows = query.assets.mapNotNull { asset -> readings.firstOrNull { it.asset == asset } }
             if (rows.size != query.assets.size || rows.isEmpty()) {
@@ -127,4 +149,25 @@ internal class PulseReading private constructor(val asset: Asset, val points: Li
             return "${leader.asset.ticker} had the $label: ${leader.value(lens)} vs ${other.value(lens)} for ${other.asset.ticker}."
         }
     }
+}
+
+internal suspend fun <T> available(block: suspend () -> T): T? = try {
+    block()
+} catch (_: Exception) {
+    currentCoroutineContext().ensureActive()
+    null
+}
+
+internal data class PulseSnapshot(val rows: List<PulseReading>, val checked: Instant?)
+
+internal suspend fun loadPulse(assets: List<Asset>, period: PulsePeriod): PulseSnapshot = coroutineScope {
+    val reference = async { available { MarketRates.fetch() } }
+    val series = assets.map { asset -> async { asset to available { PriceHistory.series(asset, period) } } }.awaitAll()
+    val rates = reference.await()
+    val now = Instant.now()
+    val rows = series.mapNotNull { (asset, points) ->
+        val current = rates?.point(asset, now) ?: return@mapNotNull null
+        PulseReading.create(asset, points.orEmpty(), current, period, now)
+    }
+    PulseSnapshot(rows, rates?.checked)
 }

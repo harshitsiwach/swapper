@@ -25,6 +25,7 @@ internal sealed interface SwappyTopic {
 
 internal sealed interface CoachAction {
     data class Pulse(val query: PulseQuery) : CoachAction
+    data class Boards(val board: MarketBoard?) : CoachAction
     data class Practice(val lesson: TradeLesson, val trade: PracticeTrade = PracticeTrade()) : CoachAction
     data class Lab(val query: LabQuery) : CoachAction
     data class Price(val asset: Asset, val above: Boolean = true, val target: String = "") : CoachAction
@@ -39,7 +40,7 @@ internal class CoachRequest private constructor(val action: CoachAction, private
     val prompt: String? get() {
         if (question == null) return null
         val choices = when (action) {
-            is CoachAction.Pulse -> "move (return or current price), range (high, low or swings), dip (loss from a prior peak)"
+            is CoachAction.Pulse, is CoachAction.Boards -> "move (return or current price), range (high, low or swings), dip (loss from a prior peak)"
             is CoachAction.Practice -> "costs (returns or route costs), gas (wallet or source fees), network (delivery network)"
             else -> return null
         }
@@ -51,6 +52,8 @@ internal class CoachRequest private constructor(val action: CoachAction, private
         return when (action) {
             is CoachAction.Pulse -> PulseLens.entries.firstOrNull { it.name.lowercase() == topic }
                 ?.let { CoachAction.Pulse(action.query.copy(lens = it)) }
+            is CoachAction.Boards -> PulseLens.entries.firstOrNull { it.name.lowercase() == topic }
+                ?.let { CoachAction.Boards(action.board?.copy(lens = it) ?: return null) }
             is CoachAction.Practice -> TradeLesson.entries.firstOrNull { it.name.lowercase() == topic }
                 ?.let { action.copy(lesson = it) }
             else -> null
@@ -92,6 +95,13 @@ internal class CoachRequest private constructor(val action: CoachAction, private
                 .replace("24 hours", "24h").replace("7 days", "7d")
             if (text.isEmpty()) return null
             val previous = (topic as? SwappyTopic.Market)?.query
+            BoardIntent.parse(text, previous)?.let { intent ->
+                return when (intent) {
+                    BoardIntent.Open -> CoachRequest(CoachAction.Boards(null))
+                    is BoardIntent.Preview -> CoachRequest(CoachAction.Boards(intent.board), text.takeIf { intent.chooseLens })
+                    BoardIntent.Invalid -> CoachRequest(CoachAction.Help("Try \"Build a BTC, ETH and SOL board with news and sentiment\". Use BTC, ETH, SOL, BNB, USDC or USDT and one window (1D or 1W). Boards are read-only."))
+                }
+            }
             if (text in setOf("strategy lab", "open strategy lab", "paper trade", "paper trading", "paper portfolio")) {
                 return CoachRequest(CoachAction.Lab(LabQuery(asset = previous?.single ?: Asset.Sol, paper = text.startsWith("paper"))))
             }

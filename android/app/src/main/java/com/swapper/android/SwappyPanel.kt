@@ -46,6 +46,7 @@ private sealed interface Reply {
     data class Pulse(val query: PulseQuery, val engine: String) : Reply
     data class Practice(val lesson: TradeLesson, val engine: String, val trade: PracticeTrade = PracticeTrade()) : Reply
     data class Lab(val query: LabQuery) : Reply
+    data class Boards(val board: MarketBoard?, val engine: String) : Reply
     data class Price(val preview: CoachAction.Price) : Reply
     data class Gas(val preview: CoachAction.Gas) : Reply
 }
@@ -115,6 +116,7 @@ internal fun SwappyPanel(model: SwapModel, close: () -> Unit, apply: (SwapDraft)
                     val (action, engine) = Swappy.coach(coach, state)
                     when (action) {
                         is CoachAction.Pulse -> reply = Reply.Pulse(action.query, engine)
+                        is CoachAction.Boards -> reply = Reply.Boards(action.board, engine)
                         is CoachAction.Practice -> reply = Reply.Practice(action.lesson, engine, action.trade)
                         is CoachAction.Lab -> reply = Reply.Lab(action.query)
                         is CoachAction.Price -> reply = Reply.Price(action)
@@ -222,7 +224,26 @@ internal fun SwappyPanel(model: SwapModel, close: () -> Unit, apply: (SwapDraft)
                     else -> Action(if (coach == null) "Prepare draft" else "Ask Swappy", Aqua, onClick = ::submit)
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 17.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Spacer(Modifier.height(17.dp))
+            Row(Modifier.fillMaxWidth().sticker(Ink).clickable(enabled = !working, role = Role.Button) {
+                focus.clearFocus()
+                reply = Reply.Boards(null, "Local commands")
+            }.padding(horizontal = 14.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy((-9).dp)) {
+                    for (asset in PulseQuery.supported.take(3)) {
+                        Image(painterResource(asset.icon), null, Modifier.size(28.dp)
+                            .background(Color.White, CircleShape).border(1.5.dp, Ink, CircleShape))
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    Text("Swappy Boards", fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Paper)
+                    Text("Prices, trends & news", fontSize = 13.sp, lineHeight = 17.sp, color = Paper)
+                }
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(32.dp).background(Gold, CircleShape)
+                    .padding(5.dp).rotate(-45f), tint = Ink)
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 13.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 CoachButton("Market pulse", Lime, Modifier.weight(1f), Icons.AutoMirrored.Filled.List, !working) {
                     focus.clearFocus()
                     reply = Reply.Pulse(PulseQuery(), "Market overview")
@@ -280,6 +301,13 @@ internal fun SwappyPanel(model: SwapModel, close: () -> Unit, apply: (SwapDraft)
         }
     }
     val response = reply ?: return
+    if (response is Reply.Boards) {
+        SwappyBoardSheet(response.board, response.engine, close = { reply = null }) { query ->
+            topic = SwappyTopic.Market(query)
+            fill(if (query.lens == PulseLens.Dip) "What was its range?" else "What was its biggest dip?")
+        }
+        return
+    }
     if (response is Reply.Insight) {
         InsightSheet(response.question, model) { reply = null }
         return
@@ -291,7 +319,7 @@ internal fun SwappyPanel(model: SwapModel, close: () -> Unit, apply: (SwapDraft)
                 .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 when (response) {
                     Reply.Voice -> VoicePanel(replacing = input.isNotBlank(), use = ::fill) { reply = null }
-                    is Reply.Insight -> Unit
+                    is Reply.Insight, is Reply.Boards -> Unit
                     is Reply.Pulse -> MarketPulsePanel(response.query, response.engine,
                         rememberQuery = { topic = if (it.assets.size <= 2) SwappyTopic.Market(it) else null },
                         alert = { reply = Reply.Price(CoachAction.Price(it)) }, followUp = ::fill, close = { reply = null })
@@ -319,6 +347,7 @@ internal fun SwappyPanel(model: SwapModel, close: () -> Unit, apply: (SwapDraft)
                     }
                     Reply.About -> {
                         ReplyHeading("How I work", state.label, R.drawable.swappyhello)
+                        Text("Try \"Build a weekly board for BTC and SOL with sentiment and news\" or \"What's trending?\". Edit and save a board to keep its layout on this device.")
                         Text("Try “How much SOL do I own?”, “Show my stablecoins”, “Largest network” or “Explain fees”. Answers use app data, not model guesses.")
                         Text("Ask about a market, then “Compare it with BTC” or “Alert me below $50”. Tap the topic to forget it. Closing Swappy clears context.")
                         Text("Try “What if SOL drops 10%?” in Practice. It uses sample prices. On supported devices, AI helps select chart metrics and lessons. Swapper calculates every figure.")

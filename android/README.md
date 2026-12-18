@@ -25,6 +25,10 @@ in-memory order gateway, RPC responses and wallet outcomes. They never
 call a live order or signing endpoint. Keep live smoke checks to quotes
 and health only.
 
+`BoardTest` and `MarketIntelTest` check commands, storage, pricing and feed
+failures locally. Run `BoardFlowTest` on the emulator for the editor, news
+retries and chart handoffs. It uses fixtures without a wallet or swap model.
+
 ## Wallet connections
 
 Set `WALLETCONNECT_PROJECT_ID` to your 32-character Reown project ID in
@@ -185,6 +189,43 @@ Supported wallet requests:
 
 Test Nano availability, downloads, inference, QR capture and background alerts
 on supported physical hardware before release.
+
+## Swappy Boards
+
+Open **Ask Swappy > Swappy Boards** or try:
+
+- `Build a BTC, ETH and SOL board with news and sentiment.`
+- `Weekly board: BTC and SOL with 24-hour volume.`
+- `Show me market intelligence`, `What's trending?` or `ETH news`.
+- `Make this a board` after a Market pulse comparison.
+
+Requests open a preview, not a saved alert or trade. Tap **Edit & save** to
+name it, select markets in display order, choose a 1D/1W price window and
+metric, or turn individual sections on and off. Use **Show intel first** to
+lead with those sections. Tap the board name to switch layouts or start a
+new one. Up to eight layouts are stored on this device. The shortcut opens
+the most recently saved layout. **Edit > Delete board** removes one layout.
+
+Tap a price to inspect samples, ask an editable follow-up about that market
+or start a one-week simulation. Rankings require all selected prices. A
+local model can choose a chart metric for an open-ended question, not
+markets, sources, links or trades. The app computes the comparison.
+
+| Section | Source and scope |
+| --- | --- |
+| USD prices | Coinbase reference rates and sampled history for BTC, ETH, SOL, BNB, USDC and USDT. |
+| Bitcoin sentiment | [Alternative.me](https://alternative.me/crypto/fear-and-greed-index/) daily Fear & Greed Index. Bitcoin only, not a forecast. |
+| Trending searches | [CoinGecko](https://www.coingecko.com/en/api) global 24-hour search ranks. Not gainers or a list of supported swaps. |
+| Trading volume | CoinGecko rolling 24-hour USD volume, independent of the chart period. |
+| Chain TVL | [DefiLlama](https://defillama.com/chains) USD locked in DeFi on six networks, not wallet balances or returns. |
+| Market headlines | CoinDesk and Decrypt RSS titles up to 72 hours old. **On this board** matches names or tickers in titles locally. Links open on the publisher's site. |
+
+Only the name and layout are saved, not the request, news or price data.
+Coinbase receives a symbol and period. Intel uses fixed public requests;
+no wallet or order data is needed. Complete intel responses are reused in
+memory for up to five minutes. Retry failed or partial cards independently.
+These are keyless preview feeds. Check provider limits and licensing before
+commercial distribution; never embed paid API secrets in the app.
 
 ## Practice and markets
 
