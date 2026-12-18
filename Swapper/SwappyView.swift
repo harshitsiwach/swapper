@@ -5,6 +5,7 @@ struct SwappyView: View {
         case about, help(String), ready(SwapDraft, String)
         case pulse(PulseQuery, String), practice(TradeLesson, String, PracticeTrade = PracticeTrade())
         case lab(LabQuery)
+        case boards(MarketBoard?, String)
         case price(Asset, PriceAlert.Direction, String), gas(FeeNetwork, String)
 
         var id: String {
@@ -15,6 +16,7 @@ struct SwappyView: View {
             case .pulse: "Market pulse"
             case .practice: "Trade lab"
             case .lab: "Strategy Lab"
+            case .boards: "Swappy Boards"
             case .price: "Price alerts"
             case .gas: "Gas tracker"
             }
@@ -81,6 +83,23 @@ struct SwappyView: View {
                     header.id("top")
                     hero
                     composer
+                    Button {
+                        editing = false
+                        reply = .boards(nil, "Local commands")
+                    } label: {
+                        HStack(spacing: 12) {
+                            HStack(spacing: -9) {
+                                ForEach(PulseQuery.supported.prefix(3)) { asset in TokenBadge(asset: asset, size: 28) }
+                            }.accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Swappy Boards").font(.display(18))
+                                Text("Prices, trends & news").font(.footnote.weight(.medium))
+                            }.foregroundStyle(Palette.cream)
+                            Spacer(minLength: 0)
+                            Image(systemName: "arrow.up.right").font(.headline.bold()).frame(width: 32, height: 32)
+                                .background(Palette.yellow, in: Circle())
+                        }.padding(.horizontal, 14).padding(.vertical, 10).brutalCard(fill: Palette.ink, radius: 18, shadow: 3)
+                    }.accessibilityIdentifier("swappy-boards").disabled(submitting)
                     HStack(spacing: 12) {
                         Button {
                             editing = false
@@ -129,6 +148,12 @@ struct SwappyView: View {
             if let accepted { viewModel.useDraft(accepted); dismiss() }
         }) { response in
             switch response {
+            case .boards(let board, let engine):
+                SwappyBoardView(initial: board, engine: engine) { query in
+                    topic = .market(query)
+                    text = query.lens == .dip ? "What was its range?" : "What was its biggest dip?"
+                    reply = nil
+                }
             case .lab(let query):
                 StrategyLabView(initial: query)
             case .pulse(let query, let engine):
@@ -161,6 +186,7 @@ struct SwappyView: View {
                     let response = try await Swappy.coach(request)
                     guard !Task.isCancelled else { return }
                     switch response.action {
+                    case .boards(let board): reply = .boards(board, response.engine)
                     case .pulse(let query): reply = .pulse(query, response.engine)
                     case .practice(let lesson, let trade): reply = .practice(lesson, response.engine, trade)
                     case .lab(let query): reply = .lab(query)
@@ -400,6 +426,7 @@ struct SwappyView: View {
                             .font(.display(17)).frame(maxWidth: .infinity, minHeight: 44)
                     }
                 case .about:
+                    Text("Try \"Build a weekly board for BTC and SOL with sentiment and news\" or \"What's trending?\". Edit and save a board to keep its layout on this device.")
                     Text("Try “How much SOL do I own?”, “Show my stablecoins”, “Largest network” or “Explain fees”. Answers use app data, not model guesses.")
                     Text("Ask about a market, then “Compare it with BTC” or “Alert me below $50”. Tap the topic to forget it. Closing Swappy clears context.")
                     Text("Try “What if SOL drops 10%?” in Practice. It uses sample prices. On supported devices, AI helps select chart metrics and lessons. Swapper calculates every figure.")

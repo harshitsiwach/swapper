@@ -27,6 +27,108 @@ final class SwapUITests: XCTestCase {
     }
 
     @MainActor
+    func testBoardPersistsOnlyAfterSaveAndCanBeRemovedAfterRelaunch() throws {
+        let app = launch()
+        let unique = "Test " + UUID().uuidString.prefix(8)
+        openCoach(app)
+        let input = app.descendants(matching: .any)["swappy-input"]
+        input.tap()
+        input.typeText("Weekly board: SOL prices only")
+        app.buttons["swappy-ask"].tap()
+        let edit = app.buttons["board-edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.tap()
+        let name = app.textFields["board-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertEqual(name.value as? String, "SOL")
+        name.tap()
+        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3) + unique)
+        XCTAssertEqual(name.value as? String, unique)
+        app.buttons["board-save"].tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 5))
+        let picker = app.buttons["board-picker"]
+        XCTAssertTrue(picker.label.contains(unique))
+        app.terminate()
+        app.launch()
+        openCoach(app)
+        app.buttons["swappy-boards"].tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertTrue(picker.label.contains(unique))
+        XCTAssertTrue(app.buttons["board-1W"].isSelected)
+        XCTAssertTrue(app.buttons["board-market-SOL"].exists)
+        XCTAssertFalse(app.buttons["board-market-BTC"].exists)
+        XCTAssertFalse(app.staticTexts["Market intel"].exists)
+        edit.tap()
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertEqual(name.value as? String, unique)
+        let remove = app.buttons["Delete board"]
+        if !remove.isHittable { app.swipeUp() }
+        remove.tap()
+        app.alerts.buttons["Delete"].tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(picker.label.contains(unique))
+        XCTAssertFalse(app.buttons["swappy-apply"].exists)
+    }
+
+    @MainActor
+    func testBoardPreviewEditingAndFollowUpDoNotChangeTheSwap() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["LIVE_INTEL"] == "1")
+        let app = launch()
+        let amount = app.textFields["send-amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 6))
+        let original = amount.value as? String
+        openCoach(app)
+        capture("Boards entry")
+        let field = app.descendants(matching: .any)["swappy-input"]
+        field.tap()
+        field.typeText("Build a board for BTC, ETH and SOL")
+        app.buttons["swappy-ask"].tap()
+        let sol = app.buttons["board-market-SOL"]
+        XCTAssertTrue(sol.wait(for: \.isEnabled, toEqual: true, timeout: 18))
+        XCTAssertTrue(app.staticTexts["board-mood"].waitForExistence(timeout: 15))
+        capture("Swappy Boards")
+        app.buttons["board-edit"].tap()
+        let toggle = app.buttons["board-select-SOL"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 4))
+        toggle.tap()
+        XCTAssertFalse(toggle.isSelected)
+        app.buttons["board-select-ETH"].tap()
+        app.buttons["board-select-BTC"].tap()
+        XCTAssertFalse(app.buttons["board-save"].isEnabled)
+        app.buttons["board-select-BNB"].tap()
+        XCTAssertTrue(app.buttons["board-save"].isEnabled)
+        capture("Edit board")
+        app.buttons["board-cancel"].tap()
+        XCTAssertTrue(toggle.waitForNonExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["board-market-BNB"].exists)
+        app.buttons["board-1W"].tap()
+        XCTAssertTrue(app.buttons["board-1W"].wait(for: \.isSelected, toEqual: true, timeout: 3))
+        XCTAssertTrue(sol.wait(for: \.isEnabled, toEqual: true, timeout: 18))
+        sol.tap()
+        let backtest = app.buttons["board-backtest"]
+        XCTAssertTrue(backtest.waitForExistence(timeout: 5))
+        if !backtest.isHittable { app.swipeUp() }
+        backtest.tap()
+        XCTAssertTrue(app.staticTexts["lab-result"].waitForExistence(timeout: 18))
+        app.buttons["lab-close"].tap()
+        XCTAssertTrue(app.buttons["lab-close"].waitForNonExistence(timeout: 4))
+        app.buttons["board-follow-up"].tap()
+        XCTAssertTrue(app.buttons["boards-close"].waitForNonExistence(timeout: 4))
+        XCTAssertEqual(field.value as? String, "What was its biggest dip?")
+        app.buttons["swappy-ask"].tap()
+        let summary = app.staticTexts["pulse-summary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 18))
+        XCTAssertTrue(summary.label.contains("SOL"))
+        XCTAssertTrue(app.buttons["pulse-1W"].isSelected)
+        app.buttons["pulse-close"].tap()
+        XCTAssertTrue(summary.waitForNonExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["swappy-apply"].exists)
+        app.buttons["Back to swap"].tap()
+        XCTAssertTrue(amount.waitForExistence(timeout: 4))
+        XCTAssertEqual(amount.value as? String, original)
+    }
+
+    @MainActor
     func testStrategyLabAndPaperPreviewStaySeparateFromSwap() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["LIVE_QUOTE"] == "1")
         let app = launch()

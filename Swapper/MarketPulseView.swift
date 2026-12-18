@@ -199,26 +199,10 @@ struct MarketPulseView: View {
         loading = true
         guard request.active else { return }
         while !Task.isCancelled {
-            async let prices = try? MarketSnapshot.fetch()
-            let histories = await withTaskGroup(of: (Asset, [ValuePoint]).self) { group in
-                for asset in request.assets {
-                    group.addTask {
-                        let points = try? await PriceHistory.shared.series(for: asset, period: request.period)
-                        return (asset, points ?? [])
-                    }
-                }
-                var data: [Asset: [ValuePoint]] = [:]
-                for await (asset, points) in group { data[asset] = points }
-                return data
-            }
-            let snapshot = await prices
+            let snapshot = await PulseSnapshot.load(assets: request.assets, period: request.period)
             guard !Task.isCancelled, request == key else { return }
-            let now = Date()
-            rows = request.assets.compactMap { asset in
-                guard let point = snapshot?.reference(for: asset, now: now) else { return nil }
-                return PulseReading(asset: asset, history: histories[asset] ?? [], current: point, period: request.period, now: now)
-            }
-            updated = snapshot?.checkedAt
+            rows = snapshot.rows
+            updated = snapshot.checked
             loading = false
             do { try await Task.sleep(for: .seconds(60)) } catch { return }
         }

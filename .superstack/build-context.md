@@ -8,7 +8,7 @@
   },
   "pipeline": {
     "ingestion_method": "rpc-polling",
-    "data_types": ["order-status", "reference-prices", "historical-prices", "portfolio-observations"],
+    "data_types": ["order-status", "reference-prices", "historical-prices", "portfolio-observations", "market-volume", "search-trends", "bitcoin-sentiment", "chain-tvl", "news-headlines"],
     "storage": "custom",
     "backfill_implemented": false
   }
@@ -63,3 +63,11 @@ backtests and fresh references for its separate virtual ledger. Starting cash
 is $10,000, each buy or sale costs $0.50, and no partial total or leverage is
 allowed. Swappy may open a simulation, never confirm a paper or live trade.
 Keep the Strategy Lab preview UI test isolated from the live swap draft.
+
+Swappy Boards stores up to eight explicitly saved names and validated layouts
+in UserDefaults. Boards share Market pulse readings, not the swap model. Only
+the chart metric can be selected by a model. Public CoinGecko, Alternative.me,
+DefiLlama, CoinDesk and Decrypt snapshots are read-only and cached in memory
+for at most five minutes. Re-fetch incomplete feeds; never route provider
+text, links or tickers to the model, asset registry or transaction code.
+No chain event ingestion or deployment is needed for these snapshots.

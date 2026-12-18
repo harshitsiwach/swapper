@@ -30,6 +30,7 @@ enum SwappyTopic: Equatable {
 
 enum CoachAction: Equatable {
     case pulse(PulseQuery)
+    case boards(MarketBoard?)
     case practice(TradeLesson, trade: PracticeTrade = PracticeTrade())
     case lab(LabQuery)
     case price(Asset, PriceAlert.Direction, String)
@@ -53,7 +54,7 @@ struct CoachRequest {
         guard let question else { return nil }
         let choices: String
         switch action {
-        case .pulse: choices = "move (return or current price), range (high, low or swings), dip (loss from a prior peak)"
+        case .pulse, .boards: choices = "move (return or current price), range (high, low or swings), dip (loss from a prior peak)"
         case .practice: choices = "costs (returns or route costs), gas (wallet or source fees), network (delivery network)"
         default: return nil
         }
@@ -67,6 +68,10 @@ struct CoachRequest {
             guard let lens = PulseLens(rawValue: topic) else { return nil }
             query.lens = lens
             return .pulse(query)
+        case .boards(var board?):
+            guard let lens = PulseLens(rawValue: topic) else { return nil }
+            board.lens = lens
+            return .boards(board)
         case .practice(_, let trade): return TradeLesson(rawValue: topic).map { .practice($0, trade: trade) }
         default: return nil
         }
@@ -98,6 +103,14 @@ struct CoachRequest {
         guard !text.isEmpty else { return nil }
         var previous: PulseQuery?
         if case .market(let query) = topic { previous = query }
+        if let intent = BoardIntent.parse(text, previous: previous) {
+            switch intent {
+            case .open: return Self(.boards(nil))
+            case .preview(let board, let chooseLens): return Self(.boards(board), question: chooseLens ? text : nil)
+            case .invalid:
+                return Self(.help("Try \"Build a BTC, ETH and SOL board with news and sentiment\". Use BTC, ETH, SOL, BNB, USDC or USDT and one window (1D or 1W). Boards are read-only."))
+            }
+        }
         if ["strategy lab", "open strategy lab", "paper trade", "paper trading", "paper portfolio"].contains(text) {
             var query = LabQuery(paper: text.hasPrefix("paper"))
             if let asset = previous?.single { query.asset = asset }

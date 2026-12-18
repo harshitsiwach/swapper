@@ -63,6 +63,43 @@ exercise the local command path, not model quality. Set `TEST_RUNNER_LIVE_RATES=
 for public fee provider checks or `TEST_RUNNER_LIVE_LOCAL_MODEL=1` on a supported
 physical iPhone for a structured extraction check.
 
+## Swappy Boards
+
+Open **Ask Swappy > Swappy Boards** or try:
+
+- `Build a BTC, ETH and SOL board with news and sentiment.`
+- `Weekly board: BTC and SOL with 24-hour volume.`
+- `Show me market intelligence`, `What's trending?` or `ETH news`.
+- `Make this a board` after a Market pulse comparison.
+
+Requests open a preview, not a saved alert or trade. Tap **Edit & save** to
+name it, select markets in display order, choose a 1D/1W price window and
+metric, or turn individual sections on and off. Use **Show intel first** to
+lead with those sections. Tap the board name to switch layouts or start a
+new one. Up to eight layouts are stored on this device. The shortcut opens
+the most recently saved layout. **Edit > Delete board** removes one layout.
+
+Tap a price to inspect samples, ask an editable follow-up about that market
+or start a one-week simulation. Rankings require all selected prices. A
+local model can choose a chart metric for an open-ended question, not
+markets, sources, links or trades. The app computes the comparison.
+
+| Section | Source and scope |
+| --- | --- |
+| USD prices | Coinbase reference rates and sampled history for BTC, ETH, SOL, BNB, USDC and USDT. |
+| Bitcoin sentiment | [Alternative.me](https://alternative.me/crypto/fear-and-greed-index/) daily Fear & Greed Index. Bitcoin only, not a forecast. |
+| Trending searches | [CoinGecko](https://www.coingecko.com/en/api) global 24-hour search ranks. Not gainers or a list of supported swaps. |
+| Trading volume | CoinGecko rolling 24-hour USD volume, independent of the chart period. |
+| Chain TVL | [DefiLlama](https://defillama.com/chains) USD locked in DeFi on six networks, not wallet balances or returns. |
+| Market headlines | CoinDesk and Decrypt RSS titles up to 72 hours old. **On this board** matches names or tickers in titles locally. Links open on the publisher's site. |
+
+Only the name and layout are saved, not the request, news or price data.
+Coinbase receives a symbol and period. Intel uses fixed public requests;
+no wallet or order data is needed. Complete intel responses are reused in
+memory for up to five minutes. Retry failed or partial cards independently.
+These are keyless preview feeds. Check provider limits and licensing before
+commercial distribution; never embed paid API secrets in the app.
+
 ## Practice and markets
 
 Open **Ask Swappy** on Swap. The following examples work without a model.
@@ -208,7 +245,7 @@ amount available to the payment preflight.
 
 ## Settings and network reads
 
-- Tap the gear to manage wallets, alerts, iPhone notifications, saved addresses, USD display, balance masking and local data. Hidden balances do not hide swap amounts, addresses or Activity. Resetting clears and pauses portfolio history, resets the watchlist, forgets additional Bitcoin addresses and deletes contacts, order history, awards, favorite tokens, pairs, alerts and custom assets. Wallets stay connected. Active orders block reset.
+- Tap the gear to manage wallets, alerts, iPhone notifications, saved addresses, USD display, balance masking and local data. Hidden balances do not hide swap amounts, addresses or Activity. Resetting clears and pauses portfolio history, resets the watchlist, forgets additional Bitcoin addresses and deletes saved boards, paper trades, contacts, order history, awards, favorite tokens, pairs, alerts and custom assets. Wallets stay connected. Active orders block reset.
 - **Address book** stores names and public wallet addresses on the device. The book buttons in Review only show the relevant network, even between two EVM chains. Selecting a contact fills one field and never creates an order. Verify the full address every time.
 - Star individual tokens in either asset picker. Use the star beside Search to filter, or pick a favorite directly from the shortcut row. Each favorite includes its network. Changing the sending asset clears the previous quantity.
 - USD amounts on Swap and Review are optional Coinbase references calculated with integer fractions, not executable prices or a fee calculation. Stale, missing or unsupported prices do not become zero. Quote requests do not wait on Coinbase.
@@ -285,6 +322,10 @@ Run `xcodegen generate` or `python3 tools/generate_xcodeproj.py`.
 xcodebuild -scheme Swapper -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.1' -parallel-testing-enabled NO test
 xcodebuild -scheme Swapper -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
 ```
+
+`BoardTests` and `MarketIntelTests` cover commands, storage, pricing and feed
+failures with fixtures. Set `TEST_RUNNER_LIVE_INTEL=1` for public provider
+checks and the board-to-chart, Strategy Lab and follow-up simulator flow.
 
 Set `TEST_RUNNER_LIVE_QUOTE=1` on the test command for the fast-to-optimal quote, BTC and SOL quote checks, historical price windows and live reference price/alert UI flow. Set `TEST_RUNNER_LIVE_ACTIVITY=1` for an ActivityKit simulator lifecycle check with a mock order. UI launches can fetch fast quotes. Order creation, polling transitions, Bitcoin address discovery and cryptographic fixtures use offline tests; the suite never places a live order or sends funds. Before release, verify real wallet connections, Bitcoin address changes, account changes, rejection, timeout and app return on a signed physical iPhone. A real swap requires separate, explicit approval.
 

@@ -102,6 +102,25 @@ struct PulseReading {
         return ratio(lens).magnitude
     }
 
+    static func boardBrief(_ board: MarketBoard, readings: [PulseReading]) -> String {
+        let query = PulseQuery(assets: board.assets, period: board.period, lens: board.lens)
+        let rows = board.assets.compactMap { asset in readings.first { $0.asset == asset } }
+        guard rows.count == board.assets.count, rows.count > 2,
+              let leader = rows.max(by: { $0.ratio(board.lens) < $1.ratio(board.lens) }) else {
+            return summary(query, readings: rows)
+        }
+        let label = switch board.lens {
+        case .move: "highest return"
+        case .range: "widest range"
+        case .dip: "biggest dip"
+        }
+        let result = leader.value(board.lens)
+        let same = rows.filter { $0.value(board.lens) == result }.count
+        let subject = same == 1 ? "\(leader.asset.ticker) had" : "\(same) markets show"
+        let rising = rows.filter { $0.last.value > $0.first.value }.count
+        return "\(subject) the \(label): \(result). \(rising) of \(rows.count) markets rose."
+    }
+
     static func summary(_ query: PulseQuery, readings: [PulseReading]) -> String {
         let rows = query.assets.compactMap { asset in readings.first { $0.asset == asset } }
         guard rows.count == query.assets.count, let first = rows.first else {
@@ -126,5 +145,32 @@ struct PulseReading {
         let label = lens == .move ? "higher return" : lens == .range ? "wider range" : "larger dip"
         if leader.value(lens) == other.value(lens) { return "The two results are equal at the precision shown." }
         return "\(leader.asset.ticker) had the \(label): \(leader.value(lens)) vs \(other.value(lens)) for \(other.asset.ticker)."
+    }
+}
+
+struct PulseSnapshot {
+    let rows: [PulseReading]
+    let checked: Date?
+
+    static func load(assets: [Asset], period: HistoryPeriod) async -> Self {
+        async let prices = try? MarketSnapshot.fetch()
+        let histories = await withTaskGroup(of: (Asset, [ValuePoint]).self) { group in
+            for asset in assets {
+                group.addTask {
+                    let points = try? await PriceHistory.shared.series(for: asset, period: period)
+                    return (asset, points ?? [])
+                }
+            }
+            var data: [Asset: [ValuePoint]] = [:]
+            for await (asset, points) in group { data[asset] = points }
+            return data
+        }
+        let snapshot = await prices
+        let now = Date()
+        let rows = assets.compactMap { asset -> PulseReading? in
+            guard let point = snapshot?.reference(for: asset, now: now) else { return nil }
+            return PulseReading(asset: asset, history: histories[asset] ?? [], current: point, period: period, now: now)
+        }
+        return Self(rows: rows, checked: snapshot?.checkedAt)
     }
 }
