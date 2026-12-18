@@ -1,6 +1,8 @@
 package com.swapper.android
 
 import com.reown.sign.client.Sign
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -58,6 +60,76 @@ class EvmSessionTest {
         assertNull(session.selectionFor(event.copy(topic = "previous")))
         assertNull(session.selectionFor(event.copy(chainId = "eip155:1")))
         assertEquals(FeeChain.Base, session.selectionFor(event.copy(name = "chainChanged", data = "0x2105"))?.chain)
+        assertNull(session.selectionFor(event.copy(name = "chainChanged", data = "0x1", chainId = "eip155:56")))
         assertNull(session.selectionFor(event.copy(name = "chainChanged", data = "56")))
+    }
+
+    @Test fun payingRequiresExplicitPermissionForTheSelectedChainAndAccount() {
+        val readOnly = requireNotNull(EvmSession.from(approved, null, 100))
+        assertNull(readOnly.payer(FeeChain.Ethereum, 100))
+        val view = EvmProposal("view", 110)
+        assertEquals(setOf("eth_accounts", "eth_chainId"), view.namespace.methods.toSet())
+        val account = readOnly.accounts.single { it.chain == FeeChain.Base }
+        val deposit = EvmProposal("deposit", 110, account)
+        assertEquals(listOf("eip155:8453"), deposit.namespace.chains)
+        assertEquals(view.namespace.methods + "eth_sendTransaction", deposit.namespace.methods)
+        assertNull(EvmSession.from(approved, account.id, 100, account))
+        val signing = ns.copy(methods = listOf("eth_sendTransaction"))
+        val mixed = approved.copy(namespaces = mapOf("eip155" to ns, "eip155:8453" to signing))
+        val eth = requireNotNull(EvmSession.from(mixed, null, 100))
+        assertNull(eth.payer(FeeChain.Ethereum, 100))
+        assertNull(eth.payer(FeeChain.Base, 100))
+        assertNull(EvmSession.from(mixed, account.id, 100)?.payer(FeeChain.Base, 100))
+        assertNull(EvmSession.from(mixed, null, 100, account.copy(address = address)))
+        assertNull(EvmSession.from(mixed, null, 100, readOnly.selected))
+        val base = requireNotNull(EvmSession.from(mixed, null, 100, account))
+        assertEquals(listOf(account.id), base.accounts.filter { it.canSend }.map { it.id })
+        assertEquals(PaymentAccount(FeeChain.Base, second, approved.topic), base.payer(FeeChain.Base, 199))
+        assertNull(base.payer(FeeChain.Base, 200))
+        assertNull(base.copy(selected = EvmAccount(FeeChain.Base, address, true)).payer(FeeChain.Base, 100))
+    }
+
+    @Test fun onlyMatchingPublishedReownRequestCanReturnAHash() = runBlocking {
+        val f = OrderFixture()
+        val account = PaymentAccount(FeeChain.Ethereum, address, approved.topic)
+        val tx = EvmTransfer.build(TrackedOrder(f.server, PaymentState.Open, f.quote.output), account)
+        val request = EvmDepositRequest(tx)
+        val params = request.parameters
+        assertEquals("eth_sendTransaction", params.method)
+        assertEquals("eip155:1", params.chainId)
+        assertEquals(f.deposit, JSONArray(params.params).getJSONObject(0).get("to"))
+        val sent = Sign.Model.SentRequest(42, "settled", "eth_sendTransaction", params.params, "eip155:1")
+        val response = Sign.Model.SessionRequestResponse("settled", "eip155:1", "eth_sendTransaction",
+            Sign.Model.JsonRpcResponse.JsonRpcResult(42, f.tx))
+        request.accept(response)
+        assertTrue(request.published(sent))
+        request.accept(response.copy(topic = "unrelated"))
+        request.accept(response.copy(chainId = "eip155:8453"))
+        request.accept(response.copy(method = "eth_accounts"))
+        request.accept(response.copy(result = Sign.Model.JsonRpcResponse.JsonRpcError(11, 4001, "declined")))
+        request.expired(Sign.Model.ExpiredRequest("settled", 11))
+        assertFalse(request.result.isCompleted)
+        request.accept(response)
+        assertEquals(WalletOutcome.Submitted(f.tx), request.result.await())
+        assertFalse(request.published(sent))
+    }
+
+    @Test fun explicitRefusalIsDistinctFromTimeoutMalformedResponseAndRpcFailure() = runBlocking {
+        val f = OrderFixture()
+        val tx = EvmTransfer.build(TrackedOrder(f.server, PaymentState.Open, f.quote.output),
+            PaymentAccount(FeeChain.Ethereum, address, "settled"))
+        suspend fun outcome(reply: Sign.Model.JsonRpcResponse?): WalletOutcome {
+            val request = EvmDepositRequest(tx)
+            assertTrue(request.published(Sign.Model.SentRequest(42, "settled", "eth_sendTransaction",
+                request.parameters.params, "eip155:1")))
+            if (reply == null) request.expired(Sign.Model.ExpiredRequest("settled", 42))
+            else request.accept(Sign.Model.SessionRequestResponse("settled", "eip155:1", "eth_sendTransaction", reply))
+            assertTrue(request.result.isCompleted)
+            return request.result.await()
+        }
+        assertEquals(WalletOutcome.Declined, outcome(Sign.Model.JsonRpcResponse.JsonRpcError(42, 4001, "no")))
+        assertEquals(WalletOutcome.Uncertain, outcome(Sign.Model.JsonRpcResponse.JsonRpcError(42, -32603, "error")))
+        assertEquals(WalletOutcome.Uncertain, outcome(Sign.Model.JsonRpcResponse.JsonRpcResult(42, "not a hash")))
+        assertEquals(WalletOutcome.Uncertain, outcome(null))
     }
 }

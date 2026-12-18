@@ -24,17 +24,18 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable
-internal fun WatchGas(open: Boolean) {
+internal fun WatchGas(open: Boolean, preview: FeeChain? = null) {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle, open) {
+    LaunchedEffect(lifecycle, open, preview) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                val hits = GasTracker.refresh(context, all = open)
+                val hits = GasTracker.refresh(context, all = open, only = preview)
                 if (hits.isNotEmpty()) {
                     GasTracker.schedule(context)
                     Toast.makeText(context, hits.joinToString("; "), Toast.LENGTH_LONG).show()
@@ -46,21 +47,26 @@ internal fun WatchGas(open: Boolean) {
 }
 
 @Composable
-internal fun GasPanel() {
+internal fun GasPanel(preview: CoachAction.Gas? = null) {
     val context = LocalContext.current.applicationContext
     val samples by GasTracker.samples.collectAsState()
     val watches by GasTracker.watches.collectAsState()
     val loading by GasTracker.loading.collectAsState()
-    var selected by remember { mutableStateOf<FeeChain?>(null) }
-    var input by remember { mutableStateOf("") }
+    var selected by remember(preview) { mutableStateOf(preview?.chain) }
+    var input by remember(preview) { mutableStateOf(preview?.target.orEmpty()) }
     var permission by remember { mutableStateOf("") }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         permission = if (it) "Notifications enabled." else "Allow notifications in Android Settings."
     }
-    Text("Tap a network for a one-time alert at or below a target. Rates are not total fees.")
+    if (preview == null) Text("Tap a network for a one-time alert at or below a target. Rates are not total fees.")
+    else {
+        ReplyHeading("Review gas alert", "One time · At or below", R.drawable.swappythink)
+        Text("Check the network and target. Nothing is saved until you confirm.")
+        WatchGas(open = false, preview = preview.chain)
+    }
     Text("EVM gas per unit, Bitcoin ~30 min rate, Solana median recent priority fee per compute unit.", color = Muted, fontSize = 13.sp)
     val clock = remember { DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()) }
-    for (chain in FeeChain.entries) {
+    for (chain in preview?.let { listOf(it.chain) } ?: FeeChain.entries) {
         val watch = watches[chain]
         Column(Modifier.fillMaxWidth().sticker(if (chain == selected) Mint else Color.White, 16).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -83,7 +89,13 @@ internal fun GasPanel() {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true,
                     isError = input.isNotEmpty() && limit == null)
                 if (input.isNotEmpty() && limit == null) Text("Enter a positive rate in ${chain.unit}.", color = Red)
-                Action("Set alert", Aqua, limit != null) {
+                val sample = samples[chain]
+                val now = Instant.now()
+                if (limit != null && sample != null && sample.time in now.minusSeconds(90)..now &&
+                    sample.rate.toBigDecimal() <= limit.toBigDecimal()) {
+                    Text("This rate already meets your target. The alert could fire on the next check.", color = Red, fontSize = 14.sp)
+                }
+                Action(if (watch == null) "Set alert" else "Replace alert", Aqua, limit != null) {
                     if (limit != null) GasTracker.set(context, chain, GasWatch(limit))
                     selected = null
                 }

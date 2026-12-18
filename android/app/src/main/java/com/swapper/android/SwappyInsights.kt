@@ -45,6 +45,14 @@ private fun AnswerSheet(privateData: Boolean, close: () -> Unit, content: @Compo
 
 @Composable
 internal fun InsightSheet(question: SwappyQuestion, model: SwapModel, close: () -> Unit) {
+    if (question == SwappyQuestion.LastOrder) {
+        val history by model.book.orders.collectAsState()
+        AnswerSheet(true, close) {
+            LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { close() }
+            Answer(SwappyAnswer.lastOrder(history.firstOrNull(), Instant.now()), "Latest order on this device")
+        }
+        return
+    }
     val balances = question != SwappyQuestion.Explain && question != SwappyQuestion.Fees
     AnswerSheet(balances, close) {
         if (balances) {

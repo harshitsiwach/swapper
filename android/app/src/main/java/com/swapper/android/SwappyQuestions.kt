@@ -11,12 +11,13 @@ internal sealed interface SwappyQuestion {
     data class Balance(val ticker: String) : SwappyQuestion
     data object Explain : SwappyQuestion
     data object Fees : SwappyQuestion
+    data object LastOrder : SwappyQuestion
 
     fun matches(asset: Asset) = when (this) {
         Portfolio, LargestNetwork -> true
         Stablecoins -> asset.ticker in setOf("USDC", "USDT")
         is Balance -> ticker == asset.ticker
-        Explain, Fees -> false
+        Explain, Fees, LastOrder -> false
     }
 
     companion object {
@@ -36,6 +37,8 @@ internal sealed interface SwappyQuestion {
                 "explain this route", "explain my swap", "what will i receive", "how does this swap work" -> Explain
                 "fees", "explain fees", "explain the fees", "explain my fees", "what are the fees",
                 "what fees will i pay", "how much are the fees", "what is included" -> Fees
+                "where is my swap", "where is my deposit", "track my swap", "order status", "my last order",
+                "explain my last swap", "where is my refund", "why is my swap stuck" -> LastOrder
                 else -> {
                     val token = Regex("how much ([a-z]+) do i (?:have|own)").matchEntire(text)?.groupValues?.get(1)
                         ?: Regex("(?:(?:what is my|show my|my) )?([a-z]+) balance").matchEntire(text)?.groupValues?.get(1)
@@ -52,7 +55,17 @@ internal sealed interface SwappyQuestion {
 internal data class SwappyAnswer(val title: String, val lines: List<String>, val note: String) {
     companion object {
         val noWallet = SwappyAnswer("No matching wallet", emptyList(),
-            "Connect an EVM or Solana wallet on a supported network. Bitcoin is quote-only.")
+            "Connect an EVM or Solana wallet on a supported network. Bitcoin deposits use an external wallet.")
+
+        fun lastOrder(record: TrackedOrder?, now: Instant): SwappyAnswer {
+            if (record == null) return SwappyAnswer("No saved orders", emptyList(),
+                "Quotes and paper trades aren't orders. Open Orders to recover a swap by ID or deposit transaction.")
+            val (status, guidance) = record.progress(now)
+            return SwappyAnswer(status, listOf(
+                "${record.from.ticker} on ${record.from.network} to ${record.to.ticker} on ${record.to.network}.",
+                guidance
+            ), "Last saved status for the newest order. Open Orders to check with Rift or contact support.")
+        }
         fun quote(quote: Quote?, fees: Boolean, now: Instant): SwappyAnswer {
             if (quote == null || quote.expires <= now) return SwappyAnswer("No current quote", emptyList(),
                 "Refresh the estimate on the swap screen and ask again.")
@@ -65,7 +78,7 @@ internal data class SwappyAnswer(val title: String, val lines: List<String>, val
                 add("A deposit would also need a separate ${from.network} network fee in $gas. Your wallet shows the final fee.")
             }
             return SwappyAnswer(if (fees) "Fees explained" else "Your route", lines,
-                "This is an estimate, not a payment. Prices can change at execution. Android is quote-only.")
+                "This is an estimate, not a payment. Prices can change at execution. Review the addresses before you create an order.")
         }
 
         private fun dollars(amount: BigDecimal) =

@@ -6,7 +6,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
@@ -34,6 +33,7 @@ import com.journeyapps.barcodescanner.BarcodeEncoder
 import com.solana.mobilewalletadapter.clientlib.ActivityResultSender
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.time.Instant
 
 private fun EvmProvider.intent(context: Context, uri: String): Intent? {
     val links = if (scheme == null) listOf(uri) else listOf(
@@ -55,7 +55,7 @@ internal fun WalletPanel(model: SwapModel, sender: ActivityResultSender) {
         PairingPanel(evm)
         return
     }
-    Text("Quote only. Connect to view public accounts. Swapper won't ask for a signature or payment.",
+    Text("Connecting shares public accounts, not keys. EVM connections start read only. Deposit requests need separate permission in Orders.",
         fontSize = 14.sp, color = Muted)
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
         .toggleable(model.hideBalances, role = Role.Switch, onValueChange = model::changeBalancePrivacy),
@@ -95,6 +95,9 @@ internal fun WalletPanel(model: SwapModel, sender: ActivityResultSender) {
             }
         }
     } else {
+        val orders by model.book.orders.collectAsState()
+        val order = orders.firstOrNull { it.id == model.selectedOrder && it.canPay(Instant.now()) &&
+            it.from.chain == session.selected.chain && !model.hideBalances }
         Column(Modifier.fillMaxWidth().sticker(Mint).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Image(painterResource(evm.provider.icon), null, Modifier.size(32.dp))
@@ -108,23 +111,31 @@ internal fun WalletPanel(model: SwapModel, sender: ActivityResultSender) {
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Image(painterResource(account.chain.token.badge), null, Modifier.size(24.dp))
                     Column(Modifier.weight(1f)) {
-                        Title(account.chain.token.network, 16)
+                        Title(account.chain.token.network + if (evm.allowsDeposits(account)) " (deposits)" else " (read only)", 16)
                         Text(account.address.take(6) + "..." + account.address.takeLast(4), fontFamily = FontFamily.Monospace)
                     }
                     if (selected) Icon(Icons.Default.CheckCircle, "Selected account")
                 }
             }
-            SelectionContainer { Text(session.selected.address, fontFamily = FontFamily.Monospace, fontSize = 14.sp) }
+            OrderField("Selected address", session.selected.address, copy = true)
             Text("Selection is local. It doesn't switch the network in your wallet.", fontSize = 13.sp)
-            evm.message?.let { Text(it, color = Red) }
+            if (evm.unsupportedNetwork) {
+                Text("Switch to ${session.selected.chain.token.network} in your wallet or reconnect to enable deposit requests.")
+            } else evm.message?.let { Text(it, color = Muted) }
+            if (evm.allowsDeposits(session.selected)) {
+                Text("Deposit requests enabled for this account. Return to Orders to check the transfer. You still approve each payment in your wallet.")
+                TextButton(onClick = evm::disableDeposits) { Title("Disable deposits", 17) }
+            } else if (order != null && !evm.unsupportedNetwork) {
+                Text("Allow transaction requests for this ${order.from.network} account? This opens a separate connection and sends no funds.")
+                Action("Allow ${order.from.network} requests", Gold, enabled = evm.online && !model.connecting) {
+                    evm.connect(evm.provider, order)
+                }
+            }
             TextButton(onClick = evm::disconnect) { Title("Disconnect EVM", 17) }
         }
     }
     Title("Solana", 20)
-    model.address?.let {
-        Text("Mainnet account")
-        SelectionContainer { Text(it, fontFamily = FontFamily.Monospace) }
-    }
+    model.address?.let { OrderField("Mainnet account", it, copy = true) }
     model.walletMessage?.let { Text(it, color = Red) }
     if (model.connecting) Busy("Waiting for Solana wallet...")
     else Action(if (model.address == null) "Connect Solana wallet" else "Disconnect Solana", Aqua) { model.wallet(sender) }
@@ -142,6 +153,12 @@ private fun PairingPanel(evm: EvmWallet) {
         val intent = provider.intent(context, uri)
         missing = intent == null || runCatching { context.startActivity(intent) }.isFailure
     }
+    val account = evm.session?.selected
+    if (account != null) {
+        Title("Deposit permission", 20)
+        Text("Approve only ${account.chain.token.network} for this account. This step doesn't send a transaction.")
+        Text(account.address, fontFamily = FontFamily.Monospace, fontSize = 14.sp)
+    } else Text("Read-only connection. No transaction access requested.", color = Muted)
     if (uri == null) {
         Busy("Connecting to ${provider.label}...")
     } else {

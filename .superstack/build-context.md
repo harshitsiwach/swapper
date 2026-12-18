@@ -6,18 +6,26 @@
     "evm_wallet_method": "reown-sign",
     "scaffold_repo": "harshitsiwach/swapper",
     "physical_device_tested": false
+  },
+  "pipeline": {
+    "ingestion_method": "rpc-polling",
+    "data_types": ["order-status", "reference-prices", "historical-prices"],
+    "storage": "custom",
+    "backfill_implemented": false
   }
 }
 ```
 
 The `android` branch includes a standalone Kotlin/Compose app in `android/`.
 The Android 15 emulator uses Solana Mobile's fake wallet for connection tests.
-EVM uses Reown Sign for read-only account connections on Ethereum, Base,
+EVM uses Reown Sign on Ethereum, Base,
 Arbitrum and BNB Chain. Configure WALLETCONNECT_PROJECT_ID locally. Use
 only accounts in the settled session matched to the pending pairing or
 previously saved topic, never callback parameters. EVM and Solana can
-connect independently. EVM approval and rejection were tested with a mock
-wallet, not a physical phone or real accounts.
+connect independently. Normal EVM sessions, including restored sessions, are
+read-only. An open order can request a separate, in-memory Reown session
+for the selected CAIP-10 account on the source network. Changing the
+selection revokes this access. Keep permission separate from payment.
 Live reads include Rift quotes, Coinbase references and account-free network
 fee rates. Swappy uses optional ML Kit structured on-device extraction or
 local commands for drafts only. Address QR checks are local and reviewed
@@ -25,8 +33,38 @@ quote history is session-only. Fee alerts use foreground checks and best-effort
 WorkManager jobs. Do not infer support for orders or signing from a successful
 quote or mock wallet connection.
 
+All Rift calls share one queue. Only an unexpired, reviewed optimal quote
+can be bound to addresses. The app-private order ledger restores foreground
+tracking; a recovered order cannot authorize a deposit. An explicit preflight
+verifies network, balances, fees and unsigned transfer. On Solana the
+simulated payer debit must equal the transfer plus the independently
+checked message fee and any SPL rent. Hide balances blocks preflight.
+Approval checks the order again, then commits a payment lock before requesting
+eth_sendTransaction on the selected permitted session or MWA sign-and-send
+with the same mainnet signer. Ambiguous results remain locked. Network receipts
+and Swappy status explanations do not establish Rift delivery. Bitcoin payment
+is manual. Use fixtures for orders, RPCs and wallet requests in tests. Never
+run a live order or deposit as a smoke check. The GitHub identity is unverified;
+configure an owned HTTPS origin with Digital Asset Links before release testing.
+An Android 15 emulator verified read-only reconnect, a scoped permission
+refusal and approval, and a single synthetic request rejected by a keyless
+Reown peer. Solana Mobile's fake wallet also declined a test transfer.
+These checks do not verify physical wallets, broadcast or settlement.
+
 Swappy portfolio answers are opt-in, in-memory, read-only RPC checks for
 approved EVM and Solana accounts. Missing prices or balances suppress totals
 and comparisons. Explanations use the current unexpired estimate. English
 speech input requires Android 12+ local recognition and explicit transcript
 review. The emulator verified typed fallback, not real microphone capture.
+
+Swappy keeps one in-memory market or draft topic. Market pulse uses 1D and
+1W Coinbase history and fresh references, not Rift quotes. The optional
+model can choose a chart metric or teaching topic, never alert thresholds.
+Trade lab uses fixed offline examples only. One-shot price and gas watches
+require explicit confirmation. Foreground checks and WorkManager share hit
+state. Test notifications and model inference separately on physical hardware.
+
+Strategy Lab additionally uses sampled Coinbase history for 1W/1M/1Y
+backtests and fresh references for its separate virtual ledger. Starting cash
+is $10,000, each buy or sale costs $0.50, and no partial total or leverage is
+allowed. Swappy may open a simulation, never confirm a paper or live trade.

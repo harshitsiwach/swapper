@@ -32,6 +32,8 @@ internal object WalletBalances {
         Asset.SolTether to "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"
     )
 
+    fun token(asset: Asset): String = tokens.getValue(asset)
+
     private suspend fun <T> available(block: suspend () -> T): T? = try {
         currentCoroutineContext().ensureActive()
         block()
@@ -58,37 +60,31 @@ internal object WalletBalances {
                 Holding(asset, total?.let { BigDecimal(it, asset.decimals).stripTrailingZeros() })
             }
         } }.awaitAll().flatten()
-        val rates = if (rows.any { it.amount?.signum() == 1 }) available {
-            val data = readPublicJson("https://api.coinbase.com/v2/exchange-rates?currency=USD").getJSONObject("data")
-            val values = data.getJSONObject("rates")
-            require(data.getString("currency") == "USD" && values.getString("USD").toBigDecimal().compareTo(BigDecimal.ONE) == 0)
-            rows.map { it.asset.ticker }.distinct().mapNotNull { symbol ->
-                exactAmount(values.opt(symbol) as? String ?: "", 18)?.let { symbol to it.toBigDecimal() }
-            }.toMap()
-        } else null
+        val rates = if (rows.any { it.amount?.signum() == 1 }) available { MarketRates.fetch().rates } else null
         SwappyAnswer.portfolio(question, rows, rates.orEmpty())
     }
 
-    private suspend fun units(chain: FeeChain, asset: Asset, owner: String): BigInteger {
+    internal suspend fun units(chain: FeeChain, asset: Asset, owner: String, read: ChainRead = chain::rpc): BigInteger {
+        require(asset.chain == chain)
         require(AddressQR.parse(owner, asset) == owner)
         if (chain == FeeChain.Solana) {
             val options = JSONObject().put("commitment", "confirmed")
             val params = JSONArray().put(owner)
             if (asset == Asset.Sol) {
-                val value = (chain.rpc("getBalance", params.put(options)) as JSONObject).get("value")
+                val value = (read("getBalance", params.put(options)) as JSONObject).get("value")
                 require(value is Long || value is Int)
                 return value.toString().toBigInteger().also { require(it.signum() >= 0) }
             }
             params.put(JSONObject().put("mint", tokens.getValue(asset))).put(options.put("encoding", "jsonParsed"))
-            val data = chain.rpc("getTokenAccountsByOwner", params) as JSONObject
+            val data = read("getTokenAccountsByOwner", params) as JSONObject
             return splUnits(data.getJSONArray("value"), owner, asset)
         }
         val native = chain.token == asset
-        val result = if (native) chain.rpc("eth_getBalance", JSONArray().put(owner).put("latest"))
+        val result = if (native) read("eth_getBalance", JSONArray().put(owner).put("latest"))
         else {
             val call = JSONObject().put("to", tokens.getValue(asset))
                 .put("data", "0x70a08231" + owner.drop(2).padStart(64, '0'))
-            chain.rpc("eth_call", JSONArray().put(call).put("latest"))
+            read("eth_call", JSONArray().put(call).put("latest"))
         }
         return evmUnits(result as String, native)
     }

@@ -72,42 +72,53 @@ data class Hop(val venue: String, val from: String, val to: String, val output: 
 data class Quote(
     val pair: SwapPair, val amount: String, val output: String, val cost: String,
     val hops: List<Hop>, val expires: Instant, val optimal: Boolean,
-    val alternatives: List<RouteEstimate> = emptyList()
+    val alternatives: List<RouteEstimate> = emptyList(), val id: String
 )
 
 class QuoteError(message: String) : IOException(message)
 
-// One queue for all quotes, including optimal reviews and retries. A cancelled
-// request may finish reading on IO, but it can never publish a result.
-object Rift {
+// All keyless traffic, including status updates and recovery, shares one queue.
+internal object Rift : OrderGateway {
     private val queue = Mutex()
     private var nextRequest = 0L
 
-    suspend fun quote(pair: SwapPair, amount: String, optimal: Boolean): Quote = withContext(Dispatchers.IO) {
-        require(exactAmount(amount, pair.from.decimals) == amount)
+    private suspend fun request(
+        path: String, timeout: Int = 15_000, body: (() -> JSONObject)? = null
+    ): String = withContext(Dispatchers.IO) {
         queue.withLock {
             delay(nextRequest - SystemClock.elapsedRealtime())
             ensureActive()
-            val request = JSONObject().put("from", pair.from.id).put("to", pair.to.id)
-                .put("amount_in", amount).put("format", "formatted").put("integrator_id", "swapper")
-                .put("quote_mode", if (optimal) "optimal" else "fast")
-            if (optimal) request.put("include_candidates", true)
-            val connection = URL("https://api.rift.trade/quote").openConnection() as HttpsURLConnection
+            val payload = body?.invoke()
+            val connection = URL("https://api.rift.trade/$path").openConnection() as HttpsURLConnection
             try {
-                connection.requestMethod = "POST"
                 connection.instanceFollowRedirects = false
+                connection.useCaches = false
                 connection.connectTimeout = 8_000
-                connection.readTimeout = if (optimal) 30_000 else 15_000
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
+                connection.readTimeout = timeout
                 nextRequest = SystemClock.elapsedRealtime() + 1_050
-                connection.outputStream.use { it.write(request.toString().toByteArray()) }
+                if (payload != null) {
+                    connection.requestMethod = "POST"
+                    connection.doOutput = true
+                    connection.setRequestProperty("Content-Type", "application/json")
+                    val bytes = payload.toString().toByteArray()
+                    connection.setFixedLengthStreamingMode(bytes.size)
+                    connection.outputStream.use { it.write(bytes) }
+                }
                 when (val code = connection.responseCode) {
-                    200 -> decode(connection.inputStream.bufferedReader().use { it.readText() }, pair, amount, optimal)
-                    400, 422 -> throw QuoteError("No route at this amount. Try a different amount or pair.")
+                    200, 201 -> connection.inputStream.bufferedReader().use { it.readText() }
+                    400, 422 -> throw QuoteError(if (path == "quote") "No route at this amount. Try a different amount or pair."
+                        else "Rift couldn't use these details. Check the addresses, reference and quote.")
+                    403 -> throw QuoteError("Rift declined the order after address screening.")
+                    404 -> throw QuoteError("No order found. Check the order ID.")
+                    409 -> throw QuoteError("This quote is already bound. Check Orders before starting again.")
                     410 -> throw QuoteError("Quote expired. Refresh to see a new estimate.")
-                    429 -> throw QuoteError("Rift is rate-limiting quotes. Try again shortly.")
-                    else -> throw QuoteError("Rift couldn't quote this pair ($code). Please retry.")
+                    429 -> {
+                        val wait = connection.getHeaderField("Retry-After")?.toLongOrNull()?.coerceIn(1, 300) ?: 3
+                        nextRequest = SystemClock.elapsedRealtime() + wait * 1000
+                        throw QuoteError("Rift is busy. Try again in $wait seconds.")
+                    }
+                    503 -> throw QuoteError("Rift is temporarily unavailable. Retry shortly.")
+                    else -> throw QuoteError("Rift couldn't complete the request ($code). Please retry.")
                 }
             } finally {
                 connection.disconnect()
@@ -115,12 +126,40 @@ object Rift {
         }
     }
 
+    suspend fun quote(pair: SwapPair, amount: String, optimal: Boolean): Quote {
+        require(exactAmount(amount, pair.from.decimals) == amount)
+        val response = request("quote", if (optimal) 30_000 else 15_000) {
+            JSONObject().put("from", pair.from.id).put("to", pair.to.id)
+                .put("amount_in", amount).put("format", "formatted").put("integrator_id", "swapper")
+                .put("quote_mode", if (optimal) "optimal" else "fast")
+                .apply { if (optimal) put("include_candidates", true) }
+        }
+        return withContext(Dispatchers.Default) { decode(response, pair, amount, optimal) }
+    }
+
+    override suspend fun create(review: OrderReview): RiftOrder {
+        val response = request("order") { review.body(Instant.now()) }
+        return RiftOrder.decode(JSONObject(response))
+    }
+
+    override suspend fun get(id: String): RiftOrder {
+        require(id == orderID(id))
+        return RiftOrder.decode(JSONObject(request("order/$id"))).also { require(it.id == id) }
+    }
+
+    override suspend fun find(reference: OrderReference): List<RiftOrder> {
+        if (reference.kind == OrderReference.Kind.Order) return listOf(get(reference.value))
+        val data = JSONObject(request("order?deposit_tx=${reference.value}")).getJSONArray("orders")
+        return List(data.length()) { RiftOrder.decode(data.getJSONObject(it)) }
+    }
+
     fun decode(body: String, pair: SwapPair, amount: String, optimal: Boolean, now: Instant = Instant.now()): Quote {
         val data = JSONObject(body)
-        require(data.getString("format") == "formatted" && data.getString("id").isNotBlank())
+        require(data.getString("format") == "formatted" && data.isNull("integrator_fee_bps") && data.isNull("integrator_fee_recipient"))
+        val id = requireNotNull(orderID(data.get("id") as String))
         require(data.getString("from").equals(pair.from.id, true) && data.getString("to").equals(pair.to.id, true))
-        require(exactAmount(data.getString("amount_in"), pair.from.decimals) == amount)
-        val output = requireNotNull(exactAmount(data.getString("estimated_amount_out"), pair.to.decimals))
+        require(exactAmount(data.get("amount_in") as String, pair.from.decimals) == amount)
+        val output = requireNotNull(exactAmount(data.get("estimated_amount_out") as String, pair.to.decimals))
         val expiry = Instant.parse(data.getString("expires_at"))
         require(expiry > now)
         val route = data.getJSONArray("route")
@@ -136,6 +175,6 @@ object Rift {
         }
         require(cost.length in 1..100 && number.matches(cost))
         val alternatives = if (optimal) routeEstimates(data.optJSONObject("quote_candidates"), pair, amount) else emptyList()
-        return Quote(pair, amount, output, cost, hops, expiry, optimal, alternatives)
+        return Quote(pair, amount, output, cost, hops, expiry, optimal, alternatives, id)
     }
 }

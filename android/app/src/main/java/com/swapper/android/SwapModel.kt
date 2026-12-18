@@ -2,10 +2,12 @@ package com.swapper.android
 
 import android.app.Application
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewModelScope
 import com.solana.mobilewalletadapter.clientlib.ActivityResultSender
 import com.solana.mobilewalletadapter.clientlib.ConnectionIdentity
@@ -14,6 +16,7 @@ import com.solana.mobilewalletadapter.clientlib.Solana
 import com.solana.mobilewalletadapter.clientlib.TransactionResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -22,8 +25,25 @@ import java.io.IOException
 import java.math.BigInteger
 import java.time.Instant
 
-class SwapModel(app: Application) : AndroidViewModel(app) {
+class SwapModel internal constructor(
+    app: Application,
+    internal val book: OrderBook,
+    private val requestQuote: suspend (SwapPair, String, Boolean) -> Quote
+) : AndroidViewModel(app) {
+    constructor(app: Application) : this(app, (app as SwapperApplication).orders, Rift::quote)
+
     internal val evm = (app as SwapperApplication).evm
+    internal val deposits = DepositFlow(book, ::payingAccount)
+    internal val statusErrors = mutableStateMapOf<String, String>()
+    internal val lastChecks = mutableStateMapOf<String, Instant>()
+    internal var viewingOrders by mutableStateOf(false)
+        private set
+    internal var selectedOrder by mutableStateOf<String?>(null)
+        private set
+    internal var creating by mutableStateOf(false)
+        private set
+    internal var creationProblem by mutableStateOf<String?>(null)
+        private set
     private val prefs = app.getSharedPreferences("pairs", 0)
     var hideBalances by mutableStateOf(prefs.getBoolean("hideBalances", false))
         private set
@@ -61,12 +81,14 @@ class SwapModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun choose(value: SwapPair) {
+        if (creating) return
         if (pair.from != value.from) input = ""
         pair = value
         fetch()
     }
 
     fun applyDraft(draft: SwapDraft) {
+        if (creating) return
         require(exactAmount(draft.amount, draft.pair.from.decimals) == draft.amount)
         pair = draft.pair
         input = draft.amount
@@ -74,6 +96,7 @@ class SwapModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun edit(text: String, typing: Boolean = true) {
+        if (creating) return
         val previous = amount
         input = text
         if (previous != null && amount == previous && quote?.expires?.isAfter(Instant.now()) == true) return
@@ -81,6 +104,8 @@ class SwapModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun fetch(optimal: Boolean = false, debounce: Boolean = false) {
+        if (creating) return
+        creationProblem = null
         work?.cancel()
         quote = null
         error = null
@@ -92,7 +117,7 @@ class SwapModel(app: Application) : AndroidViewModel(app) {
         work = viewModelScope.launch {
             if (debounce) delay(300)
             try {
-                val result = Rift.quote(request, value, optimal)
+                val result = requestQuote(request, value, optimal)
                 ensureActive()
                 quote = result
                 if (optimal) recent = (listOf(SwapDraft(request, value)) + recent).distinct().take(6)
@@ -123,8 +148,54 @@ class SwapModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeReview() {
+        if (creating) return
         reviewing = false
         if (quote == null) fetch()
+    }
+
+    internal fun openOrders(id: String? = null) {
+        if (id != null && book.orders.value.none { it.id == id }) return
+        selectedOrder = id
+        viewingOrders = true
+    }
+
+    internal fun closeOrders() {
+        viewingOrders = false
+        selectedOrder = null
+    }
+
+    internal fun createOrder(review: OrderReview) {
+        if (creating) return
+        if (!reviewing || loading || quote != review.quote || pair != review.quote.pair ||
+            amount != review.quote.amount || review.quote.expires <= Instant.now()) {
+            creationProblem = "Quote changed or expired. Review a new quote."
+            return
+        }
+        creating = true
+        creationProblem = null
+        viewModelScope.launch {
+            try {
+                val record = book.create(review)
+                reviewing = false
+                openOrders(record.id)
+            } catch (e: Exception) {
+                ensureActive()
+                creationProblem = e.orderMessage()
+            } finally {
+                creating = false
+            }
+        }
+    }
+
+    internal suspend fun checkOrder(id: String): Boolean = try {
+        book.refresh(id)
+        statusErrors.remove(id)
+        lastChecks[id] = Instant.now()
+        true
+    } catch (e: Exception) {
+        currentCoroutineContext().ensureActive()
+        statusErrors[id] = e.orderMessage()
+        false
     }
 
     private val adapter = MobileWalletAdapter(ConnectionIdentity(
@@ -137,8 +208,27 @@ class SwapModel(app: Application) : AndroidViewModel(app) {
     var connecting by mutableStateOf(false)
         private set
 
+    private fun payingAccount(chain: FeeChain): PaymentAccount? = when {
+        hideBalances || connecting -> null
+        chain == FeeChain.Solana -> address?.let { PaymentAccount(chain, it) }
+        else -> evm.payer(chain)
+    }
+
+    internal fun approveDeposit(review: DepositReview, sender: ActivityResultSender, lifecycle: Lifecycle) {
+        fun foreground() = viewingOrders && selectedOrder == review.item.id &&
+            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        viewModelScope.launch {
+            deposits.approve(review, ::foreground) { transfer, valid ->
+                when (transfer) {
+                    is EvmTransfer -> evm.submit(transfer) { foreground() && valid() }
+                    is SolanaTransfer -> adapter.submit(sender, transfer, valid)
+                }
+            }
+        }
+    }
+
     fun wallet(sender: ActivityResultSender) {
-        if (connecting) return
+        if (connecting || deposits.stage is DepositStage.Waiting) return
         connecting = true
         walletMessage = null
         val disconnect = address != null
@@ -149,7 +239,9 @@ class SwapModel(app: Application) : AndroidViewModel(app) {
                 }
                 when (result) {
                     is TransactionResult.Success -> if (!disconnect) {
-                        address = publicAddress(result.authResult.accounts.first().publicKey)
+                        val account = result.authResult.accounts.firstOrNull()
+                        address = mainnetAccount(account?.publicKey, account?.chains)
+                        if (address == null) walletMessage = "Choose a mainnet Solana account and connect again."
                     }
                     is TransactionResult.NoWalletFound -> walletMessage =
                         "No compatible wallet found. Install a Solana Mobile Wallet Adapter wallet, then retry."
@@ -173,6 +265,10 @@ class SwapModel(app: Application) : AndroidViewModel(app) {
 
 internal fun publicAddress(key: ByteArray): String {
     require(key.size == 32 && key.any { it != 0.toByte() })
+    return base58String(key)
+}
+
+internal fun base58String(key: ByteArray): String {
     val alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
     val base = BigInteger.valueOf(58)
     var value = BigInteger(1, key)

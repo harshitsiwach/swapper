@@ -1,13 +1,19 @@
 package com.swapper.android
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import org.bouncycastle.crypto.digests.KeccakDigest
@@ -75,8 +81,8 @@ object AddressQR {
         }
     }
 
-    private fun base58(text: String): ByteArray? {
-        if (text.length !in 26..44) return null
+    internal fun base58(text: String): ByteArray? {
+        if (text.length !in 26..88) return null
         var n = BigInteger.ZERO
         for (char in text) {
             val digit = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz".indexOf(char)
@@ -112,37 +118,34 @@ object AddressQR {
 }
 
 @Composable
-internal fun CheckRecipient(asset: Asset) {
-    var input by remember(asset) { mutableStateOf("") }
+internal fun OrderAddressField(
+    asset: Asset, title: String, input: String, connected: String?, change: (String) -> Unit
+) {
     var issue by remember(asset) { mutableStateOf<String?>(null) }
-    var manual by remember(asset) { mutableStateOf(false) }
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
         val code = result.contents
-        input = code?.let { AddressQR.parse(it, asset) }.orEmpty()
+        val parsed = code?.let { AddressQR.parse(it, asset) }
+        change(parsed.orEmpty())
         issue = when {
             code == null -> "Scan cancelled or no camera. Try pasting an address."
-            input.isEmpty() -> "Not an address-only QR for ${asset.network}."
+            parsed == null -> "Not an address-only QR for ${asset.network}."
             else -> null
         }
     }
-    Action("Scan ${asset.network} recipient") {
-        input = ""
-        manual = false
-        scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-            .setPrompt("Scan a ${asset.network} wallet address").setBeepEnabled(false))
-    }
-    TextButton(onClick = { manual = !manual; input = ""; issue = null }) {
-        Text(if (manual) "Cancel manual check" else "Paste an address instead")
-    }
-    if (manual) OutlinedTextField(input, { input = it.take(161) }, Modifier.fillMaxWidth(),
-        label = { Text("${asset.network} wallet address") })
-    issue?.let { Text(it, color = Red) }
-    if (input.isNotEmpty()) {
-        val address = AddressQR.parse(input, asset)
-        if (address == null) Text("Check the address and network. Payment instructions are not accepted.", color = Red)
-        else {
-            Text(address, fontFamily = FontFamily.Monospace)
-            Text("Matches ${asset.network} address format. Verify ownership and network separately. Local check only; not saved or sent.")
+    val invalid = input.isNotEmpty() && AddressQR.parse(input.trim(), asset) == null
+    OutlinedTextField(input, { issue = null; change(it.take(161)) }, Modifier.fillMaxWidth(),
+        textStyle = TextStyle(fontFamily = FontFamily.Monospace),
+        label = { Text(title) }, maxLines = 4, isError = issue != null || invalid,
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii))
+    if (issue != null || invalid) Text(issue ?: "Use a ${asset.network} address, without payment instructions.", color = Red)
+    Row {
+        TextButton(modifier = Modifier.semantics { contentDescription = "Scan QR: $title" }, onClick = {
+            change("")
+            scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                .setPrompt("Scan a ${asset.network} wallet address").setBeepEnabled(false))
+        }) { Text("Scan QR") }
+        if (connected != null) TextButton(onClick = { issue = null; change(connected) }) {
+            Text("Use ${connected.take(6)}...${connected.takeLast(4)}")
         }
     }
 }

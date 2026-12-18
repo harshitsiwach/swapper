@@ -1,6 +1,7 @@
 package com.swapper.android
 
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -49,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.solana.mobilewalletadapter.clientlib.ActivityResultSender
 import kotlinx.coroutines.delay
 import java.time.Instant
@@ -60,6 +62,7 @@ internal val Gold = Color(0xffffd22f)
 internal val Pink = Color(0xffff69aa)
 internal val Mint = Color(0xffccf8eb)
 internal val Aqua = Color(0xff63e8d1)
+internal val Lime = Color(0xffbaf25a)
 internal val Muted = Color(0xff5c5548)
 internal val Red = Color(0xffa32432)
 @OptIn(ExperimentalTextApi::class)
@@ -74,6 +77,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.light(0, 0), SystemBarStyle.light(0, 0))
         val sender = ActivityResultSender(this)
         setContent {
+            if (model.viewingOrders) DisposableEffect(window) {
+                val secure = WindowManager.LayoutParams.FLAG_SECURE
+                val alreadySecure = window.attributes.flags and secure != 0
+                window.addFlags(secure)
+                onDispose { if (!alreadySecure) window.clearFlags(secure) }
+            }
             MaterialTheme(colorScheme = lightColorScheme(primary = Ink, surface = Paper, onSurface = Ink)) {
                 Swapper(model, sender)
             }
@@ -143,18 +152,24 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
     val active = evm.session?.selected
     val saved = pair in model.saved
     WatchGas(modal == Sheet.Gas)
+    WatchPrices()
+    WatchOrders(model)
     fun open(sheet: Sheet) {
         focus.clearFocus()
         modal = sheet
     }
-    if (showingSwappy) {
+    if (model.viewingOrders) {
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        OrderPanel(model, model.deposits, openWallet = { open(Sheet.Wallet) }) { review ->
+            model.approveDeposit(review, sender, lifecycle)
+        }
+    } else if (showingSwappy) {
         SwappyPanel(model, close = { showingSwappy = false }) { draft ->
             model.applyDraft(draft)
             showingSwappy = false
         }
         return
-    }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         PaperBackground()
         Column(Modifier.widthIn(max = 540.dp).fillMaxWidth().safeDrawingPadding().imePadding()
             .verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 21.dp, top = 14.dp, bottom = 28.dp),
@@ -263,7 +278,11 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
                     Action("Review best route", Aqua) { focus.clearFocus(); model.fetch(optimal = true) }
                 }
             }
-            Text("Rift estimates can change. Quotes only, no payments.",
+            OrdersShortcut(model) {
+                focus.clearFocus()
+                model.openOrders()
+            }
+            Text("Rift estimates can change. Review an order before depositing.",
                 fontSize = 13.sp, lineHeight = 18.sp, color = Muted)
         }
     }
@@ -274,9 +293,10 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
         }
         ModalBottomSheet(onDismissRequest = close, containerColor = Paper,
             properties = ModalBottomSheetProperties(securePolicy =
-                if (evm.pending) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit),
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                if (model.reviewing || modal == Sheet.Wallet) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit),
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true,
+                confirmValueChange = { !model.creating || it != SheetValue.Hidden })) {
+            Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
                 .padding(start = 21.dp, end = 24.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -288,7 +308,7 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
                         Sheet.Saved -> "Saved pairs"
                         null -> "Route review"
                     }, 26, Modifier.weight(1f))
-                    IconButton(onClick = close) { Icon(Icons.Default.Close, "Close") }
+                    IconButton(onClick = close, enabled = !model.creating) { Icon(Icons.Default.Close, "Close") }
                 }
                 when (modal) {
                     Sheet.Gas -> GasPanel()
@@ -346,19 +366,21 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
                         if (model.loading) Busy("Comparing all routes...")
                         model.error?.let {
                             Text(it, color = Red)
-                            Action("Retry review") { model.fetch(optimal = true) }
+                            Action("Retry review", enabled = !model.creating) { model.fetch(optimal = true) }
                         }
                         model.quote?.takeIf { it.optimal }?.let { result ->
                             Title("${result.amount} ${pair.from.ticker} on ${pair.from.network}", 18)
                             Title("~${result.output} ${pair.to.ticker} on ${pair.to.network}", 22)
-                            Route(result)
+                            Route(result, reviewing = true)
                             RateComparison(result)
                             Text("Rift execution cost: ${result.cost} ${pair.to.ticker} (included). Wallet network fees are separate.")
                             ExplainQuoteButton(result)
-                            CheckRecipient(pair.to)
-                            Text("Quote only. This preview cannot create an order or send a deposit.", color = Muted)
-                            Action("Back to swap", Aqua, onClick = close)
+                            OrderForm(result, model)
+                            TextButton(onClick = close, enabled = !model.creating, modifier = Modifier.fillMaxWidth()) {
+                                Title("Back to swap", 17)
+                            }
                         }
+                        model.creationProblem?.let { Text(it, color = Red) }
                     }
                 }
             }
@@ -425,8 +447,8 @@ internal fun Busy(label: String) {
 }
 
 @Composable
-private fun Route(quote: Quote) {
-    var expanded by remember(quote) { mutableStateOf(quote.optimal) }
+private fun Route(quote: Quote, reviewing: Boolean = false) {
+    var expanded by remember(quote) { mutableStateOf(reviewing) }
     Column(Modifier.fillMaxWidth().sticker(Color.White, 17).padding(horizontal = 13.dp, vertical = 5.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 51.dp).clickable(role = Role.Button) { expanded = !expanded },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {

@@ -18,7 +18,7 @@ class SmartSwapTest {
     """
 
     private val quote = Rift.decode("""{
-        "format":"formatted","id":"x","from":"ethereum.eth","to":"base.usdc","amount_in":"1",
+        "format":"formatted","id":"019a3c7e-5b1a-7c3e-9a51-6f3d2b8e4a10","from":"ethereum.eth","to":"base.usdc","amount_in":"1",
         "estimated_amount_out":"1995.000001","estimated_execution_cost":"0.50","expires_at":"${now.plusSeconds(600)}",
         "route":[{"type":"venue","venue":"winner","from":"ethereum.eth","to":"base.usdc","amount_out":"1995.500001"}],
         "quote_candidates":{"single_hop":{"candidates":[null,{"status":"failed"},${candidate("relay", "1995")},

@@ -1,0 +1,237 @@
+package com.swapper.android
+
+import java.math.BigDecimal
+import java.math.RoundingMode
+
+// One reviewed topic lives in the editor. No wallet data, quote ID or transcript.
+internal sealed interface SwappyTopic {
+    val label: String
+    val example: String
+
+    data class Market(val query: PulseQuery) : SwappyTopic {
+        override val label get() = "${query.title} · ${query.period.label}"
+        override val example get() = if (query.single == null) "What was the biggest dip?"
+            else "Compare it with ${if (query.single == Asset.Bitcoin) "ETH" else "BTC"}"
+    }
+    data class Draft(val draft: SwapDraft) : SwappyTopic {
+        override val label get() = "${draft.pair.from.ticker} → ${draft.pair.to.ticker}"
+        override val example: String get() {
+            val from = draft.pair.from
+            val examples = if (from.ticker in setOf("USDC", "USDT")) listOf("25", "50") else from.presets
+            return "Make it ${examples.first { it != draft.amount }}"
+        }
+    }
+}
+
+internal sealed interface CoachAction {
+    data class Pulse(val query: PulseQuery) : CoachAction
+    data class Practice(val lesson: TradeLesson, val trade: PracticeTrade = PracticeTrade()) : CoachAction
+    data class Lab(val query: LabQuery) : CoachAction
+    data class Price(val asset: Asset, val above: Boolean = true, val target: String = "") : CoachAction
+    data class Gas(val chain: FeeChain, val target: String) : CoachAction
+    data class Resize(val draft: SwapDraft) : CoachAction
+    data class Help(val message: String) : CoachAction
+}
+
+internal class CoachRequest private constructor(val action: CoachAction, private val question: String? = null) {
+    // The on-device model can only switch lenses within a read-only tool.
+    // No symbols, amounts, time ranges or alert rules come from the model.
+    val prompt: String? get() {
+        if (question == null) return null
+        val choices = when (action) {
+            is CoachAction.Pulse -> "move (return or current price), range (high, low or swings), dip (loss from a prior peak)"
+            is CoachAction.Practice -> "costs (returns or route costs), gas (wallet or source fees), network (delivery network)"
+            else -> return null
+        }
+        return "Classify this teaching question. Select one topic: $choices. No calculations or advice. Question: $question"
+    }
+
+    fun focused(topic: String): CoachAction? {
+        if (question == null) return null
+        return when (action) {
+            is CoachAction.Pulse -> PulseLens.entries.firstOrNull { it.name.lowercase() == topic }
+                ?.let { CoachAction.Pulse(action.query.copy(lens = it)) }
+            is CoachAction.Practice -> TradeLesson.entries.firstOrNull { it.name.lowercase() == topic }
+                ?.let { action.copy(lesson = it) }
+            else -> null
+        }
+    }
+
+    companion object {
+        private val spaces = Regex("\\s+")
+        private val marketWords = """
+            a about action against am an and are at been big biggest bigger bumpy by can change changed chart
+            check compare compared cost could current daily day did dip dips do doing down drawdown drop dropped end
+            far fall fell for from get give had has have high highs highest how i in is it its last look looks
+            lose loss low lows lowest market me more most move moved moves moving much now of off on or over past
+            peak performance perform performed please price prices pullback range recent return returns risk
+            riskier risky see show since so swing swings tell than that the their them these they this to today
+            right trough up usd value versus volatility volatile vs was week weekly went were what which wider with worth would you 1d 1w 24h 7d
+        """.trim().split(spaces).toSet()
+        private val lessonWords = """
+            a about affect after amount and are base be before both can chain chains choose cost costs delivery
+            destination do does explain fee fees for from gas help how i impact in is learn me my need network
+            networks of on pay paying price profit receive receiving refund returns route send sending should
+            show source swap teach the to token trade trading understand wallet want what which who why work works
+        """.trim().split(spaces).toSet()
+        private val resize = Regex("""(?:make it|change (?:it|the amount) to|same pair for) ([0-9.]+)""")
+        private val replay = Regex("""backtest(?: dca)?(?: on)?(?: \$?(100|500|1000|1,000)(?: of| in)?)? ([a-z]+)(?: (?:this |over |for |last )?(week|7d|1w|month|30 days|1m|year|1y))?""")
+        private val paper = Regex("""paper (?:trade|buy)(?: \$?(100|500|1000|1,000)(?: of| in)?)? ([a-z]+)""")
+        private val practiceAmount = Regex("(?:practice|simulate) (?:swapping )?([0-9]+) usdc(?: on base)?(?: (?:to|for) sol(?: on solana)?)?")
+        private val whatIf = Regex("what (?:happens )?if (sol|solana|it) (rises|goes up|falls|drops|goes down) (?:by )?10 ?(?:%|percent)")
+        private val alertPrefix = Regex("^(?:please )?(?:(?:(?:set|create) (?:an? )?)?(?:price )?alert(?: me)?|notify me|tell me|let me know)(?: when| if| for)? ")
+        private val gasPrefix = Regex("^(?:please )?(?:(?:set|create) (?:a )?)?gas alert (?:on|for) ")
+        private val condition = Regex("""(?:(.+?) )?(?:(is|goes|gets|drops|falls|rises|moves) )?(?:at or )?(above|over|below|under) (\$?[0-9.,]+)(?: ([a-z/-]+))?""")
+        private val gasSubject = Regex("gas on ([a-z]+)|([a-z]+) gas")
+        private val priceNumber = Regex("""\$?(?:(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]{1,18})?|\.[0-9]{1,18})""")
+
+        fun parse(raw: String, topic: SwappyTopic? = null): CoachRequest? {
+            if (raw.length > 180) return null
+            val text = raw.lowercase().replace("what's", "what is").replace("how's", "how is")
+                .trim().trimEnd('?', '!').replace(spaces, " ")
+                .replace("24 hours", "24h").replace("7 days", "7d")
+            if (text.isEmpty()) return null
+            val previous = (topic as? SwappyTopic.Market)?.query
+            if (text in setOf("strategy lab", "open strategy lab", "paper trade", "paper trading", "paper portfolio")) {
+                return CoachRequest(CoachAction.Lab(LabQuery(asset = previous?.single ?: Asset.Sol, paper = text.startsWith("paper"))))
+            }
+            if (text.startsWith("backtest") || text.startsWith("paper ")) {
+                val isPaper = text.startsWith("paper ")
+                val fields = (if (isPaper) paper else replay).matchEntire(text)?.groupValues
+                val asset = fields?.get(2)?.let { if (it == "it") previous?.single else PulseQuery.asset(it) }
+                if (asset == null) return CoachRequest(CoachAction.Help(
+                    "Try \"Backtest $500 of SOL this month\" or \"Paper trade BTC\". Simulation only, with $100, $500 or $1,000."))
+                val period = when (fields.getOrNull(3)) {
+                    "week", "7d", "1w" -> PulsePeriod.Week
+                    "year", "1y" -> PulsePeriod.Year
+                    else -> PulsePeriod.Month
+                }
+                val dollars = fields[1].replace(",", "").toIntOrNull() ?: 500
+                return CoachRequest(CoachAction.Lab(LabQuery(asset, dollars, period, isPaper)))
+            }
+            resize.matchEntire(text)?.let {
+                val draft = (topic as? SwappyTopic.Draft)?.draft
+                    ?: return CoachRequest(CoachAction.Help("Prepare a swap first, then change its amount here."))
+                val from = draft.pair.from
+                val amount = exactAmount(it.groupValues[1], from.decimals)
+                    ?: return CoachRequest(CoachAction.Help("Enter a positive ${from.ticker} amount with up to ${from.decimals} decimals."))
+                return CoachRequest(CoachAction.Resize(draft.copy(amount = amount)))
+            }
+            if (text in setOf("alerts", "my alerts", "price alerts", "show my alerts"))
+                return CoachRequest(CoachAction.Price(previous?.single ?: Asset.Bitcoin))
+            if (text in setOf("practice", "practice trading", "practice swap", "practice a swap", "trade lab",
+                    "teach me", "teach me to swap", "how do i swap", "training"))
+                return CoachRequest(CoachAction.Practice(TradeLesson.Costs))
+            scenario(text, previous?.single)?.let { return CoachRequest(it) }
+            alert(text, previous?.single)?.let { return CoachRequest(it) }
+            if (text in setOf("market pulse", "market brief", "markets", "show markets", "what is moving", "what is moving today"))
+                return CoachRequest(CoachAction.Pulse(PulseQuery()))
+            val words = text.split(' ')
+            fun has(vararg terms: String) = words.any { it in terms }
+            if (lessonWords.containsAll(words) && has("teach", "learn", "explain", "understand", "why", "which", "who", "how") &&
+                has("gas", "fee", "fees", "costs", "network", "receiving", "returns", "profit")) {
+                val lesson = when {
+                    has("gas") -> TradeLesson.Gas
+                    has("network", "receiving", "destination") -> TradeLesson.Network
+                    else -> TradeLesson.Costs
+                }
+                return CoachRequest(CoachAction.Practice(lesson), text.takeUnless { has("gas") })
+            }
+            val assets = mutableListOf<Asset>()
+            for (word in words) {
+                val asset = PulseQuery.asset(word)
+                if (asset != null) {
+                    if (asset !in assets) assets += asset
+                } else if (word !in marketWords) return null
+            }
+            val comparison = has("compare", "vs", "versus", "against", "compared")
+            val followUp = assets.isEmpty() || has("it", "its", "about") || comparison && assets.size == 1 || words.first() == "and"
+            if (has("it", "its") || comparison && assets.size == 1) {
+                val single = previous?.single
+                    ?: return CoachRequest(CoachAction.Help("Name the two markets, for example: Compare BTC and SOL."))
+                if (single !in assets) assets.add(0, single)
+            }
+            val week = has("week", "weekly", "1w", "7d")
+            val day = has("day", "daily", "today", "1d", "24h")
+            val dip = has("dip", "dips", "drawdown", "drop", "fall", "peak", "pullback", "loss", "trough")
+            val range = has("range", "low", "lows", "lowest", "high", "highs", "highest", "swings", "swing", "bumpy", "volatile", "volatility")
+            if (assets.isEmpty() && previous != null && (day || week || dip || range || comparison || has("change")))
+                assets.addAll(previous.assets)
+            if (assets.isEmpty() && !(comparison || dip || range)) return null
+            if (week && day || comparison && assets.size != 2 || assets.size !in 1..2)
+                return CoachRequest(CoachAction.Help("Choose one period and up to two markets. Try: Compare BTC and SOL this week."))
+            val move = has("change", "price", "return", "returns", "worth")
+            val period = if (week) PulsePeriod.Week else if (day || !followUp) PulsePeriod.Day else previous?.period ?: PulsePeriod.Day
+            val lens = when {
+                dip -> PulseLens.Dip
+                range -> PulseLens.Range
+                move || !followUp -> PulseLens.Move
+                else -> previous?.lens ?: PulseLens.Move
+            }
+            val query = PulseQuery(assets, period, lens)
+            return CoachRequest(CoachAction.Pulse(query), text.takeIf { words.size >= 4 && !dip && !range && !move })
+        }
+
+        // Keep hypothetical requests in the offline exercise, even on invalid input.
+        private fun scenario(text: String, previous: Asset?): CoachAction? {
+            if (listOf("practice ", "simulate ", "what if ", "what happens if ").none { text.startsWith(it) }) return null
+            val size = practiceAmount.matchEntire(text)?.groupValues?.get(1)?.toIntOrNull()
+            if (size != null && size in PracticeTrade.sizes)
+                return CoachAction.Practice(TradeLesson.Costs, PracticeTrade(size = size))
+            val parts = whatIf.matchEntire(text)?.groupValues
+            if (parts != null && (parts[1] != "it" || previous == Asset.Sol)) {
+                val move = if (parts[2] in setOf("rises", "goes up")) 10 else -10
+                return CoachAction.Practice(TradeLesson.Costs, PracticeTrade(move = move))
+            }
+            return CoachAction.Help("Practice uses sample SOL prices. Try \"Practice 25 USDC\" or \"What if SOL drops 10%?\" No live quote is involved.")
+        }
+
+        private fun alert(text: String, previous: Asset?): CoachAction? {
+            val help = CoachAction.Help("Try “Alert me when SOL falls below $50” or “Base gas below 1 gwei”. Use one positive target.")
+            val body = text.replace(gasPrefix, "gas on ").replace(alertPrefix, "").replace("bnb chain", "bsc")
+            val fields = condition.matchEntire(body)?.destructured
+                ?: return if (listOf("alert", "notify", " above ", " below ", " under ", " over $").any { it in text }) help else null
+            val (subject, verb, direction, target, unit) = fields
+            val upper = direction == "above" || direction == "over"
+            if (upper && verb in setOf("falls", "drops") || !upper && verb == "rises") return help
+            gasSubject.matchEntire(subject)?.let { match ->
+                val name = match.groupValues[1] + match.groupValues[2]
+                val chain = FeeChain.entries.firstOrNull { it.token.id.substringBefore('.') == name } ?: return help
+                if (upper || unit.isNotEmpty() && unit != chain.unit.lowercase()) return help
+                val amount = chain.limit(target) ?: return help
+                return CoachAction.Gas(chain, amount)
+            }
+            val name = subject.removePrefix("the price of ").removePrefix("price of ").removeSuffix(" price")
+            val asset = if (name.isEmpty() || name == "it") previous else PulseQuery.asset(name)
+            if (asset == null || unit !in setOf("", "usd", "dollars") || !priceNumber.matches(target)) return help
+            val amount = exactAmount(target.removePrefix("$").replace(",", ""), 18) ?: return help
+            return CoachAction.Price(asset, upper, amount)
+        }
+    }
+}
+
+internal enum class TradeLesson(val question: String, val options: List<String>, val correct: Int, val reason: String) {
+    Costs("If SOL stays flat, do you break even?", listOf("Yes", "No"), 1,
+        "A flat price still leaves a $1.50 loss. The route takes $1 and the wallet fee costs another $0.50."),
+    Gas("What pays the wallet fee on Base?", listOf("ETH", "USDC"), 0,
+        "Base uses ETH for gas. Keep some in the sending wallet, even when swapping USDC."),
+    Network("Which network receives the SOL?", listOf("Base", "Solana"), 1,
+        "Check the receiving network separately. This example sends USDC on Base and delivers SOL on Solana.")
+}
+
+// Offline teaching fixture. No dependencies on market data, wallets or Rift.
+internal data class PracticeTrade(val size: Int = 100, val move: Int = 0) {
+    private val invested = size - 1
+    val received: String get() = BigDecimal.valueOf(invested * 2L, 2).stripTrailingZeros().toPlainString()
+    val netCents: Int get() = invested * move - TOTAL_COST_CENTS
+    val breakEven: String get() =
+        TOTAL_COST_CENTS.toBigDecimal().divide(invested.toBigDecimal(), 2, RoundingMode.HALF_UP).toPlainString() + "%"
+
+    companion object {
+        private const val TOTAL_COST_CENTS = 150
+        val sizes = listOf(25, 100, 500)
+        val moves = listOf(-10, 0, 10)
+    }
+
+    init { require(size in sizes && move in moves) }
+}

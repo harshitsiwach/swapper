@@ -22,6 +22,8 @@ import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
+internal typealias ChainRead = suspend (String, JSONArray) -> Any
+
 enum class FeeChain(val token: Asset, val chainId: Int? = null, private val host: String = "") {
     Ethereum(Asset.Ether, 1, "ethereum.reth.rs/rpc"),
     Base(Asset.BaseEther, 8453, "mainnet.base.org"),
@@ -44,12 +46,12 @@ enum class FeeChain(val token: Asset, val chainId: Int? = null, private val host
         return response.get("result")
     }
 
-    internal suspend fun verifyNetwork() {
+    internal suspend fun verifyNetwork(read: ChainRead = this::rpc) {
         if (this == Solana) {
-            require(rpc("getGenesisHash") == "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d")
+            require(read("getGenesisHash", JSONArray()) == "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d")
         } else {
-            val id = rpc("eth_chainId") as String
-            require(id.startsWith("0x") && id.drop(2).toInt(16) == chainId)
+            val id = read("eth_chainId", JSONArray()) as String
+            require(id.matches(Regex("0x[0-9a-fA-F]{1,8}")) && id.drop(2).toInt(16) == chainId)
         }
     }
 
@@ -129,10 +131,10 @@ object GasTracker {
         return true
     }
 
-    suspend fun refresh(context: Context, all: Boolean = false): List<String> = coroutineScope {
+    suspend fun refresh(context: Context, all: Boolean = false, only: FeeChain? = null): List<String> = coroutineScope {
         restore(context)
         val targets = watches.value.filterValues { it.hit == null }
-        val networks = if (all) FeeChain.entries else targets.keys
+        val networks = only?.let { listOf(it) } ?: if (all) FeeChain.entries else targets.keys
         networks.map { chain -> async {
             synchronized(this@GasTracker) {
                 if (chain in loading.value) return@async null
@@ -142,7 +144,7 @@ object GasTracker {
                 val value = chain.read()
                 ensureActive()
                 samples.update { it + (chain to GasSample(value)) }
-                if (claim(context, chain, value, targets[chain])) "${chain.token.network} at $value ${chain.unit}" else null
+                if (only == null && claim(context, chain, value, targets[chain])) "${chain.token.network} at $value ${chain.unit}" else null
             } catch (_: Exception) {
                 ensureActive()
                 samples.update { it - chain }

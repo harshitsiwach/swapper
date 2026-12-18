@@ -8,7 +8,7 @@ class QuoteTest {
     private val pair = SwapPair(Asset.Ether, Asset.BaseUSD)
     private val now = Instant.parse("2026-03-25T12:00:00Z")
     private val fixture = """{
-        "format":"formatted","id":"fixture","from":"ethereum.eth","to":"base.usdc",
+        "format":"formatted","id":"019a3c7e-5b1a-7c3e-9a51-6f3d2b8e4a10","from":"ethereum.eth","to":"base.usdc",
         "amount_in":"0.050","estimated_amount_out":"101.123456","estimated_execution_cost":"1.25",
         "expires_at":"2026-03-25T12:10:00.000Z",
         "route":[{"type":"venue","venue":"relay_bridge","from":"ethereum.eth","to":"base.usdc","amount_out":"104"},
@@ -25,6 +25,7 @@ class QuoteTest {
 
     @Test fun reviewPreservesNetOutputAndSeparatesDeliveryFromVenues() {
         val result = Rift.decode(fixture, pair, "0.05", true, now)
+        assertEquals("019a3c7e-5b1a-7c3e-9a51-6f3d2b8e4a10", result.id)
         assertEquals("101.123456", result.output)
         assertEquals("1.30", result.cost)
         assertEquals("relay_bridge", result.hops.single().venue)
@@ -37,7 +38,7 @@ class QuoteTest {
     }
 
     @Test fun rejectsExpiredMismatchedOrInvalidResponses() {
-        for (bad in listOf(fixture.replace("base.usdc", "ethereum.usdc"),
+        for (bad in listOf(fixture.replace("base.usdc", "ethereum.usdc"), fixture.replace("019a3c7e", "no-id"),
             fixture.replace("0.050", "0.051"), fixture.replace("formatted", "raw"),
             fixture.replace("101.123456", "0"), fixture.replace("12:10", "12:00"))) {
             assertThrows(IllegalArgumentException::class.java) { Rift.decode(bad, pair, "0.05", false, now) }

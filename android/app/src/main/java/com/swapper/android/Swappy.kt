@@ -22,6 +22,12 @@ data class ExtractedSwap(
     @Guide(description = "The exact decimal input token quantity as written, without a symbol.") val amount: String
 )
 
+@OptIn(ExperimentalGenAiApi::class)
+@Generable
+data class CoachFocus(
+    @Guide(description = "One lowercase topic from the provided choices, without punctuation.") val topic: String
+)
+
 class DraftError(message: String) : Exception(message)
 
 internal class SwappyRequest(input: String) {
@@ -111,6 +117,28 @@ internal object Swappy {
             currentCoroutineContext().ensureActive()
             return NanoState.Local
         }
+    }
+
+    suspend fun coach(request: CoachRequest, state: NanoState): Pair<CoachAction, String> {
+        val prompt = request.prompt
+        if (prompt != null && state == NanoState.Ready) {
+            val topic = try {
+                withTimeoutOrNull(8_000) {
+                    val client = Generation.getClient()
+                    try {
+                        val base = GenerateContentRequest.Builder(TextPart(prompt)).build()
+                        val typed = generateTypedContentRequest(generateContentRequest = base, outputClass = CoachFocus::class)
+                        client.generateContent(typed).candidates.firstOrNull()?.response?.topic
+                    } finally { client.close() }
+                }
+            } catch (_: Exception) {
+                currentCoroutineContext().ensureActive()
+                null
+            }
+            currentCoroutineContext().ensureActive()
+            topic?.let(request::focused)?.let { return it to "Gemini Nano" }
+        }
+        return request.action to "Local commands"
     }
 
     suspend fun prepare(input: String, state: NanoState): Pair<SwapDraft, String> {

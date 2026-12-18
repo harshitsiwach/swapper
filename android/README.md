@@ -11,7 +11,7 @@ Set `JAVA_HOME` to JDK 17 and `ANDROID_HOME` to your SDK, or configure the SDK
 through Android Studio's local properties. With an existing AVD:
 
 ```sh
-./gradlew testDebugUnitTest assembleDebug
+./gradlew testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest assembleRelease
 ./run-emulator.sh Swapper
 ```
 
@@ -19,6 +19,11 @@ The helper starts the named emulator if necessary and targets only that AVD.
 It recognises the project-local Swapper AVD on the development Mac. On a new
 machine, create a virtual phone in Device Manager and supply its name instead.
 The SDK, emulator data, local settings and debug APK are not tracked.
+Run `OrderFlowTest` in Android Studio on a development emulator for the
+Compose order and deposit tests. The tests inject a fake quote source,
+in-memory order gateway, RPC responses and wallet outcomes. They never
+call a live order or signing endpoint. Keep live smoke checks to quotes
+and health only.
 
 ## Wallet connections
 
@@ -31,26 +36,100 @@ ID disables EVM pairing without disabling Solana or quotes.
 - **Connect** offers MetaMask, Rainbow and Coinbase Wallet via Android deep
   links scoped to their packages. **WalletConnect** can open another compatible
   wallet on this phone or show a QR code to scan on a second device.
-- The Reown Sign proposal requests only `eth_accounts`, `eth_chainId`,
-  `accountsChanged` and `chainChanged` for Ethereum (1), Base (8453),
-  Arbitrum One (42161) and BNB Chain (56). The wallet can approve a subset.
-  Only supported, unexpired, approved chain/address combinations are shown.
+- **Connect** requests only `eth_accounts`, `eth_chainId`, `accountsChanged`
+  and `chainChanged` for Ethereum (1), Base (8453), Arbitrum One (42161)
+  and BNB Chain (56). Only approved chain/address combinations are shown.
   Selecting an account is local to Swapper, not a wallet network switch.
+- For a payable EVM order, open **Wallets**, select an account on the sending
+  network and tap **Allow [network] requests**. This second Reown proposal
+  adds `eth_sendTransaction` for that network only. Swapper accepts only the
+  selected account. Declining leaves the read-only connection intact.
+  Granting access doesn't request a transaction. Return to the order for a
+  separate transfer preview and approval.
 - Approve in the wallet, then return to Swapper. The `swapper-android://wallet`
   callback only brings the app forward. It does not contain an approval.
   The SDK must report a session matching the current proposal. Close or cancel
   to stop waiting; late approvals cannot restore a cancelled request. Pairing
   expires after at most two minutes. Never share a pairing QR or URL.
-- Reown maintains the EVM session across restarts. **Disconnect EVM** removes
-  the local selection and requests disconnection from the wallet. If offline,
-  also revoke the connection in the wallet. Solana uses its own in-memory
-  Mobile Wallet Adapter connection and can stay connected independently.
+- Swapper restores only read access and the selected account after a restart.
+  Changing the selection or choosing **Disable deposits** drops deposit
+  permission. **Disconnect EVM** removes the local selection and asks the
+  wallet to disconnect. If offline, also revoke access in the wallet. Solana
+  uses a separate in-memory Mobile Wallet Adapter connection.
 
-Development checks used an Android 15 emulator, a test-only WalletConnect
-peer with synthetic accounts and Solana Mobile's fake wallet. On a real phone,
-test each named wallet, cross-device QR capture, rejected requests, background
-return, changing accounts in the wallet, revocation and offline recovery.
-No signing, payment, deposit or order creation is part of these checks.
+On an Android 15 emulator, a local test-only WalletConnect peer verified the
+read-only proposal, Ethereum-only permission refusal and approval, and one
+synthetic transaction request, which it rejected. Solana Mobile's fake
+wallet also rejected a test transfer. A separate restart check verified
+that an interrupted request cannot be paid twice through the app. These
+checks do not prove signing or settlement. On a physical phone test each
+named wallet, cross-device QR capture, background return, account changes,
+revocation, timeouts and offline recovery. The fake Solana wallet
+reports the current GitHub identity as unverified. Use an owned HTTPS origin
+and publish the Android App Links association before real-wallet testing.
+
+## Orders and deposits
+
+1. **Review best route** obtains an optimal Rift quote. Verify the amount,
+   receiving network, full recipient and optional source-network refund
+   address. Without a refund address, a refund goes to the original sender,
+   which may be an exchange. **Review order** shows the expiry. Confirm the
+   addresses and separate wallet fees, or choose **Edit** to go back.
+2. Only **Create order** sends the reviewed quote ID and addresses to Rift.
+   No payment occurs. The app checks the returned pair, amount, quote ID,
+   addresses and deposit window, then stores the order on this device.
+   Quotes are indicative: the route and final rate can change at execution.
+3. Choose an approved source account. **Check deposit** refreshes the order
+   and shares the public addresses and unsigned transfer with a chain RPC
+   to check the network, balance, fees and simulation. **Hide balances**
+   blocks wallet preflight. Public providers may rate-limit requests.
+   Use a reliable production provider before real-wallet rollout.
+4. Check the full transfer, token contract or mint, refund, estimated fees
+   and network. **Continue to wallet** rechecks the order and account before
+   requesting approval. Compare the final amount and fees in the wallet.
+   Every transfer needs wallet approval. Swappy cannot perform these steps.
+5. **Orders** refreshes open swaps sequentially in the foreground. A wallet
+   submission is not proof of payment or delivery. **Check transaction**
+   sends the submitted hash or signature to a public RPC on demand. Only
+   Rift reports funding, delivery or refund. Never pay twice.
+
+Supported wallet requests:
+
+- **EVM**: ETH on Ethereum, Base and Arbitrum; BNB on BNB Chain; USDC on
+  Ethereum, Base and Arbitrum; USDT on Ethereum. Only native transfers and
+  registered ERC-20 `transfer` calls are constructed, never allowances.
+  The 60-second review uses `eth_call`, `eth_estimateGas` and `eth_gasPrice`.
+  Rollup data fees and wallet fee adjustments can affect the final cost.
+- **Solana**: SOL, USDC and USDT on mainnet via Mobile Wallet Adapter.
+  A 35-second review simulates the unsigned message. SPL transfers use the
+  sender's associated token account, idempotent recipient account creation
+  and `TransferChecked` in one transaction. Balance in other accounts is
+  not available for this transfer. Swapper checks the simulated payer debit
+  against the SOL amount, message fee and any required account rent. Missing
+  or inconsistent results block approval. The returned signature must verify
+  against the reviewed message.
+- **Pay manually**: available for all registered sending assets, including
+  Bitcoin. Verify in your external wallet; Swapper cannot check its balance,
+  fee or network. Showing manual instructions after confirmation disables
+  in-app payment for that order. Never send tokens to a contract or mint.
+
+### Recovery
+
+- A durable reservation precedes wallet handoff. A definitive refusal or
+  a local cancellation before dispatch permits a fresh check. An ambiguous
+  response, app interruption, timeout or submitted transaction keeps payment
+  locked across restarts. Check wallet activity, the explorer and Rift
+  support before taking further action. No broadcast is automatically retried.
+- Keep a private copy of the Rift order ID. **Recover a swap** accepts it,
+  an EVM deposit hash, Bitcoin txid or case-sensitive Solana signature. Use
+  the replacement txid after a Bitcoin fee bump. Empty results can mean the
+  deposit hasn't been seen yet. New matches are tracking-only, never payable.
+- Order details and transaction IDs are stored in app-private preferences,
+  excluded from backups. Reconnecting a wallet doesn't restore deleted data.
+  Automatic polling stops at delivery, refund, expiry, freeze or underfunding.
+  Never top up. For a frozen or underfunded order use **Rift support**;
+  a manual lookup can retrieve a later resolution. Refunds are in the source
+  asset and can be less than the deposit. Never share wallet secrets.
 
 ## Smarter swapping
 
@@ -77,13 +156,15 @@ No signing, payment, deposit or order creation is part of these checks.
 - **Explain quote** and `Explain fees` read the current Rift estimate from
   the swap screen, not an unquoted draft. **Explain this quote** is also
   available during optimal review. Answers use app data, not model output.
+- `Where is my swap?` explains the newest saved order. It uses the local
+  status, not a model prediction, and never sends addresses to the model.
 - Gemini Nano uses ML Kit's on-device structured output (experimental, KSP).
   Devices with AICore, a ready model and structured output support can also
   interpret questions such as `How much SOL would I get for 100 USDC on Base?`.
   A download is optional and user-initiated. Simple commands work without
   a model. The emulator is not evidence of on-device AI availability. Unknown
   assets, ambiguous chains, unsupported precision and payment requests fail
-  closed. No dollar conversions or addresses in prompts.
+  closed. No dollar conversions or addresses in swap requests.
 - **Review best route** compares successful, distinct live candidates for
   the same input. Estimates include route costs. The best-rate gap is versus
   the next estimate, not a guaranteed saving. Price impact compares output
@@ -105,27 +186,72 @@ No signing, payment, deposit or order creation is part of these checks.
 Test Nano availability, downloads, inference, QR capture and background alerts
 on supported physical hardware before release.
 
+## Practice and markets
+
+Open **Ask Swappy** on Swap. The following examples work without a model.
+
+- **Practice** opens an offline trade lab. Try `Practice 25 USDC` or
+  `What if SOL drops 10%?`. Change the amount and price move to see the
+  result and break-even move before exit costs. The example assumes $1 per
+  USDC, $50 per SOL, a $1 route cost and a separate $0.50 wallet fee. Three
+  questions cover costs, gas and the receiving network. Practice never
+  requests a quote, opens a wallet, changes the swap or moves funds.
+- **Strategy Lab** compares one buy with four equal buys over 1W, 1M or 1Y.
+  Try `Backtest $500 of SOL this month` or `Backtest it this week` after
+  discussing a market. Each buy uses the first Coinbase sample at or after
+  its scheduled time. Returns and peak-to-trough drawdowns include idle cash
+  and $0.50 per buy, but not exit costs or slippage. Gaps or stale data can
+  prevent a comparison. This is a simulation, not a forecast.
+- **Paper trade** starts with $10,000 in virtual cash. `Paper trade BTC` or
+  `Paper buy $100 of ETH` opens a preview. Confirm a buy or sell all of one
+  holding using a fresh reference price and a $0.50 fee. Missing prices hide
+  the total. Trades persist in a separate local ledger. Resetting it has no
+  effect on orders or wallets. Neither Lab mode requests a Rift quote,
+  creates an order, connects a wallet or signs a transaction.
+- **Market pulse** shows BTC, ETH, SOL, BNB, USDC and USDT over 1D or 1W.
+  Try `Compare BTC and SOL this week`, then `Which had the biggest dip?`.
+  Change compares endpoints, range divides the high-low spread by the first
+  price, and biggest dip measures the largest fall from a peak to a later
+  sample. Missing or stale markets prevent a ranking. Tap a market and drag
+  across the chart to inspect samples. Coinbase receives the symbol and
+  period, not your question or wallet. History is cached in memory for five
+  minutes. These USD prices are not executable Rift quotes.
+- **Ask a follow-up** keeps one market or comparison in the editor. With SOL
+  selected, try `Compare it with BTC` or `Alert me below $50`. **Swap example**
+  just fills the editor. After preparing a swap draft, **Change amount** lets
+  you say `Make it 25` without changing either network. Review the new draft
+  before **Get live quote**. Tap the topic to forget it or close Swappy.
+- **Alerts**: `Alert me when ETH falls below $2,000` and `Base gas below
+  1 gwei` open editable previews. Review the units and direction, then
+  explicitly save. Targets are inclusive and one-time, not crossing rules:
+  if already met, the next check can trigger them. Tap the bell to review
+  or remove local price alerts. Price checks use current Coinbase USD rates,
+  not chart samples. Like gas alerts, they run about once a minute in the
+  foreground and request 15-minute WorkManager checks when connected.
+  Android can delay checks and miss brief moves. Banners require notification
+  permission. Alerts never request quotes or initiate trades.
+
+For open-ended teaching questions, an available on-device model can select
+a chart metric or a lesson. App code fixes the markets and period, validates
+drafts and computes the figures. Alert targets never go to the model.
+
 ## Scope
 
 - Choose from 12 registered asset/network combinations across Ethereum, Base,
   Arbitrum, Bitcoin, Solana and BNB Chain. Input is a decimal string. Values
   with excess precision are rejected rather than rounded for a quote.
-- The Rift client queues fast and optimal `POST /quote` requests at least
-  1.05 seconds apart. Editing invalidates old results. Tap **Route details**
+- The Rift client queues quotes, order creation, recovery and status checks
+  at least 1.05 seconds apart. Editing invalidates old results. Tap **Route details**
   for venue steps or **Review best route** to request an optimal estimate.
   A shortened display amount does not replace the full review value.
 - The star saves only the directed pair on the device, never amounts or
   addresses. Changing the sending asset clears the input.
-- EVM and Solana connections are for viewing public accounts and balances. The app does
-  not ask for keys, sign messages or transactions, create orders, submit
-  deposits or pass wallet addresses to Rift.
+- The app never asks for keys or recovery phrases. Only external wallets
+  sign transactions. Bitcoin does not have an in-app signing integration.
 
 Use the official [Solana Mobile fake wallet](https://github.com/solana-mobile/mobile-wallet-adapter/releases)
-only on development emulators. The GitHub project identity is not a verified
-Android App Link. Before real-wallet testing, use an owned HTTPS origin with
-Digital Asset Links for the correct package and signing certificate. Validate
-approval, refusal, app switching, timeout and disconnection on a physical phone.
-Bitcoin currently supports quotes, not wallet connections.
+only on development emulators. Validate approval, refusal, app switching,
+timeout and disconnection on a physical phone before release.
 
 Fredoka is distributed under the SIL Open Font Licence (`Fredoka-OFL.txt`).
 The token, chain, wallet and venue artwork comes from Swapper's iPhone catalogue,
