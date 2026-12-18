@@ -3,36 +3,44 @@ import SwiftUI
 struct SwappyView: View {
     private enum Reply: Identifiable {
         case about, help(String), ready(SwapDraft, String)
+        case pulse(PulseQuery, String), practice(TradeLesson, String, PracticeTrade = PracticeTrade())
+        case lab(LabQuery)
+        case price(Asset, PriceAlert.Direction, String), gas(FeeNetwork, String)
 
         var id: String {
             switch self {
             case .about: "How I work"
             case .help: "One more detail"
             case .ready: "Draft ready!"
+            case .pulse: "Market pulse"
+            case .practice: "Trade lab"
+            case .lab: "Strategy Lab"
+            case .price: "Price alerts"
+            case .gas: "Gas tracker"
             }
         }
 
         var avatar: String {
             switch self {
-            case .about: "SwappyHello"
             case .help: "SwappyHelp"
             case .ready: "SwappyReady"
+            default: "SwappyHello"
             }
         }
 
         var caption: String {
             switch self {
-            case .about: Swappy.status
             case .help: "No quote requested"
             case .ready(_, let engine): engine + " · On device"
+            default: Swappy.status
             }
         }
 
         var height: CGFloat {
             switch self {
-            case .about: 485
             case .help: 345
-            case .ready: 535
+            case .ready: 575
+            default: 550
             }
         }
     }
@@ -46,6 +54,12 @@ struct SwappyView: View {
         "Swap 0.01 ETH on Base to BTC on Bitcoin"
     ]
 
+    private static let questions = [
+        ("chart.xyaxis.line", "Compare BTC and SOL this week"),
+        ("bell.fill", "Alert me when ETH falls below $2,000"),
+        ("fuelpump.fill", "Base gas below 1 gwei")
+    ]
+
     @ObservedObject var viewModel: SwapViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scene
@@ -56,6 +70,7 @@ struct SwappyView: View {
     @State private var question: SwappyQuestion?
     @State private var voice = false
     @State private var accepted: SwapDraft?
+    @State private var topic: SwappyTopic?
     @State private var first = 0
     @FocusState private var editing: Bool
 
@@ -67,24 +82,70 @@ struct SwappyView: View {
                     hero
                     composer
                     HStack(spacing: 12) {
+                        Button {
+                            editing = false
+                            reply = .pulse(PulseQuery(), "Market overview")
+                        } label: {
+                            Label("Market pulse", systemImage: "chart.xyaxis.line").frame(maxWidth: .infinity, minHeight: 48)
+                                .brutalCard(fill: Palette.lime, radius: 16, shadow: 3)
+                        }.accessibilityIdentifier("swappy-pulse")
+                        Button {
+                            editing = false
+                            reply = .practice(.costs, "Trade lab")
+                        } label: {
+                            Label("Practice", systemImage: "graduationcap.fill").frame(maxWidth: .infinity, minHeight: 48)
+                                .brutalCard(fill: Palette.pink, radius: 16, shadow: 3)
+                        }.accessibilityIdentifier("swappy-practice")
+                    }.font(.display(16)).disabled(submitting)
+                    HStack(spacing: 12) {
                         shortcut("My portfolio", .portfolio, Palette.yellow)
                         shortcut("Explain quote", .quote, Palette.mint)
                     }.disabled(submitting)
+                    Button {
+                        editing = false
+                        reply = .lab(LabQuery())
+                    } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: "chart.line.uptrend.xyaxis").font(.headline)
+                            Text("Strategy Lab").font(.display(18))
+                            Spacer(minLength: 4)
+                            Text("SIM ONLY").font(.mono(11)).padding(6).brutalCard(fill: Palette.lime, radius: 9, shadow: 1)
+                            Image(systemName: "arrow.up.right").font(.headline)
+                        }.padding(.horizontal, 14).frame(minHeight: 52).brutalCard(fill: .white, radius: 16, shadow: 3)
+                    }.disabled(submitting).accessibilityIdentifier("swappy-lab")
                     picks(proxy)
-                    Label("Your words stay on this device. Only the pair and amount go to Rift when you ask for a quote.",
+                    Label("Your words stay here. Charts use Coinbase. Only a quote request sends the pair and amount to Rift.",
                           systemImage: "lock.fill")
                         .font(.footnote.weight(.medium)).foregroundStyle(Palette.muted).padding(.top, 4)
                 }.padding(.horizontal, 21).padding(.top, 10).padding(.bottom, 26)
                     .frame(maxWidth: 580).frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
+            .onChange(of: topic) { _, _ in proxy.scrollTo("top", anchor: .top) }
             .background(PaperBackground().ignoresSafeArea())
         }
         .foregroundStyle(Palette.ink).tint(Palette.ink).buttonStyle(.plain)
         .sheet(item: $reply, onDismiss: {
             if let accepted { viewModel.useDraft(accepted); dismiss() }
         }) { response in
-            popup(response)
+            switch response {
+            case .lab(let query):
+                StrategyLabView(initial: query)
+            case .pulse(let query, let engine):
+                MarketPulseView(query: query, engine: engine) { value in
+                    topic = value.assets.count <= 2 ? .market(value) : nil
+                } followUp: { example in
+                    text = example
+                    reply = nil
+                }
+            case .practice(let lesson, let engine, let trade):
+                TradePracticeView(start: lesson, engine: engine, initial: trade)
+            case let .price(asset, direction, target):
+                PriceAlertsView(initial: MarketPair(fromId: asset.id, toId: nil), target: target, direction: direction)
+            case let .gas(network, target):
+                GasView(initial: network, target: target)
+            default: popup(response)
+            }
         }
         .sheet(item: $question) { value in
             SwappyInsights(question: value, viewModel: viewModel)
@@ -96,9 +157,24 @@ struct SwappyView: View {
         .task(id: submitting) {
             guard submitting else { return }
             do {
-                let response = try await Swappy.prepare(text)
-                guard !Task.isCancelled else { return }
-                reply = .ready(response.draft, response.engine)
+                if let request = CoachRequest.parse(text, topic: topic) {
+                    let response = try await Swappy.coach(request)
+                    guard !Task.isCancelled else { return }
+                    switch response.action {
+                    case .pulse(let query): reply = .pulse(query, response.engine)
+                    case .practice(let lesson, let trade): reply = .practice(lesson, response.engine, trade)
+                    case .lab(let query): reply = .lab(query)
+                    case .price(let asset, let direction, let target): reply = .price(asset, direction, target)
+                    case .gas(let network, let target): reply = .gas(network, target)
+                    case .resize(let draft): showDraft(draft, engine: response.engine)
+                    case .help(let message): reply = .help(message)
+                    }
+                } else {
+                    topic = nil
+                    let response = try await Swappy.prepare(text)
+                    guard !Task.isCancelled else { return }
+                    showDraft(response.draft, engine: response.engine)
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 reply = .help(error.localizedDescription)
@@ -107,8 +183,13 @@ struct SwappyView: View {
         }
     }
 
+    private func showDraft(_ draft: SwapDraft, engine: String) {
+        topic = .draft(draft)
+        reply = .ready(draft, engine)
+    }
+
     private var header: some View {
-        HStack(spacing: 13) {
+        HStack(spacing: 10) {
             Button { dismiss() } label: {
                 Image(systemName: "arrow.left").font(.headline.bold()).frame(width: 44, height: 44)
                     .brutalCard(fill: Palette.cream, radius: 22, shadow: 3)
@@ -118,10 +199,18 @@ struct SwappyView: View {
             Spacer(minLength: 0)
             Button {
                 editing = false
+                reply = .price(PulseQuery.supported[0], .above, "")
+            } label: {
+                Image(systemName: "bell.fill").font(.headline).frame(width: 44, height: 44)
+                    .brutalCard(fill: Palette.cream, radius: 22, shadow: 2)
+            }.accessibilityLabel("Price alerts").accessibilityIdentifier("swappy-alerts").disabled(submitting)
+            Button {
+                editing = false
                 reply = .about
             } label: {
                 Label("On device", systemImage: "lock.fill").font(.display(14))
-                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .lineLimit(1).minimumScaleFactor(0.8).fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 10).padding(.vertical, 8)
                     .brutalCard(fill: Palette.mint, radius: 20, shadow: 2)
                     .frame(minHeight: 44).contentShape(Rectangle())
             }.disabled(submitting).accessibilityHint("How Swappy works").accessibilityIdentifier("swappy-about")
@@ -140,7 +229,7 @@ struct SwappyView: View {
                 .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
             let attentive = editing || submitting
             Image(attentive ? "SwappyThink" : "SwappyHello").resizable().scaledToFit()
-                .frame(maxWidth: 155, maxHeight: 130).accessibilityHidden(true)
+                .frame(maxWidth: 140, maxHeight: 110).accessibilityHidden(true)
                 .rotationEffect(.degrees(attentive ? -6 : 0))
                 .animation(reduced ? nil : .easeOut(duration: 0.2), value: attentive)
         }
@@ -149,10 +238,19 @@ struct SwappyView: View {
     private var composer: some View {
         let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let intent = SwappyQuestion.parse(text)
-        let label = empty ? "Use this example" : intent == nil ? "Prepare draft" : "Ask Swappy"
+        let example = topic?.example ?? SwappyRequest.example
+        let asks = intent != nil || CoachRequest.parse(text, topic: topic) != nil
+        let label = empty ? "Use this example" : asks ? "Ask Swappy" : "Prepare draft"
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Label("YOUR REQUEST", systemImage: "pencil").font(.mono(13)).tracking(1)
+                if let topic {
+                    Button { self.topic = nil } label: {
+                        Label(topic.label, systemImage: "xmark.circle.fill").font(.mono(12))
+                            .lineLimit(1).minimumScaleFactor(0.68).frame(minHeight: 44)
+                    }.accessibilityLabel("Forget \(topic.label)").accessibilityIdentifier("swappy-forget")
+                } else {
+                    Label("YOUR REQUEST", systemImage: "pencil").font(.mono(13)).tracking(1)
+                }
                 Spacer()
                 if editing {
                     Button("Done") { editing = false }.font(.display(15)).frame(minWidth: 44, minHeight: 44)
@@ -172,12 +270,12 @@ struct SwappyView: View {
             }.frame(minHeight: 44)
             ZStack(alignment: .topLeading) {
                 if text.isEmpty {
-                    Text(SwappyRequest.example).foregroundStyle(Palette.muted)
+                    Text(example).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true).allowsHitTesting(false).accessibilityHidden(true)
                 }
                 TextField("Swap or question", text: $text, prompt: Text(""), axis: .vertical)
                     .lineLimit(2...5).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .focused($editing).accessibilityHint(SwappyRequest.example)
+                    .focused($editing).accessibilityHint(example)
                     .accessibilityIdentifier("swappy-input")
             }
             .font(.system(size: 19, weight: .medium, design: .rounded))
@@ -185,17 +283,17 @@ struct SwappyView: View {
             .contentShape(Rectangle()).onTapGesture { editing = true }
             Button {
                 editing = false
-                if empty { text = SwappyRequest.example }
+                if empty { text = example }
                 else if let intent { question = intent }
                 else { submitting = true }
             } label: {
                 HStack {
                     if submitting { ProgressView().tint(Palette.ink) }
-                    Text(submitting ? "Reading your swap..." : label)
+                    Text(submitting ? "Reading your request..." : label)
                     if !submitting { Image(systemName: "arrow.right") }
                 }.frame(maxWidth: .infinity, minHeight: 28)
             }.buttonStyle(BrutalButtonStyle(fill: Palette.cyan, fontSize: 19))
-                .accessibilityIdentifier(empty ? "swappy-example" : intent == nil ? "swappy-prepare" : "swappy-ask")
+                .accessibilityIdentifier(empty ? "swappy-example" : asks ? "swappy-ask" : "swappy-prepare")
         }
         .disabled(submitting).padding(.horizontal, 17).padding(.top, 6).padding(.bottom, 19)
         .brutalCard(fill: .white, radius: 24, shadow: 5)
@@ -216,21 +314,24 @@ struct SwappyView: View {
             HStack {
                 Text("Quick picks").font(.display(22))
                 Spacer()
-                Button { first = (first + 3) % Self.examples.count } label: {
+                Button { first = (first + 3) % (Self.examples.count + Self.questions.count) } label: {
                     Label("More", systemImage: "arrow.clockwise").font(.display(15)).frame(minHeight: 44)
                 }.accessibilityIdentifier("swappy-more")
             }
             VStack(spacing: 0) {
                 ForEach(0..<3, id: \.self) { index in
-                    let example = Self.examples[first + index]
-                    if let draft = try? SwappyRequest(example).fallback() {
-                        if index > 0 { Divider().padding(.horizontal, 16) }
-                        Button {
-                            editing = false
-                            text = example
-                            withAnimation(reduced ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo("top", anchor: .top) }
-                        } label: {
-                            HStack(spacing: 12) {
+                    let example = first == 0 ? Self.questions[index].1 : Self.examples[(first + index) % Self.examples.count]
+                    if index > 0 { Divider().padding(.horizontal, 16) }
+                    Button {
+                        editing = false
+                        text = example
+                        withAnimation(reduced ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo("top", anchor: .top) }
+                    } label: {
+                        HStack(spacing: 12) {
+                            if first == 0 {
+                                Image(systemName: Self.questions[index].0).font(.headline).frame(width: 28)
+                                Text(example).font(.display(16)).multilineTextAlignment(.leading)
+                            } else if let draft = try? SwappyRequest(example).fallback() {
                                 HStack(spacing: -8) {
                                     TokenBadge(asset: draft.from, size: 31)
                                     TokenBadge(asset: draft.to, size: 31)
@@ -240,12 +341,12 @@ struct SwappyView: View {
                                     Text("\(draft.from.chainMeta.name) to \(draft.to.chainMeta.name)")
                                         .font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
                                 }
-                                Spacer(minLength: 0)
-                                Image(systemName: "arrow.up.right").font(.subheadline.bold()).frame(width: 30, height: 30)
-                                    .brutalCard(fill: [Palette.yellow, Palette.pink, Palette.cyan][index], radius: 15, shadow: 2)
-                            }.padding(.horizontal, 15).padding(.vertical, 12).contentShape(Rectangle())
-                        }.accessibilityLabel(example).accessibilityIdentifier("swappy-pick-\(index)")
-                    }
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "arrow.up.right").font(.subheadline.bold()).frame(width: 30, height: 30)
+                                .brutalCard(fill: [Palette.yellow, Palette.pink, Palette.cyan][index], radius: 15, shadow: 2)
+                        }.padding(.horizontal, 15).padding(.vertical, 12).contentShape(Rectangle())
+                    }.accessibilityLabel(example).accessibilityIdentifier("swappy-pick-\(index)")
                 }
             }.brutalCard(fill: .white, radius: 21, shadow: 4)
         }.disabled(submitting)
@@ -283,21 +384,31 @@ struct SwappyView: View {
                         .foregroundStyle(Palette.muted)
                     ActionButton(title: "Get live quote") { accepted = draft; reply = nil }
                         .accessibilityIdentifier("swappy-apply")
-                    Button("Edit request") { reply = nil }.font(.display(17))
-                        .frame(maxWidth: .infinity, minHeight: 44).accessibilityIdentifier("swappy-edit")
+                    HStack {
+                        Button("Edit request") { reply = nil }
+                            .frame(maxWidth: .infinity, minHeight: 44).accessibilityIdentifier("swappy-edit")
+                        Button("Change amount") { text = ""; reply = nil }
+                            .frame(maxWidth: .infinity, minHeight: 44).accessibilityIdentifier("swappy-resize")
+                    }.font(.display(16))
                 case .help(let message):
                     Text(message).padding(16).frame(maxWidth: .infinity, alignment: .leading)
                         .brutalCard(fill: .white, shadow: 3)
                     ActionButton(title: "Edit request", symbol: "pencil") { reply = nil }
                         .accessibilityIdentifier("swappy-edit")
-                    Button("Use an example instead") { text = SwappyRequest.example; reply = nil }
-                        .font(.display(17)).frame(maxWidth: .infinity, minHeight: 44)
+                    if CoachRequest.parse(text, topic: topic) == nil {
+                        Button("Use a swap example") { text = SwappyRequest.example; reply = nil }
+                            .font(.display(17)).frame(maxWidth: .infinity, minHeight: 44)
+                    }
                 case .about:
                     Text("Try “How much SOL do I own?”, “Show my stablecoins”, “Largest network” or “Explain fees”. Answers use app data, not model guesses.")
+                    Text("Ask about a market, then “Compare it with BTC” or “Alert me below $50”. Tap the topic to forget it. Closing Swappy clears context.")
+                    Text("Try “What if SOL drops 10%?” in Practice. It uses sample prices. On supported devices, AI helps select chart metrics and lessons. Swapper calculates every figure.")
+                    Text("Try “Backtest SOL this month” or “Paper trade BTC” in Strategy Lab. Your virtual portfolio stays separate from your wallet.")
                     Text("For a swap, include an amount, token symbols and their networks. Voice input is optional and stays on device.")
                     Text("Tap “Get live quote” to send only the pair and amount to Rift. I can't access keys, sign or send payments.")
                         .padding(16).brutalCard(fill: Palette.mint, shadow: 3)
                     ActionButton(title: "Got it", symbol: "checkmark") { reply = nil }
+                default: EmptyView()
                 }
             }.padding(.horizontal, 22).padding(.top, 28).padding(.bottom, 15)
         }

@@ -15,10 +15,14 @@ struct PriceAlertsView: View {
     @State private var permission: UNAuthorizationStatus?
     @State private var message: String?
     @FocusState private var typing: Bool
-    let swap: (SwapPair) -> Void
+    let swap: ((SwapPair) -> Void)?
+    private let preview: Bool
 
-    init(initial: MarketPair, swap: @escaping (SwapPair) -> Void) {
+    init(initial: MarketPair, target: String = "", direction: PriceAlert.Direction = .above, swap: ((SwapPair) -> Void)? = nil) {
         _selected = State(initialValue: initial)
+        _target = State(initialValue: target)
+        _direction = State(initialValue: direction)
+        preview = !target.isEmpty
         self.swap = swap
     }
 
@@ -29,6 +33,12 @@ struct PriceAlertsView: View {
     private var alert: PriceAlert? {
         guard let value = Amounts.canonical(target), MarketSnapshot.scaled(value) != nil else { return nil }
         return PriceAlert(id: UUID(), pair: selected, direction: direction, target: value)
+    }
+
+    private var reference: MarketRate? {
+        guard !market.failed, let snapshot = market.snapshot,
+              (0...90).contains(Date().timeIntervalSince(snapshot.checkedAt)) else { return nil }
+        return snapshot.rate(selected)
     }
 
     var body: some View {
@@ -48,14 +58,22 @@ struct PriceAlertsView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Palette.cream)
-            .navigationTitle("Price alerts").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(preview ? "Review price alert" : "Price alerts").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
         .tint(Palette.ink)
-        .task(id: scene) { permission = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
+        .task(id: scene) {
+            permission = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+            guard scene == .active else { return }
+            while !Task.isCancelled {
+                await market.refresh()
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            }
+        }
         .onChange(of: selected) { _, _ in target = ""; message = nil }
+        .onChange(of: direction) { _, _ in message = nil }
     }
 
     private var serverUpdates: some View {
@@ -77,6 +95,13 @@ struct PriceAlertsView: View {
 
     private var editor: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if preview && message == nil {
+                HStack(spacing: 10) {
+                    Image("SwappyThink").resizable().scaledToFit().frame(width: 58).accessibilityHidden(true)
+                    Text("Check the market and target. Nothing is saved until you confirm.")
+                        .font(.subheadline.weight(.semibold))
+                }
+            }
             Menu {
                 Section("USD markets") {
                     ForEach(MarketPair.usdMarkets) { asset in
@@ -100,7 +125,7 @@ struct PriceAlertsView: View {
                     Image(systemName: "chevron.down").font(.headline)
                 }.frame(minHeight: 44).contentShape(Rectangle())
             }.accessibilityIdentifier("alert-market")
-            if let rate = market.snapshot?.rate(selected), !market.failed {
+            if let rate = reference {
                 Text("1 \(selected.base?.ticker ?? "") ≈ \(rate.display) \(selected.counter?.ticker ?? "USD")")
                     .font(.mono(14)).accessibilityIdentifier("market-rate")
             } else if market.loading {
@@ -117,6 +142,7 @@ struct PriceAlertsView: View {
                     .keyboardType(.decimalPad).focused($typing)
                     .font(.display(23)).accessibilityIdentifier("alert-target")
                     .onChange(of: target) { _, value in
+                        if !value.isEmpty { message = nil }
                         if locale.decimalSeparator == "," { target = value.replacingOccurrences(of: ",", with: ".") }
                     }
                 if typing {
@@ -127,16 +153,22 @@ struct PriceAlertsView: View {
             }.brutalField()
             if !target.isEmpty && alert == nil {
                 Text("Enter a positive price with up to 18 decimals.").foregroundStyle(Palette.danger).font(.footnote.bold())
+            } else if let alert, let reference, alert.meetsTarget(reference) {
+                Text("This price already meets your target. The alert could fire on the next check.")
+                    .foregroundStyle(Palette.danger).font(.footnote.bold()).accessibilityIdentifier("price-already-met")
             }
             ActionButton(title: "Set one-time alert", symbol: "bell.fill") {
-                guard let alert else { return }
+                guard let alert, reference != nil else {
+                    message = "Refresh the price and try again."
+                    return
+                }
                 typing = false
                 if market.add(alert) {
                     target = ""
-                    message = "Saved. Checks start with the next price update."
+                    message = "Saved. See My alerts for its status."
                 } else { message = "You're already watching that target." }
             }
-            .disabled(alert == nil || market.failed || market.snapshot?.rate(selected) == nil)
+            .disabled(alert == nil || reference == nil)
             .accessibilityIdentifier("save-alert")
             if let message { Text(message).font(.footnote.bold()) }
             Text("Save a pair on Swap to watch its rate here. Only distinct, supported currencies are available.")
@@ -173,7 +205,7 @@ struct PriceAlertsView: View {
                 } else {
                     Text("Watching").font(.footnote.bold())
                 }
-                if let to = item.pair.toId {
+                if let to = item.pair.toId, let swap {
                     Button("Open pair") {
                         dismiss()
                         swap(SwapPair(fromId: item.pair.fromId, toId: to))

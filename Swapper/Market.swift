@@ -266,8 +266,12 @@ struct PriceAlert: Codable, Identifiable {
     var summary: String { "\(pair.label) \(direction.rawValue.lowercased()) \(target)" }
 
     func matches(_ prices: MarketSnapshot) -> Bool {
-        guard triggeredAt == nil, prices.checkedAt >= createdAt, let rate = prices.rate(pair),
-              let limit = MarketSnapshot.scaled(target) else { return false }
+        guard triggeredAt == nil, prices.checkedAt >= createdAt, let rate = prices.rate(pair) else { return false }
+        return meetsTarget(rate)
+    }
+
+    func meetsTarget(_ rate: MarketRate) -> Bool {
+        guard let limit = MarketSnapshot.scaled(target) else { return false }
         let current = rate.numerator * BigUInt(10).power(18)
         let threshold = limit * rate.denominator
         return direction == .above ? current >= threshold : current <= threshold

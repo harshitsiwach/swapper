@@ -36,7 +36,7 @@ branch; the React/Vite client is on `web`. No WebView or JS build is needed.
   with the system model ready, guided extraction supports questions such as
   `How much SOL would I get for 100 USDC on Base?`. On iOS 17+, simple local
   commands also work without a model. Use tickers and specify networks for
-  ambiguous tokens. No dollar conversions or addresses in prompts. Only
+  ambiguous tokens. No dollar conversions or addresses in swap requests. Only
   built-in assets with known source precision are eligible.
 - **Review swap** requests Rift's optional diagnostics only for optimal quotes.
   Compare distinct successful estimates for the same input, not graph rankings.
@@ -62,6 +62,49 @@ fallback and notification delivery on a signed physical phone. Simulators
 exercise the local command path, not model quality. Set `TEST_RUNNER_LIVE_RATES=1`
 for public fee provider checks or `TEST_RUNNER_LIVE_LOCAL_MODEL=1` on a supported
 physical iPhone for a structured extraction check.
+
+## Practice and markets
+
+Open **Ask Swappy** on Swap. The following examples work without a model.
+
+- **Practice** opens an offline trade lab. Try `Practice 25 USDC` or
+  `What if SOL drops 10%?`. Change the amount and price move to see the
+  result and break-even move before exit costs. The example assumes $1 per
+  USDC, $50 per SOL, a $1 route cost and a separate $0.50 wallet fee. Three
+  questions cover costs, gas and the receiving network. Practice never
+  requests a quote, opens a wallet, changes the swap or moves funds.
+- **Strategy Lab** compares one buy with four equal buys over 1W, 1M or 1Y.
+  Try `Backtest $500 of SOL this month` or `Backtest it this week` after
+  discussing a market. Each buy uses the first Coinbase sample at or after
+  its scheduled time. Returns and peak-to-trough drawdowns include idle cash
+  and $0.50 per buy, but not exit costs or slippage. Gaps or stale data can
+  prevent a comparison. This is a simulation, not a forecast.
+- **Paper trade** starts with $10,000 in virtual cash. `Paper trade BTC` or
+  `Paper buy $100 of ETH` opens a preview. Confirm a buy or sell all of one
+  holding using a fresh reference price and a $0.50 fee. Missing prices hide
+  the total. Trades persist in a separate local ledger. Resetting it has no
+  effect on orders or wallets. Neither Lab mode requests a Rift quote,
+  creates an order, connects a wallet or signs a transaction.
+- **Market pulse** shows BTC, ETH, SOL, BNB, USDC and USDT over 1D or 1W.
+  Try `Compare BTC and SOL this week`, then `Which had the biggest dip?`.
+  Change compares endpoints, range divides the high-low spread by the first
+  price, and biggest dip measures the largest fall from a peak to a later
+  sample. Missing or stale markets prevent a ranking. The charts use sampled
+  Coinbase USD prices, not executable Rift quotes.
+- **Ask a follow-up** keeps one market or comparison in the editor. With SOL
+  selected, try `Compare it with BTC` or `Alert me below $50`. **Swap example**
+  just fills the editor. After preparing a swap draft, **Change amount** lets
+  you say `Make it 25` without changing either network. Review the new draft
+  before **Get live quote**. Tap the topic to forget it or close Swappy.
+- **Alerts**: `Alert me when ETH falls below $2,000` and `Base gas below
+  1 gwei` open editable previews. Review the units and direction, then
+  explicitly save. Targets are inclusive and one-time, not crossing rules:
+  if already met, the next check can trigger them. The bell opens price
+  alerts. Local checks can miss brief moves; notifications are optional.
+
+For open-ended teaching questions, an available on-device model can select
+a chart metric or a lesson. App code fixes the markets and period, validates
+drafts and computes the figures. Alert targets never go to the model.
 
 ## First swap tutorial
 

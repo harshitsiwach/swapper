@@ -103,16 +103,25 @@ struct GasView: View {
     @State private var selected: FeeNetwork?
     @State private var input = ""
     @State private var permission: String?
+    private let initial: FeeNetwork?
+    private var networks: [FeeNetwork] { initial.map { [$0] } ?? FeeNetwork.all }
+
+    init(initial: FeeNetwork? = nil, target: String = "") {
+        self.initial = initial
+        _selected = State(initialValue: initial)
+        _input = State(initialValue: target)
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Tap a network to set a one-time alert at or below your target.")
+                    Text(initial == nil ? "Tap a network to set a one-time alert at or below your target." :
+                            "Review this one-time target. Nothing is saved until you confirm.")
                         .font(.headline)
                     Text("Rates, not total fees. EVM gas per unit, Bitcoin ~30 min rate, Solana median recent priority fee per compute unit.")
                         .font(.footnote).foregroundStyle(Palette.muted)
-                    ForEach(FeeNetwork.all) { network in
+                    ForEach(networks) { network in
                         VStack(alignment: .leading, spacing: 8) {
                             Button {
                                 selected = selected == network ? nil : network
@@ -142,13 +151,20 @@ struct GasView: View {
                                     .keyboardType(.decimalPad).brutalField().accessibilityIdentifier("gas-limit")
                                 let limit = network.threshold(input.replacingOccurrences(of: ",", with: "."))
                                 if !input.isEmpty && limit == nil { Text("Enter a positive rate in \(network.unit).").font(.footnote) }
+                                if let limit, let sample = gas.samples[network.id], sample.value <= limit,
+                                   (0...90).contains(Date().timeIntervalSince(sample.time)) {
+                                    Text("This rate already meets your target. The alert could fire on the next check.")
+                                        .font(.footnote.bold()).foregroundStyle(Palette.danger)
+                                        .accessibilityIdentifier("gas-already-met")
+                                }
                                 HStack {
-                                    Button("Set alert") {
+                                    Button(gas.watches[network.id] == nil ? "Set alert" : "Replace alert") {
                                         guard let limit else { return }
                                         gas.set(network, limit: limit)
                                         selected = nil
                                         Task { await gas.refresh([network]) }
                                     }.buttonStyle(.brutal(fill: Palette.cyan)).disabled(limit == nil)
+                                        .accessibilityIdentifier("save-gas-alert")
                                     if gas.watches[network.id] != nil {
                                         Button("Remove") { gas.set(network, limit: nil); selected = nil }.buttonStyle(.brutal())
                                     }
@@ -167,13 +183,13 @@ struct GasView: View {
                     if let permission { Text(permission).font(.footnote) }
                 }.padding(20)
             }
-            .refreshable { await gas.refresh(FeeNetwork.all) }
-            .background(Palette.cream).navigationTitle("Gas tracker").navigationBarTitleDisplayMode(.inline)
+            .refreshable { await gas.refresh(networks) }
+            .background(Palette.cream).navigationTitle(initial == nil ? "Gas tracker" : "Review gas alert").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
             .task(id: scene) {
                 guard scene == .active else { return }
                 while !Task.isCancelled {
-                    await gas.refresh(FeeNetwork.all)
+                    await gas.refresh(networks)
                     do { try await Task.sleep(for: .seconds(60)) } catch { break }
                 }
             }

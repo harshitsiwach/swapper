@@ -50,3 +50,16 @@ Swappy reuses PortfolioScope for explicit, privacy-gated balance checks.
 Explanations read existing quotes and recorded order status, not model
 predictions. Voice uses optional on-device English recognition and an editable
 transcript. Simulator testing exercises the keyboard fallback only.
+
+Swappy keeps one in-memory market or draft topic. Market pulse uses the 1D
+and 1W Coinbase history and fresh references, not Rift quotes. The optional
+model can choose a chart metric or teaching topic, never alert thresholds.
+Trade lab uses fixed offline examples only. Price and gas requests open the
+existing alert editors for explicit confirmation. Recheck the practice,
+market follow-up and draft-resize UI tests when changing these boundaries.
+
+Strategy Lab additionally uses sampled Coinbase history for 1W/1M/1Y
+backtests and fresh references for its separate virtual ledger. Starting cash
+is $10,000, each buy or sale costs $0.50, and no partial total or leverage is
+allowed. Swappy may open a simulation, never confirm a paper or live trade.
+Keep the Strategy Lab preview UI test isolated from the live swap draft.

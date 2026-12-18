@@ -107,6 +107,7 @@ struct SettingsView: View {
             Button("Clear data", role: .destructive) {
                 guard store.activeOrder == nil else { return }
                 store.resetAll()
+                UserDefaults.standard.removeObject(forKey: PaperBook.key)
                 gas.clear()
                 market.removeAll()
                 walletStore.forgetBitcoinAddresses()
@@ -117,7 +118,7 @@ struct SettingsView: View {
                 model.invalidate()
             }
         } message: {
-            Text("Clears and pauses value history, resets the watchlist and removes orders, awards, XP, pairs, contacts, favorites, alerts and custom assets. Wallets stay connected.")
+            Text("Clears and pauses value history, resets the watchlist and removes paper trades, orders, awards, XP, pairs, contacts, favorites, alerts and custom assets. Wallets stay connected.")
         }
         .alert("Couldn't clear portfolio history", isPresented: $clearFailed) {
             Button("Try again") { eraseHistory() }

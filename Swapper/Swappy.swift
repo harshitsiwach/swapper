@@ -96,6 +96,13 @@ private struct ExtractedSwap {
     @Guide(description: "The exact decimal input token quantity as written, without a symbol.")
     var amount: String
 }
+
+@available(iOS 26.0, *)
+@Generable
+private struct CoachFocus {
+    @Guide(description: "One lowercase topic from the provided choices, without punctuation.")
+    var topic: String
+}
 #endif
 
 enum Swappy {
@@ -123,6 +130,21 @@ enum Swappy {
         }
         #endif
         return "Local commands · On device"
+    }
+
+    static func coach(_ request: CoachRequest) async throws -> (action: CoachAction, engine: String) {
+        #if canImport(FoundationModels) && !targetEnvironment(simulator)
+        if #available(iOS 26.0, *), let prompt = request.prompt, case .available = SystemLanguageModel.default.availability {
+            let session = LanguageModelSession(model: SystemLanguageModel.default)
+            if let result = try? await session.respond(to: prompt, generating: CoachFocus.self).content,
+               let focus = request.focused(result.topic) {
+                try Task.checkCancellation()
+                return (focus, "Apple Intelligence")
+            }
+        }
+        #endif
+        try Task.checkCancellation()
+        return (request.action, "Local commands")
     }
 
     static func prepare(_ input: String) async throws -> (draft: SwapDraft, engine: String) {

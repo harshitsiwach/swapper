@@ -18,6 +18,149 @@ final class SwapUITests: XCTestCase {
     }
 
     @MainActor
+    private func openCoach(_ app: XCUIApplication) {
+        let ask = app.buttons["ask-swappy"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 6))
+        if !ask.isHittable { app.swipeUp() }
+        ask.tap()
+        XCTAssertTrue(app.buttons["swappy-pulse"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testStrategyLabAndPaperPreviewStaySeparateFromSwap() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["LIVE_QUOTE"] == "1")
+        let app = launch()
+        let amount = app.textFields["send-amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 6))
+        let original = amount.value as? String
+        openCoach(app)
+        app.buttons["swappy-lab"].tap()
+        XCTAssertTrue(app.staticTexts["lab-result"].waitForExistence(timeout: 18))
+        capture("Strategy Lab")
+        app.buttons["lab-1W"].tap()
+        XCTAssertTrue(app.buttons["lab-1W"].wait(for: \.isSelected, toEqual: true, timeout: 4))
+        XCTAssertTrue(app.staticTexts["lab-result"].waitForExistence(timeout: 18))
+        app.buttons["lab-Paper trade"].tap()
+        let buy = app.buttons["paper-buy"]
+        XCTAssertTrue(buy.waitForExistence(timeout: 16))
+        let cash = app.staticTexts["paper-cash"].label
+        capture("Paper desk")
+        if !buy.isHittable { app.swipeUp() }
+        buy.tap()
+        XCTAssertTrue(app.buttons["Record paper trade"].waitForExistence(timeout: 4))
+        app.buttons["Cancel"].tap()
+        XCTAssertEqual(app.staticTexts["paper-cash"].label, cash)
+        XCTAssertFalse(app.buttons["swappy-apply"].exists)
+        app.buttons["lab-close"].tap()
+        XCTAssertTrue(buy.waitForNonExistence(timeout: 4))
+        app.buttons["Back to swap"].tap()
+        XCTAssertTrue(amount.waitForExistence(timeout: 4))
+        XCTAssertEqual(amount.value as? String, original)
+    }
+
+    @MainActor
+    func testPracticeAndAlertPreviewsDoNotTouchSwap() throws {
+        let app = launch()
+        let amount = app.textFields["send-amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 6))
+        let original = try XCTUnwrap(amount.value as? String)
+        openCoach(app)
+        capture("Coach home")
+        app.buttons["swappy-practice"].tap()
+        XCTAssertTrue(app.buttons["practice-+10%"].waitForExistence(timeout: 4))
+        app.buttons["practice-+10%"].tap()
+        XCTAssertTrue(app.staticTexts["practice-pnl"].wait(for: \.label, toEqual: "+$8.40", timeout: 4))
+        capture("Trade lab")
+        app.buttons["practice-choice-0"].tap()
+        XCTAssertTrue(app.staticTexts["practice-feedback"].wait(for: \.isHittable, toEqual: true, timeout: 3))
+        XCTAssertFalse(app.buttons["practice-next"].exists)
+        app.buttons["practice-choice-1"].tap()
+        XCTAssertTrue(app.buttons["practice-next"].wait(for: \.isHittable, toEqual: true, timeout: 3))
+        XCTAssertFalse(app.buttons["swappy-apply"].exists)
+        capture("Practice explanation")
+        app.buttons["practice-close"].tap()
+        XCTAssertTrue(app.buttons["practice-close"].waitForNonExistence(timeout: 4))
+        let field = app.descendants(matching: .any)["swappy-input"]
+        field.tap()
+        field.typeText("What if SOL drops 10 percent?")
+        app.buttons["swappy-ask"].tap()
+        XCTAssertTrue(app.staticTexts["practice-pnl"].wait(for: \.label, toEqual: "-$11.40", timeout: 4))
+        XCTAssertFalse(app.buttons["swappy-apply"].exists)
+        app.buttons["practice-close"].tap()
+        XCTAssertTrue(app.buttons["practice-close"].waitForNonExistence(timeout: 4))
+        app.buttons["swappy-clear"].tap()
+        field.tap()
+        field.typeText("Alert me when ETH falls below $2,000")
+        app.buttons["swappy-ask"].tap()
+        let target = app.textFields["alert-target"]
+        XCTAssertTrue(target.waitForExistence(timeout: 4))
+        XCTAssertEqual(target.value as? String, "2000")
+        XCTAssertTrue(app.buttons["At or below"].isSelected)
+        XCTAssertFalse(app.buttons["swappy-apply"].exists)
+        capture("Price preview")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(target.waitForNonExistence(timeout: 4))
+        app.buttons["swappy-clear"].tap()
+        field.tap()
+        field.typeText("Base gas below 0.1 gwei")
+        app.buttons["swappy-ask"].tap()
+        let limit = app.textFields["gas-limit"]
+        XCTAssertTrue(limit.waitForExistence(timeout: 4))
+        XCTAssertEqual(limit.value as? String, "0.1")
+        capture("Gas preview")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(limit.waitForNonExistence(timeout: 4))
+        app.buttons["Back to swap"].tap()
+        XCTAssertTrue(amount.waitForExistence(timeout: 4))
+        XCTAssertEqual(amount.value as? String, original)
+    }
+
+    @MainActor
+    func testMarketFollowUpAndDraftResizeRequireSeparateQuoteTap() {
+        let app = launch()
+        openCoach(app)
+        app.buttons["swappy-pulse"].tap()
+        let sol = app.buttons["pulse-SOL"]
+        XCTAssertTrue(sol.waitForExistence(timeout: 22))
+        capture("Market pulse")
+        sol.tap()
+        let follow = app.buttons["pulse-follow-up"]
+        XCTAssertTrue(follow.waitForExistence(timeout: 18))
+        XCTAssertTrue(app.buttons["pulse-Biggest dip"].waitForExistence(timeout: 18))
+        app.buttons["pulse-Biggest dip"].tap()
+        XCTAssertTrue(app.buttons["pulse-Biggest dip"].wait(for: \.isSelected, toEqual: true, timeout: 3))
+        capture("Market detail")
+        if !follow.isHittable { app.swipeUp() }
+        follow.tap()
+        XCTAssertTrue(app.buttons["swappy-forget"].waitForExistence(timeout: 4))
+        XCTAssertTrue(follow.waitForNonExistence(timeout: 4))
+        app.buttons["swappy-example"].tap()
+        app.buttons["swappy-ask"].tap()
+        XCTAssertTrue(app.buttons["pulse-1W"].waitForExistence(timeout: 10))
+        app.buttons["pulse-1W"].tap()
+        XCTAssertTrue(app.buttons["pulse-Range"].waitForExistence(timeout: 22))
+        app.buttons["pulse-Range"].tap()
+        XCTAssertTrue(app.buttons["pulse-Range"].wait(for: \.isSelected, toEqual: true, timeout: 3))
+        XCTAssertTrue(app.staticTexts["SOL vs BTC"].exists)
+        capture("Market comparison")
+        app.buttons["pulse-close"].tap()
+        XCTAssertTrue(app.buttons["pulse-close"].waitForNonExistence(timeout: 4))
+        app.buttons["swappy-clear"].tap()
+        app.buttons["swappy-forget"].tap()
+        app.buttons["swappy-example"].tap()
+        app.buttons["swappy-prepare"].tap()
+        XCTAssertTrue(app.buttons["swappy-resize"].waitForExistence(timeout: 15))
+        app.buttons["swappy-resize"].tap()
+        XCTAssertTrue(app.buttons["swappy-resize"].waitForNonExistence(timeout: 4))
+        app.buttons["swappy-example"].tap()
+        app.buttons["swappy-ask"].tap()
+        XCTAssertTrue(app.staticTexts["25 USDC"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["swappy-apply"].exists)
+        XCTAssertFalse(app.buttons["Create order"].exists)
+        capture("Changed amount")
+    }
+
+    @MainActor
     func testSwappyReadOnlyToolsLeaveTheDraftAlone() {
         let app = launch()
         let ask = app.buttons["ask-swappy"]
