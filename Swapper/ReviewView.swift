@@ -152,14 +152,18 @@ struct ReviewView: View {
 
     private func submit(_ quote: QuoteResponse) {
         guard !creating else { return }
+        let recipient = destination, returnAddress = refund
         creating = true
         focused = false
         error = nil
         Task {
             defer { creating = false }
             do {
-                let local = try await viewModel.createOrder(reviewedID: quote.id, toAddress: destination,
-                                                            refundAddress: refund.isEmpty ? nil : refund)
+                guard quote == viewModel.quote, destination == recipient, refund == returnAddress else {
+                    throw RiftError.decoding("The quote or addresses changed. Review your swap again.")
+                }
+                let local = try await viewModel.createOrder(reviewedID: quote.id, toAddress: recipient,
+                                                            refundAddress: returnAddress.isEmpty ? nil : returnAddress)
                 onCreated(local)
                 dismiss()
             } catch { self.error = (error as? RiftError) ?? .network(error.localizedDescription) }

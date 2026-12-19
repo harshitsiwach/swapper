@@ -61,11 +61,14 @@ private struct PulseRatio: Comparable {
 struct PulseReading {
     let asset: Asset
     let points: [ValuePoint]
+    let historyChecked: Date
     let first, last, low, high: ValuePoint
     private let dip: PulseRatio
 
-    init?(asset: Asset, history: [ValuePoint], current: ValuePoint, period: HistoryPeriod, now: Date) {
+    init?(asset: Asset, history: [ValuePoint], current: ValuePoint, period: HistoryPeriod, now: Date, historyChecked: Date? = nil) {
+        self.historyChecked = historyChecked ?? now
         guard let start = history.first, let end = history.last, start.value > 0,
+              (0..<300).contains(now.timeIntervalSince(self.historyChecked)),
               current.value > 0, (0...90).contains(now.timeIntervalSince(current.date)),
               current.date >= end.date, end.date.timeIntervalSince(start.date) >= period.duration * 0.9,
               now.timeIntervalSince(end.date) <= period.duration * 0.05,
@@ -102,6 +105,9 @@ struct PulseReading {
         return ratio(lens).magnitude
     }
 
+    var recoveredDip: Bool { last.value >= first.value && dip.n * 100 >= dip.d }
+    var wideRange: Bool { (high.value - low.value) * 20 >= first.value }
+
     static func boardBrief(_ board: MarketBoard, readings: [PulseReading]) -> String {
         let query = PulseQuery(assets: board.assets, period: board.period, lens: board.lens)
         let rows = board.assets.compactMap { asset in readings.first { $0.asset == asset } }
@@ -118,7 +124,7 @@ struct PulseReading {
         let same = rows.filter { $0.value(board.lens) == result }.count
         let subject = same == 1 ? "\(leader.asset.ticker) had" : "\(same) markets show"
         let rising = rows.filter { $0.last.value > $0.first.value }.count
-        return "\(subject) the \(label): \(result). \(rising) of \(rows.count) markets rose."
+        return "\(subject) the \(label): \(result)." + (board.lens == .move ? " \(rising) of \(rows.count) markets rose." : "")
     }
 
     static func summary(_ query: PulseQuery, readings: [PulseReading]) -> String {
@@ -154,22 +160,22 @@ struct PulseSnapshot {
 
     static func load(assets: [Asset], period: HistoryPeriod) async -> Self {
         async let prices = try? MarketSnapshot.fetch()
-        let histories = await withTaskGroup(of: (Asset, [ValuePoint]).self) { group in
+        let histories = await withTaskGroup(of: (Asset, PriceHistory.Snapshot?).self) { group in
             for asset in assets {
                 group.addTask {
-                    let points = try? await PriceHistory.shared.series(for: asset, period: period)
-                    return (asset, points ?? [])
+                    (asset, try? await PriceHistory.shared.snapshot(for: asset, period: period))
                 }
             }
-            var data: [Asset: [ValuePoint]] = [:]
-            for await (asset, points) in group { data[asset] = points }
+            var data: [Asset: PriceHistory.Snapshot] = [:]
+            for await (asset, history) in group { data[asset] = history }
             return data
         }
         let snapshot = await prices
         let now = Date()
         let rows = assets.compactMap { asset -> PulseReading? in
-            guard let point = snapshot?.reference(for: asset, now: now) else { return nil }
-            return PulseReading(asset: asset, history: histories[asset] ?? [], current: point, period: period, now: now)
+            guard let point = snapshot?.reference(for: asset, now: now), let history = histories[asset] else { return nil }
+            return PulseReading(asset: asset, history: history.points, current: point, period: period, now: now,
+                                historyChecked: history.checked)
         }
         return Self(rows: rows, checked: snapshot?.checkedAt)
     }

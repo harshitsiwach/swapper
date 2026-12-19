@@ -11,10 +11,11 @@ struct SwapDraft: Equatable {
 }
 
 enum SwappyError: LocalizedError {
-    case unclear, ambiguous(String), precision(Int), sameAsset, unsupported
+    case unclear, direction, ambiguous(String), precision(Int), sameAsset, unsupported
     var errorDescription: String? {
         switch self {
         case .unclear: return "Try: Swap 100 USDC on Base to SOL on Solana. Use a token amount, not a dollar value."
+        case .direction: return "Put the amount before the token you want to send. Try: Swap 1 SOL for BTC."
         case .ambiguous(let ticker): return "Which network for \(ticker.uppercased())? Add ‘on’ and the network after the token."
         case .precision(let n): return "Use a positive amount with at most \(n) decimal places."
         case .sameAsset: return "Choose a different receiving token or network."
@@ -25,48 +26,45 @@ enum SwappyError: LocalizedError {
 
 struct SwappyRequest {
     static let example = "Swap 100 USDC on Base to SOL on Solana"
+    private static let payment = "(?<raw>[0-9.]+) (?<source>[a-z][a-z0-9.]*)(?: (?:on|from) (?<sourceChain>[a-z0-9]+))?"
+    private static let receipt = "(?<target>[a-z][a-z0-9.]*)(?: on (?<targetChain>[a-z0-9]+))?"
+    private static let pair = "\(payment) (?:to|into|for) \(receipt)"
+    private static let command = "^(?:please )?(?:(?:swap|trade|convert|exchange|quote|turn|change) (?:my )?)?\(pair)(?: please)?$"
+    private static let receiveQuestion = "^how much \(receipt)(?: (?:would|will|could|can) i (?:get|receive))? (?:for|using|with) \(payment)$"
+    private static let conversational = "^(?:can|could|would|will) you (?:please )?(?:swap|trade|convert|exchange|quote|turn|change) (?:my )?\(pair)$"
     let text: String
     let draft: SwapDraft
     let simple: Bool
 
     init(_ input: String) throws {
         guard input.utf8.count <= 180 else { throw SwappyError.unclear }
-        let words = input.lowercased().replacingOccurrences(of: "bnb chain", with: "bsc")
-            .trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "?")))
-            .split(whereSeparator: \.isWhitespace).map(String.init)
-        let separators = words.indices.filter { ["to", "into", "for", "with", "using"].contains(words[$0]) }
-        let amounts = words.filter { $0.first?.isNumber == true || $0.first == "." }
-        guard separators.count == 1, let split = separators.first, amounts.count == 1,
-              let raw = amounts.first, let amount = Amounts.canonical(raw) else { throw SwappyError.unclear }
-        let left = Array(words[..<split]), right = Array(words.dropFirst(split + 1))
-        let reverse = right.contains(raw)
-        guard !reverse || ["for", "using", "with"].contains(words[split]) else { throw SwappyError.unclear }
-        guard reverse || !["using", "with"].contains(words[split]) else { throw SwappyError.unclear }
-        let source = reverse ? right : left
-        let target = reverse ? left : right
-        let from = try Self.resolve(source, amount: raw)
-        let to = try Self.resolve(target, amount: raw)
+        var normalized = input.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        if normalized.last == "?" { normalized.removeLast() }
+        let text = normalized.replacingOccurrences(of: "bnb chain", with: "bsc")
+        self.text = text
+        func match(_ pattern: String) -> NSTextCheckingResult? {
+            let regex = try? NSRegularExpression(pattern: pattern)
+            return regex?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text))
+        }
+        let local = match(Self.command) ?? match(Self.receiveQuestion)
+        simple = local != nil
+        guard let fields = local ?? match(Self.conversational) else { throw SwappyError.direction }
+        func field(_ name: String) -> String? {
+            Range(fields.range(withName: name), in: text).map { String(text[$0]) }
+        }
+        guard let raw = field("raw"), let amount = Amounts.canonical(raw) else { throw SwappyError.unclear }
+        let from = try Self.resolve(field("source"), network: field("sourceChain"))
+        let to = try Self.resolve(field("target"), network: field("targetChain"))
         guard from != to else { throw SwappyError.sameAsset }
         guard let decimals = from.decimals else { throw SwappyError.unsupported }
         guard (try? Amounts.baseUnitsString(raw, decimals: decimals)) != nil else { throw SwappyError.precision(decimals) }
         draft = SwapDraft(from: from, to: to, amount: amount)
-        text = words.joined(separator: " ")
-        simple = text.range(of: #"^(please )?((swap|trade|convert|exchange|quote) )?[0-9.]+ [a-z0-9]+( (on|from) [a-z0-9]+)? (to|into|for) [a-z0-9]+( on [a-z0-9]+)?$"#,
-                            options: .regularExpression) != nil
     }
 
-    // Every non-grammar word must be accounted for by a registered ticker or
-    // network. Unknown words, plaintext addresses and extra assets fail closed.
-    private static func resolve(_ words: [String], amount: String) throws -> Asset {
-        let filler = Set(["please", "swap", "trade", "convert", "exchange", "quote", "turn", "change",
-                          "on", "from", "my", "of", "how", "much", "would", "will", "could", "i",
-                          "get", "receive", "can", "you", "me", "if", "want", "the", "network", amount])
-        let terms = words.filter { !filler.contains($0) }
-        guard (1...2).contains(terms.count) else { throw SwappyError.unsupported }
+    // A network must qualify its own ticker, even if the token only exists on one chain.
+    private static func resolve(_ symbol: String?, network: String?) throws -> Asset {
         let matches = AssetRegistry.all.filter { asset in
-            let ticker = asset.ticker.lowercased()
-            return terms.count == 1 ? ticker == terms[0] :
-                terms == [ticker, asset.chain] || terms == [asset.chain, ticker]
+            asset.ticker.lowercased() == symbol && (network == nil || network == asset.chain)
         }
         guard let first = matches.first else { throw SwappyError.unsupported }
         guard matches.count == 1 else { throw SwappyError.ambiguous(first.ticker) }

@@ -101,7 +101,10 @@ struct SolanaSession: Codable {
             guard fields[item.name] == nil, let value = item.value else { throw WalletError.invalid }
             fields[item.name] = value
         }
-        if fields["errorCode"] != nil { throw WalletError.rejected }
+        if let code = fields["errorCode"] {
+            guard code == "4001", fields["data"] == nil else { throw WalletError.uncertain }
+            throw WalletError.rejected
+        }
         return fields
     }
 

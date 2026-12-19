@@ -110,14 +110,14 @@ actor RiftClient: RiftServing {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(for: req)
+            (data, response) = try await URLSession.shared.data(for: req, delegate: NoRPCRedirects())
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             try Task.checkCancellation()
             throw RiftError.network("Could not reach the Rift API. Check your connection and try again.")
         }
-        guard let http = response as? HTTPURLResponse else {
+        guard let http = response as? HTTPURLResponse, response.url == url else {
             throw RiftError.decoding("Unexpected response from Rift API")
         }
         if !(200...299).contains(http.statusCode) {

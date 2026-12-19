@@ -74,7 +74,7 @@ final class MarketIntelTests: XCTestCase {
         var deskAvailable = false
         let client = IntelClient(fetch: { request in
             XCTAssertFalse(request.httpShouldHandleCookies)
-            if request.url?.host == "decrypt.co" { return Data("<rss><channel>\(self.item)</channel></rss>".utf8) }
+            if request.url?.host == "decrypt.co", !deskAvailable { return Data("<rss><channel>\(self.item)</channel></rss>".utf8) }
             if request.url?.host == "www.coindesk.com", deskAvailable {
                 let story = self.item.replacingOccurrences(of: "decrypt.co/12345", with: "www.coindesk.com/markets/2026/01/02")
                     .replacingOccurrences(of: "Bitcoin & ETH", with: "Solana")
@@ -89,13 +89,19 @@ final class MarketIntelTests: XCTestCase {
         XCTAssertEqual(missing, [.coinDesk])
         XCTAssertEqual(stories.count, 1)
         deskAvailable = true
+        time.addTimeInterval(60)
         guard case let .news(recovered, pending) = await client.load(.news)?.content else { return XCTFail() }
         XCTAssertTrue(pending.isEmpty)
         XCTAssertEqual(recovered.count, 2)
+        XCTAssertEqual(recovered.first { $0.source == .decrypt }?.checked, now)
+        XCTAssertEqual(recovered.first { $0.source == .coinDesk }?.checked, time)
         let failed = await client.load(.sentiment)
         XCTAssertNil(failed)
         _ = await client.load(.sentiment)
         time.addTimeInterval(292)
+        guard case let .news(remaining, expired) = await client.load(.news)?.content else { return XCTFail() }
+        XCTAssertEqual(expired, [.decrypt])
+        XCTAssertEqual(remaining.map(\.source), [.coinDesk])
         let cached = await client.load(.sentiment)
         XCTAssertEqual(cached?.secondsToRefresh(at: time), 8)
         XCTAssertEqual(calls, 2)

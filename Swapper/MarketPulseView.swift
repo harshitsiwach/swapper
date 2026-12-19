@@ -1,5 +1,24 @@
 import SwiftUI
 
+struct SwappyMarketPicker: View {
+    @Binding var asset: Asset
+    var excluding: Asset? = nil
+
+    var body: some View {
+        Menu {
+            ForEach(PulseQuery.supported.filter { $0 != excluding }) { item in
+                Button(item.ticker) { asset = item }
+            }
+        } label: {
+            HStack(spacing: 7) {
+                TokenBadge(asset: asset, size: 26).accessibilityHidden(true)
+                Text(asset.ticker).font(.display(17))
+                Image(systemName: "chevron.down").font(.caption.bold())
+            }.padding(.horizontal, 12).frame(minHeight: 48).brutalCard(fill: .white, radius: 16, shadow: 2)
+        }.accessibilityLabel(excluding == nil ? "Market: \(asset.ticker)" : "Compare against: \(asset.ticker)")
+    }
+}
+
 struct MarketPulseView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scene

@@ -6,13 +6,16 @@ struct DepositView: View {
     var repeatSwap: () -> Void
     @EnvironmentObject private var store: GameStore
     @EnvironmentObject private var wallets: WalletStore
+    @AppStorage(Preferences.hideBalances) private var hidden = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scene
     @State private var manualTx = ""
     @State private var busy = false
     @State private var showWallets = false
     @State private var confirming = false
     @State private var reviewed: DepositReview?
     @State private var message: String?
+    @State private var confirmManual = false
     @State private var showManual = false
     @State private var unlock = false
     @State private var removeTracker = false
@@ -51,6 +54,11 @@ struct DepositView: View {
                         if let message { Text(message).font(.subheadline.bold()).foregroundStyle(Palette.danger) }
                         if let progress = wallets.progress, !showWallets {
                             HStack { ProgressView(); Text(progress).font(.headline) }
+                            if let uri = wallets.pairingURI {
+                                QRCodeView(value: uri)
+                                Text("Scan with the same wallet and account on your other device. Keep this permission code private.")
+                                    .font(.footnote)
+                            }
                             if wallets.canCancel {
                                 Button("Stop waiting") { wallets.cancelRequest() }.buttonStyle(.brutal())
                             }
@@ -60,16 +68,18 @@ struct DepositView: View {
                                     .font(.headline)
                             } else {
                                 TimelineView(.periodic(from: .now, by: 1)) { clock in
-                                    if order.acceptsDeposit(at: clock.date), viewModel.pollErrors[order.orderId] == nil {
+                                    if order.unpaid(at: clock.date), viewModel.pollErrors[order.orderId] == nil {
                                         payment(order, asset: from)
-                                    } else if (ISO8601Parser.date(order.depositDeadline) ?? .distantPast) <= clock.date {
-                                        Text("Deposit window closed. Do not send funds.").font(.headline)
+                                    } else if (ISO8601Parser.date(order.depositDeadline) ?? .distantPast) <= clock.date.addingTimeInterval(30) {
+                                        Text("Deposit window closing or closed. Do not send funds.").font(.headline)
                                     } else if order.walletPending == true || order.submittedTx != nil || order.depositTx != nil {
                                         Text("Waiting for deposit confirmation. Check your wallet history and do not send twice.").font(.headline)
-                                        if order.depositTx == nil && !busy && !wallets.busy {
+                                        if order.walletPending == true && order.depositTx == nil && order.submittedTx == nil && !busy && !wallets.busy {
                                             Button("My transfer failed or wasn't sent") { unlock = true }
                                                 .font(.subheadline.bold()).frame(minHeight: 44)
                                         }
+                                    } else if viewModel.pollErrors[order.orderId] == nil {
+                                        Text("Refresh the order to verify the deposit details. Do not send funds yet.").font(.headline)
                                     }
                                 }
                                 lookup(order)
@@ -109,11 +119,29 @@ struct DepositView: View {
                     }
                     .padding(20)
                     .alert("Confirm irreversible deposit", isPresented: $confirming, presenting: reviewed) { review in
-                        Button("Cancel", role: .cancel) {}
+                        Button("Cancel", role: .cancel) { discardReview() }
                         Button("Continue to wallet") { send(review, asset: from) }
                     } message: { review in
                         let note = from.chain == "solana" ? "Check all details in \(wallets.solana?.provider.rawValue ?? "your wallet")." : "Your wallet shows the final fee, including any extra network costs."
                         Text("\(review.order.amountIn) \(from.ticker) on \(from.chainMeta.name)\n\(review.cost.summary)\nFrom: \(review.sender)\nTo: \(review.order.depositAddress)\n\(from.address.map { "Token: \($0)\n" } ?? "")\(note)")
+                    }
+                    .alert("Pay outside Swapper?", isPresented: $confirmManual) {
+                        Button("Cancel", role: .cancel) {}
+                        Button("I haven't paid") {
+                            guard !busy, !wallets.busy else { return }
+                            discardReview()
+                            busy = true
+                            message = nil
+                            Task {
+                                defer { busy = false }
+                                do {
+                                    try await viewModel.chooseManualPayment(order)
+                                    showManual = true
+                                } catch { message = error.localizedDescription }
+                            }
+                        }
+                    } message: {
+                        Text("Check that no payment is pending. Showing instructions permanently disables in-app payment for this order. Send \(order.amountIn) \(from.ticker) on \(from.chainMeta.name) only once.")
                     }
                     .alert("Allow another attempt?", isPresented: $unlock) {
                         Button("Keep tracking", role: .cancel) {}
@@ -122,6 +150,7 @@ struct DepositView: View {
                             Task {
                                 defer { busy = false }
                                 let cleared = await viewModel.clearFailedRequest(order)
+                                showManual = false
                                 message = cleared ? nil : "Couldn't confirm this order is still waiting for payment. Check its status before continuing."
                             }
                         }
@@ -136,6 +165,7 @@ struct DepositView: View {
                         }
                     } message: { Text("This removes the local tracker, not the order. Keep your order ID to recover it again.") }
                     .sheet(isPresented: $showWallets) { WalletView(preferred: from) }
+                    .onChange(of: order) { _, _ in discardReview() }
                 } else { Text("Order not found") }
             }
             .background(Palette.cream)
@@ -144,6 +174,8 @@ struct DepositView: View {
             .toolbar { Button("Done") { dismiss() }.disabled(busy) }
         }
         .tint(Palette.ink).interactiveDismissDisabled(busy)
+        .onChange(of: hidden) { _, value in if value { discardReview() } }
+        .onDisappear { discardReview() }
     }
 
     private func summary(_ order: LocalOrder, from: Asset, to: Asset) -> some View {
@@ -178,24 +210,42 @@ struct DepositView: View {
                 Text("Before \(deadline.formatted(date: .abbreviated, time: .shortened)) · One deposit only")
                     .font(.subheadline.weight(.semibold))
             }
-            Text(order.depositAddress).font(.mono(15)).textSelection(.enabled).brutalField()
-            if asset.walletSupported && (!bitcoin || wallets.supportsRelay) {
-                ActionButton(title: address == nil ? "Connect wallet" : "Review deposit", symbol: "wallet.pass.fill", busy: busy) {
+            if order.manualOnly == true && showManual {
+                manual(order, asset: asset, uri: uri)
+            } else if order.manualOnly == true {
+                Text("This order is set to manual payment only. If you already paid, wait for Rift.").font(.subheadline)
+            } else if hidden {
+                Text("Balances are hidden. Turn off Hide balances in Settings to check a wallet deposit.")
+                    .font(.subheadline.weight(.medium))
+            } else if asset.walletSupported && (!bitcoin || wallets.supportsRelay) {
+                let needsAccess = address.map { wallets.needsDepositAccess(order, asset: asset, sender: $0) } ?? false
+                if needsAccess, let address {
+                    Text("Read only: \(address)").font(.mono(13)).textSelection(.enabled)
+                    Text("Allow one request for this order on \(asset.chainMeta.name). You'll review the deposit and fee separately before approving in your wallet.")
+                        .font(.subheadline)
+                }
+                ActionButton(title: address == nil ? "Connect wallet" : needsAccess ? "Allow deposit access" : "Review deposit",
+                             symbol: "wallet.pass.fill", busy: busy) {
                     guard let address else { showWallets = true; return }
-                    prepare(order, asset: asset, sender: address)
+                    prepare(order, asset: asset, sender: address, allowAccess: needsAccess)
                 }
                 Text(bitcoin ? "Checks confirmed funds at the connected address only. Your wallet selects the coins and final fee." :
                     (asset.isNative ? "Leave enough \(asset.ticker) for network fees." : "Keep \(asset.chainMeta.nativeSymbol.uppercased()) for fees. Token accounts may also require rent on Solana."))
                     .font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
-                DisclosureGroup("Send manually", isExpanded: $showManual) {
-                    manual(order, asset: asset, uri: uri)
-                }.font(.headline).padding(.vertical, 8)
-            } else { manual(order, asset: asset, uri: uri) }
-        }.disabled(busy)
+            }
+            if order.manualOnly != true || !showManual {
+                Button(order.manualOnly == true ? "Show manual deposit" : "Send manually") { confirmManual = true }
+                    .frame(maxWidth: .infinity, minHeight: 44).buttonStyle(.brutal(fill: Palette.mint))
+            }
+        }.disabled(busy || wallets.busy)
     }
 
     private func manual(_ order: LocalOrder, asset: Asset, uri: String) -> some View {
         VStack(spacing: 14) {
+            Text(order.depositAddress).font(.mono(15)).textSelection(.enabled).brutalField()
+            if let token = asset.address, !asset.custom {
+                Text("Verify token (not the payment address): \(token)").font(.mono(12)).textSelection(.enabled)
+            }
             if asset.chain == "hyperliquid" {
                 Text("Use a Hyperliquid spot transfer, not an EVM transfer. Keep an extra 1 USDC for the new address fee.")
             } else {
@@ -204,6 +254,13 @@ struct DepositView: View {
             }
             CopyButton(value: order.depositAddress, label: "Copy deposit address")
             if asset.chain == "bitcoin" { CopyButton(value: uri, label: "Copy Bitcoin payment link") }
+            Button("I've sent my deposit") {
+                guard store.order(localId: order.id) == order, order.unpaid(), order.manualOnly == true else { return }
+                showManual = false
+                if !store.updateOrder(localId: order.id, mutate: { $0.walletPending = true }) {
+                    message = WalletError.storage.localizedDescription
+                }
+            }.buttonStyle(.brutal(fill: Palette.cyan))
         }.font(.subheadline).frame(maxWidth: .infinity).padding(.vertical, 12)
     }
 
@@ -217,6 +274,7 @@ struct DepositView: View {
                     .autocorrectionDisabled().textInputAutocapitalization(.never).brutalField()
                     .accessibilityLabel("Deposit transaction ID").disabled(busy)
                 Button("Check") {
+                    discardReview()
                     busy = true
                     Task {
                         defer { busy = false }
@@ -228,34 +286,52 @@ struct DepositView: View {
         }
     }
 
-    private func prepare(_ order: LocalOrder, asset: Asset, sender: String) {
-        guard !busy, !wallets.busy else { return }
+    private func discardReview() {
+        confirming = false
+        reviewed = nil
+        wallets.endDepositReview()
+    }
+
+    private func prepare(_ order: LocalOrder, asset: Asset, sender: String, allowAccess: Bool) {
+        guard !hidden, !busy, !wallets.busy else { return }
         busy = true
         message = nil
         reviewed = nil
         Task {
             defer { busy = false }
             do {
-                let review = try await ChainRPC.review(order, asset: asset, sender: sender)
-                guard let current = store.order(localId: localId) else { throw WalletError.invalid }
-                try review.validate(current: current, account: wallets.address(for: asset))
+                guard await viewModel.pollOrder(orderId: order.orderId) == order, !hidden, scene == .active else {
+                    throw WalletError.invalid
+                }
+                if allowAccess {
+                    try await wallets.allowDeposit(order, asset: asset, sender: sender, store: store)
+                    return
+                }
+                let review = try await wallets.prepareDeposit(order, asset: asset, sender: sender, store: store)
+                guard !hidden, scene == .active else { throw WalletError.invalid }
                 reviewed = review
                 confirming = true
-            } catch { message = error.localizedDescription }
+            } catch {
+                discardReview()
+                message = error.localizedDescription
+            }
         }
     }
 
     private func send(_ review: DepositReview, asset: Asset) {
-        guard !busy, !wallets.busy else { return }
+        guard !hidden, !busy, !wallets.busy, reviewed?.id == review.id else { return }
         busy = true
         message = nil
         Task {
-            defer { busy = false }
-            guard let current = await viewModel.pollOrder(orderId: review.order.orderId), current.acceptsDeposit() else {
+            defer { busy = false; discardReview() }
+            guard let current = await viewModel.pollOrder(orderId: review.order.orderId), current == review.order,
+                  reviewed?.id == review.id, !hidden, scene == .active, current.acceptsDeposit() else {
                 message = "Deposit unavailable. Refresh the status before continuing."; return
             }
             do {
-                try await wallets.send(review, asset: asset, store: store)
+                try await wallets.send(review, asset: asset, store: store) {
+                    scene == .active && !hidden && !viewModel.showingSwappy && viewModel.pollErrors[current.orderId] == nil
+                }
                 await viewModel.pollOrder(orderId: current.orderId)
             } catch { message = error.localizedDescription }
         }

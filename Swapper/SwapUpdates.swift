@@ -63,6 +63,7 @@ final class SwapUpdates: NSObject, UIApplicationDelegate, UNUserNotificationCent
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         let content = notification.request.content
+        if notification.request.identifier == DailyBriefReminder.key { return [.banner, .list] }
         if content.categoryIdentifier == "PRICE_ALERT", let value = content.userInfo["alertID"] as? String,
            let id = UUID(uuidString: value) {
             await MainActor.run { self.market.acknowledge(id, at: notification.date) }

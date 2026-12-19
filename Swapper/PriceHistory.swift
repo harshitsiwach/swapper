@@ -67,17 +67,29 @@ actor PriceHistory {
         }
         let data: Series
     }
-    private var cache: [URL: (date: Date, points: [ValuePoint])] = [:]
-    private var pending: [URL: Task<[ValuePoint], Error>] = [:]
+    struct Snapshot {
+        let checked: Date
+        let points: [ValuePoint]
+    }
+    private var cache: [URL: Snapshot] = [:]
+    private var pending: [URL: Task<Snapshot, Error>] = [:]
     private let fetch: RPCTransport.Fetch
 
     init(fetch: @escaping RPCTransport.Fetch = RPCTransport.data) { self.fetch = fetch }
 
+    static func endpoint(_ asset: Asset, period: HistoryPeriod) -> URL? {
+        guard let symbol = asset.marketSymbol else { return nil }
+        return URL(string: "https://api.coinbase.com/v2/prices/\(symbol)-USD/historic?period=\(period.query)")
+    }
+
     func series(for asset: Asset, period: HistoryPeriod, now: Date = Date()) async throws -> [ValuePoint] {
-        guard let symbol = asset.marketSymbol,
-              let url = URL(string: "https://api.coinbase.com/v2/prices/\(symbol)-USD/historic?period=\(period.query)")
+        try await snapshot(for: asset, period: period, now: now).points
+    }
+
+    func snapshot(for asset: Asset, period: HistoryPeriod, now: Date = Date()) async throws -> Snapshot {
+        guard let symbol = asset.marketSymbol, let url = Self.endpoint(asset, period: period)
         else { throw URLError(.unsupportedURL) }
-        if let hit = cache[url], (0..<300).contains(now.timeIntervalSince(hit.date)) { return hit.points }
+        if let hit = cache[url], (0..<300).contains(now.timeIntervalSince(hit.checked)) { return hit }
         if let request = pending[url] { return try await request.value }
         let request = Task {
             let data = try await fetch(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10))
@@ -102,12 +114,12 @@ actor PriceHistory {
                   now.timeIntervalSince(last.date) <= 0.05 * period.duration else {
                 throw URLError(.resourceUnavailable)
             }
-            return points
+            return Snapshot(checked: now, points: points)
         }
         pending[url] = request
         defer { pending[url] = nil }
-        let points = try await request.value
-        cache[url] = (now, points)
-        return points
+        let value = try await request.value
+        cache[url] = value
+        return value
     }
 }

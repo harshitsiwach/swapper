@@ -6,7 +6,10 @@ struct QuoteFlowView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let issue = viewModel.inputError {
+            if !viewModel.store.ordersReadable {
+                Text("Can't read saved orders. Check storage and restart Swapper before starting another swap.")
+                    .font(.subheadline.bold()).foregroundStyle(Palette.danger)
+            } else if let issue = viewModel.inputError {
                 Text(issue).font(.subheadline.bold()).foregroundStyle(Palette.muted)
             } else if let error = viewModel.quoteError {
                 VStack(alignment: .leading, spacing: 6) {
@@ -30,7 +33,7 @@ struct QuoteFlowView: View {
         }
     }
 
-    private func refresh() { Task { await viewModel.fetchQuote(mode: "fast") } }
+    private func refresh() { viewModel.refreshEstimate() }
 }
 
 struct RouteDetails: View {

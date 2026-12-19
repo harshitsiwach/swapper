@@ -68,6 +68,8 @@ struct SearchTrend: Identifiable {
 }
 
 enum IntelFigures {
+    static let volumeURL = URL(string: "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=bitcoin,ethereum,solana,binancecoin,usd-coin,tether")!
+    static let chainsURL = URL(string: "https://api.llama.fi/v2/chains")!
     static let networks = ["Ethereum", "Solana", "BSC", "Base", "Arbitrum", "Bitcoin"]
     private static let coins = ["bitcoin": "BTC", "ethereum": "ETH", "solana": "SOL", "binancecoin": "BNB",
                                 "usd-coin": "USDC", "tether": "USDT"]
@@ -146,6 +148,7 @@ actor IntelClient {
     private let fetch: RPCTransport.Fetch
     private let now: () -> Date
     private var cache: [BoardSection: IntelSample] = [:]
+    private var headlines: [NewsSource: [MarketHeadline]] = [:]
     private var pending: [BoardSection: Task<IntelSample?, Never>] = [:]
 
     init(fetch: @escaping RPCTransport.Fetch = RPCTransport.data, now: @escaping () -> Date = Date.init) {
@@ -160,7 +163,7 @@ actor IntelClient {
         pending[section] = task
         defer { pending[section] = nil }
         let value = await task.value
-        cache[section] = value?.isComplete(section) == true ? value : nil
+        if section != .news { cache[section] = value?.isComplete(section) == true ? value : nil }
         return value
     }
 
@@ -182,28 +185,33 @@ actor IntelClient {
             content = .trends(try SearchTrend.parse(await bytes("https://api.coingecko.com/api/v3/search/trending")))
         case .ecosystem, .volume:
             // The public request is identical for every board. Filter selections on device.
-            let endpoint = section == .volume
-                ? "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=bitcoin,ethereum,solana,binancecoin,usd-coin,tether"
-                : "https://api.llama.fi/v2/chains"
-            let data = try await bytes(endpoint)
+            let endpoint = section == .volume ? IntelFigures.volumeURL : IntelFigures.chainsURL
+            let data = try await bytes(endpoint.absoluteString)
             content = .amounts(try IntelFigures.parse(data, volume: section == .volume, now: now()))
-        case .news:
-            var stories: [MarketHeadline] = [], missing: [NewsSource] = []
-            await withTaskGroup(of: (NewsSource, [MarketHeadline]?).self) { group in
-                for source in NewsSource.allCases {
-                    group.addTask {
-                        let data = try? await self.bytes(source.feed)
-                        let time = self.now()
-                        return (source, data.flatMap { try? source.headlines($0, now: time) })
-                    }
-                }
-                for await (source, items) in group {
-                    if let items { stories += items } else { missing.append(source) }
-                }
-            }
-            guard missing.count < NewsSource.allCases.count else { throw URLError(.resourceUnavailable) }
-            content = .news(MarketHeadline.latest(stories), missing: missing)
+        case .news: return try await news()
         }
         return IntelSample(content: content, checked: now())
+    }
+
+    // A failed publisher must not invalidate the other feed or reset its clock.
+    private func news() async throws -> IntelSample {
+        let start = now()
+        await withTaskGroup(of: (NewsSource, [MarketHeadline]?).self) { group in
+            for source in NewsSource.allCases {
+                if headlines[source]?.contains(where: { $0.fresh(at: start) }) == true { continue }
+                group.addTask {
+                    let data = try? await self.bytes(source.feed)
+                    let time = self.now()
+                    return (source, data.flatMap { try? source.headlines($0, now: time) })
+                }
+            }
+            for await (source, items) in group { headlines[source] = items }
+        }
+        let end = now()
+        let stories = headlines.values.flatMap { $0 }.filter { $0.fresh(at: end) }
+        guard let oldest = stories.map(\.checked).min() else { throw URLError(.resourceUnavailable) }
+        let sources = Set(stories.map(\.source))
+        let missing = NewsSource.allCases.filter { !sources.contains($0) }
+        return IntelSample(content: .news(MarketHeadline.latest(stories), missing: missing), checked: oldest)
     }
 }

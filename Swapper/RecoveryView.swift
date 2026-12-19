@@ -87,7 +87,9 @@ struct RecoveryView: View {
             if saved {
                 Label("Already in Activity", systemImage: "checkmark.circle.fill").font(.headline)
             } else {
-                ActionButton(title: "Add to Activity", symbol: "plus") { store.addOrder(order) }
+                ActionButton(title: "Add to Activity", symbol: "plus") {
+                    if !store.addOrder(order) { message = "Couldn't add this order. Check Activity for an existing quote and check device storage." }
+                }
             }
         }.padding(16).frame(maxWidth: .infinity, alignment: .leading).brutalCard(fill: saved ? Palette.mint : .white)
     }

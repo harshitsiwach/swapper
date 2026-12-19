@@ -5,37 +5,59 @@ import XCTest
 
 private let recipient = "0x1111111111111111111111111111111111111111"
 private let deposit = "0x2222222222222222222222222222222222222222"
+private let quoteID = "019a3c7e-5b1a-7c3e-9a51-6f3d2b8e4a10"
+private let orderID = "019a3c7e-6d2f-7b41-8c3e-2a9f4d5e6b70"
+private let vaultID = "019a3c7e-6d2f-7b41-8c3e-2a9f4d5e6b71"
 
 private final class TestRouter: RiftServing {
     var created = 0
+    var quotes = 0
+    var checks = 0
     var status = "awaiting_deposit"
     var expiry = Date().addingTimeInterval(600)
+    var deadline = Date().addingTimeInterval(86400)
+    var format: String? = "formatted"
     var orderAmount = "0.05"
+    var orderVault = vaultID
+    var createdAt = Date().ISO8601Format(.init(includingFractionalSeconds: true))
+    var fundingHash = "0x" + String(repeating: "a", count: 64)
+    var payoutHash: String? = "0x" + String(repeating: "b", count: 64)
+    var amendQuote: (String) -> String = { $0 }
     var delayed = false
     var lastTx = ""
 
     func createQuote(_ request: QuoteRequest) async throws -> QuoteResponse {
+        quotes += 1
         if delayed { try await Task.sleep(for: .milliseconds(70)) }
-        let steps = try JSONDecoder().decode([RouteStep].self, from: Data(
-            #"[{"type":"venue","venue":"across"},{"type":"venue","venue":"nordstern"},{"type":"delivery"}]"#.utf8))
-        return QuoteResponse(id: "quote", from: request.from, to: request.to,
-                             amountIn: request.amountIn, estimatedAmountOut: "123.45", estimatedExecutionCost: "0.05",
-                             route: steps, expiresAt: expiry.ISO8601Format())
+        let json = """
+        {"id":"\(quoteID)","from":"\(request.from)","to":"\(request.to)","amount_in":"\(request.amountIn)",
+         "estimated_amount_out":"123.45","estimated_execution_cost":"0.05","expires_at":"\(expiry.ISO8601Format())",
+         "route":[{"type":"venue","venue":"across","from":"\(request.from)","to":"base.eth",
+                   "amount_in":"\(request.amountIn)","amount_out":"0.049"},
+                  {"type":"venue","venue":"nordstern","from":"base.eth","to":"\(request.to)",
+                   "amount_in":"0.0490","amount_out":"123.5"},
+                  {"type":"delivery","amount_in":"123.50","execution_cost":"0.050","integrator_fee":"0","amount_out":"123.45"}]}
+        """
+        var quote = try JSONDecoder().decode(QuoteResponse.self, from: Data(amendQuote(json).utf8))
+        quote.format = format
+        return quote
     }
 
     func createOrder(_ payload: CreateOrderRequest) async throws -> OrderResponse {
         created += 1
-        XCTAssertEqual(payload.quoteId, "quote")
+        XCTAssertEqual(payload.quoteId, quoteID)
         XCTAssertEqual(payload.toAddress, recipient)
-        return try await getOrder(id: "order")
+        return try await getOrder(id: orderID)
     }
 
     func getOrder(id: String) async throws -> OrderResponse {
-        OrderResponse(id: id, quoteId: "quote", from: "ethereum.eth", to: "base.usdc",
-                      amountIn: orderAmount, amountOut: status == "delivered" ? "123.4" : nil, payoutTx: nil,
-                      depositAddress: deposit, depositTx: status == "awaiting_deposit" ? nil : "seen",
+        checks += 1
+        let settled = status == "delivered" || status == "refunded"
+        return OrderResponse(id: id, quoteId: quoteID, from: "ethereum.eth", to: "base.usdc",
+                      amountIn: orderAmount, amountOut: settled ? "123.4" : nil, payoutTx: settled ? payoutHash : nil,
+                      depositAddress: deposit, depositTx: status == "awaiting_deposit" ? nil : fundingHash,
                       toAddress: recipient, refundAddress: nil, status: status,
-                      depositDeadline: Date().addingTimeInterval(86400).ISO8601Format(), createdAt: nil)
+                      depositDeadline: deadline.ISO8601Format(), createdAt: createdAt, format: format, vaultId: orderVault)
     }
 
     func findOrdersByDeposit(_ tx: String) async throws -> [OrderResponse] { lastTx = tx; return [] }
@@ -51,7 +73,7 @@ final class OrderFlowTests: XCTestCase {
         let router = TestRouter()
         let vm = model(router)
         await vm.fetchQuote(mode: "optimal")
-        var order = try await vm.createOrder(reviewedID: "quote", toAddress: recipient, refundAddress: nil)
+        var order = try await vm.createOrder(reviewedID: quoteID, toAddress: recipient, refundAddress: nil)
         XCTAssertFalse(vm.repeatDelivered(order))
         order.status = "delivered"
         order.trackingOnly = true
@@ -70,7 +92,7 @@ final class OrderFlowTests: XCTestCase {
     func testLiveActivityReflectsConfirmedStateAndHidesSensitiveData() async throws {
         let vm = model(TestRouter())
         await vm.fetchQuote(mode: "optimal")
-        var order = try await vm.createOrder(reviewedID: "quote", toAddress: recipient, refundAddress: nil)
+        var order = try await vm.createOrder(reviewedID: quoteID, toAddress: recipient, refundAddress: nil)
         let url = try XCTUnwrap(URL(string: "swapper-ios://activity/\(order.id)"))
         XCTAssertEqual(LiveSwap.destination(url), order.id)
         XCTAssertNil(LiveSwap.destination(URL(string: "swapper-ios://phantom/\(order.id)")!))
@@ -97,7 +119,7 @@ final class OrderFlowTests: XCTestCase {
     func testReceiptOnlyUsesPublicPairAndConfirmedDelivery() async throws {
         let vm = model(TestRouter())
         await vm.fetchQuote(mode: "optimal")
-        var order = try await vm.createOrder(reviewedID: "quote", toAddress: recipient, refundAddress: nil)
+        var order = try await vm.createOrder(reviewedID: quoteID, toAddress: recipient, refundAddress: nil)
         for state in ["awaiting_deposit", "executing", "funded", "refunded", "underfunded", "expired", "frozen", "unknown"] {
             order.status = state
             XCTAssertNil(SwapReceipt(order: order))
@@ -147,7 +169,7 @@ final class OrderFlowTests: XCTestCase {
             ActivityAuthorizationInfo().areActivitiesEnabled)
         let vm = model(TestRouter())
         await vm.fetchQuote(mode: "optimal")
-        var order = try await vm.createOrder(reviewedID: "quote", toAddress: recipient, refundAddress: nil)
+        var order = try await vm.createOrder(reviewedID: quoteID, toAddress: recipient, refundAddress: nil)
         let from = try XCTUnwrap(vm.fromAsset)
         let to = try XCTUnwrap(vm.toAsset)
         try LiveSwap.start(order, from: from, to: to)
@@ -311,6 +333,74 @@ final class OrderFlowTests: XCTestCase {
         XCTAssertFalse(vm.quoteLoading)
     }
 
+    func testSwappyPausesQuotesAndOrderChecksWithoutDiscardingAFreshEstimate() async throws {
+        let router = TestRouter()
+        let vm = model(router)
+        await vm.fetchQuote(mode: "optimal")
+        _ = try await vm.createOrder(reviewedID: quoteID, toAddress: recipient, refundAddress: nil)
+        let checks = router.checks
+        vm.showingSwappy = true
+        router.status = "funded"
+        await vm.pollActiveOrders()
+        await vm.fetchQuote(mode: "fast")
+        XCTAssertEqual(router.checks, checks)
+        XCTAssertEqual(router.quotes, 1)
+        XCTAssertEqual(vm.quoteMode, "optimal")
+        XCTAssertEqual(vm.store.activeOrder?.status, "awaiting_deposit")
+        vm.showingSwappy = false
+        vm.reviewing = true
+        await vm.pollActiveOrders()
+        await vm.fetchQuote(mode: "fast")
+        XCTAssertEqual(router.checks, checks)
+        XCTAssertEqual(router.quotes, 1)
+        XCTAssertEqual(vm.quote?.id, quoteID)
+        vm.reviewing = false
+        await vm.pollActiveOrders()
+        XCTAssertEqual(vm.store.activeOrder?.status, "funded")
+        router.delayed = true
+        let late = Task { await vm.fetchQuote(mode: "fast") }
+        while !vm.quoteLoading { await Task.yield() }
+        vm.showingSwappy = true
+        await late.value
+        XCTAssertNil(vm.quote)
+        XCTAssertFalse(vm.quoteLoading)
+    }
+
+    func testQueuedOrderCannotEncodeAfterExpiryOrSendLocalMetadata() throws {
+        func body(_ expiry: Date) throws -> Data {
+            try JSONEncoder().encode(CreateOrderRequest(quoteId: "quote", toAddress: recipient,
+                                                        refundAddress: nil, quoteExpiresAt: expiry))
+        }
+        let data = try body(.distantFuture)
+        XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: data),
+                       ["quote_id": "quote", "to_address": recipient])
+        XCTAssertThrowsError(try body(.distantPast)) { XCTAssertEqual(($0 as? RiftError)?.status, 410) }
+    }
+
+    func testOrderReadsRejectMissingFormatAndChangedDeadlines() async throws {
+        let router = TestRouter()
+        let vm = model(router)
+        router.format = nil
+        await vm.fetchQuote(mode: "optimal")
+        XCTAssertNil(vm.quote)
+        router.format = "formatted"
+        await vm.fetchQuote(mode: "optimal")
+        router.format = "raw"
+        do {
+            _ = try await vm.createOrder(reviewedID: quoteID, toAddress: recipient, refundAddress: nil)
+            XCTFail("Unexpected order format")
+        } catch {}
+        XCTAssertTrue(vm.store.orders.isEmpty)
+        router.format = "formatted"
+        let local = try await vm.createOrder(reviewedID: quoteID, toAddress: recipient, refundAddress: nil)
+        router.deadline.addTimeInterval(1800)
+        let updated = await vm.pollOrder(orderId: local.orderId)
+        XCTAssertNil(updated)
+        XCTAssertEqual(vm.store.activeOrder?.depositDeadline, local.depositDeadline)
+        XCTAssertNotNil(vm.pollErrors[local.orderId])
+        XCTAssertFalse(local.acceptsDeposit(at: router.deadline.addingTimeInterval(-1810)))
+    }
+
     func testEquivalentInputPreservesQuoteButInvalidPrecisionDoesNot() async throws {
         let vm = model(TestRouter())
         await vm.fetchQuote(mode: "fast")
@@ -354,7 +444,7 @@ final class OrderFlowTests: XCTestCase {
         let vm = model(router)
         await vm.fetchQuote(mode: "fast")
         do {
-            _ = try await vm.createOrder(reviewedID: "quote", toAddress: recipient, refundAddress: nil)
+            _ = try await vm.createOrder(reviewedID: quoteID, toAddress: recipient, refundAddress: nil)
             XCTFail("Fast quote was accepted")
         } catch {}
         router.expiry = Date().addingTimeInterval(-1)
@@ -365,10 +455,95 @@ final class OrderFlowTests: XCTestCase {
         await vm.fetchQuote(mode: "optimal")
         router.orderAmount = "50"
         do {
-            _ = try await vm.createOrder(reviewedID: "quote", toAddress: recipient, refundAddress: nil)
+            _ = try await vm.createOrder(reviewedID: quoteID, toAddress: recipient, refundAddress: nil)
             XCTFail("Order changed the deposit amount")
         } catch {}
         XCTAssertTrue(vm.store.orders.isEmpty)
+    }
+
+    func testPaymentReservationCommitsBeforeHandoffAndRefusesDuplicatesOrFailedWrites() async throws {
+        let router = TestRouter()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        let vm = SwapViewModel(store: GameStore(defaults: defaults), client: router)
+        await vm.fetchQuote(mode: "optimal")
+        let invoice = try await vm.createOrder(reviewedID: quoteID, toAddress: recipient, refundAddress: nil)
+        let file = URL.temporaryDirectory.appending(path: UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let migrated = GameStore(defaults: defaults, ordersURL: file)
+        let restored = try XCTUnwrap(migrated.activeOrder)
+        XCTAssertEqual(restored.orderId, invoice.orderId)
+        let locked = try migrated.reservePayment(restored)
+        XCTAssertThrowsError(try migrated.reservePayment(restored))
+        XCTAssertTrue(try XCTUnwrap(GameStore(defaults: defaults, ordersURL: file).activeOrder).walletPending == true)
+        XCTAssertFalse(locked.acceptsDeposit())
+
+        // A file cannot also be a parent directory. The failed write must not publish an in-memory reservation.
+        XCTAssertTrue(vm.store.updateOrder(localId: invoice.id) { $0.walletPending = false })
+        let blocked = GameStore(defaults: defaults, ordersURL: file.appending(path: "unwritable.json"))
+        let original = try XCTUnwrap(blocked.activeOrder)
+        XCTAssertThrowsError(try blocked.reservePayment(original)) { XCTAssertEqual($0 as? WalletError, .storage) }
+        XCTAssertEqual(blocked.activeOrder, original)
+        try Data("not a ledger".utf8).write(to: file)
+        let damaged = GameStore(defaults: defaults, ordersURL: file)
+        XCTAssertFalse(damaged.ordersReadable)
+        XCTAssertFalse(damaged.addOrder(original))
+
+        defaults.set("unreadable", forKey: "swapper.orders.v1")
+        let legacy = GameStore(defaults: defaults)
+        XCTAssertFalse(legacy.ordersReadable)
+        XCTAssertFalse(legacy.addOrder(original))
+        XCTAssertEqual(defaults.string(forKey: "swapper.orders.v1"), "unreadable")
+    }
+
+    func testTimestampsRejectCalendarRolloverAndTrailingJunk() {
+        XCTAssertNil(ISO8601Parser.date("2026-02-31T00:00:00Z"))
+        XCTAssertNil(ISO8601Parser.date("2026-02-28T00:00:00Z!"))
+        XCTAssertEqual(ISO8601Parser.date("2026-02-28T01:00:00+01:00"), ISO8601Parser.date("2026-02-28T00:00:00Z"))
+    }
+
+    func testReviewRejectsBrokenRouteWrongModeAndUnexpectedFees() async {
+        let router = TestRouter()
+        let vm = model(router)
+        for (before, after) in [
+            (quoteID, "not-a-uuid"), ("\"route\":", "\"quote_mode\":\"fast\",\"route\":"),
+            ("\"route\":", "\"integrator_fee_bps\":5,\"route\":"),
+            ("\"from\":\"base.eth\"", "\"from\":\"ethereum.eth\""), ("0.0490", "0.0491"),
+            ("\"delivery\"", "\"venue\""), ("\"across\"", "\"\""), ("123.50", "123.51"),
+            ("123.5", "123.6"), ("0.050", "0.051"), ("\"integrator_fee\":\"0\"", "\"integrator_fee\":\"1\""),
+            ("\"amount_out\":\"123.45\"", "\"amount_out\":\"123.46\"")
+        ] {
+            router.amendQuote = { $0.replacingOccurrences(of: before, with: after) }
+            await vm.fetchQuote(mode: "optimal")
+            XCTAssertNil(vm.quote, before)
+        }
+        XCTAssertEqual(router.created, 0)
+    }
+
+    func testChangedInvoiceOrInvalidSettlementCannotReplaceTheLastVerifiedOrder() async throws {
+        let router = TestRouter()
+        let vm = model(router)
+        await vm.fetchQuote(mode: "optimal")
+        let local = try await vm.createOrder(reviewedID: quoteID, toAddress: recipient, refundAddress: nil)
+        let creation = router.createdAt
+        for change in [
+            { router.orderVault = orderID },
+            { router.orderVault = vaultID; router.createdAt = Date().addingTimeInterval(-10).ISO8601Format() },
+            { router.createdAt = creation; router.status = "unexpected" },
+            { router.status = "funded"; router.fundingHash = "not-a-hash" },
+            { router.fundingHash = "0x" + String(repeating: "a", count: 64); router.status = "delivered"; router.payoutHash = nil }
+        ] {
+            change()
+            await vm.pollActiveOrders()
+            XCTAssertEqual(vm.store.activeOrder, local)
+            XCTAssertNotNil(vm.pollErrors[orderID])
+        }
+        router.status = "funded"
+        await vm.pollActiveOrders()
+        let accepted = vm.store.activeOrder
+        XCTAssertEqual(accepted?.status, "funded")
+        router.fundingHash = "0x" + String(repeating: "f", count: 64)
+        await vm.pollActiveOrders()
+        XCTAssertEqual(vm.store.activeOrder, accepted)
     }
 
     func testPendingStateSurvivesRestartAndDeliveryAwardsOnce() async throws {
@@ -376,16 +551,21 @@ final class OrderFlowTests: XCTestCase {
         let router = TestRouter()
         let vm = SwapViewModel(store: GameStore(defaults: defaults), client: router)
         await vm.fetchQuote(mode: "optimal")
-        let local = try await vm.createOrder(reviewedID: "quote", toAddress: recipient, refundAddress: nil)
+        let local = try await vm.createOrder(reviewedID: quoteID, toAddress: recipient, refundAddress: nil)
         XCTAssertTrue(local.acceptsDeposit())
         XCTAssertFalse(local.acceptsDeposit(at: Date().addingTimeInterval(90000)))
         vm.store.updateOrder(localId: local.id) { $0.walletPending = true }
         let restored = SwapViewModel(store: GameStore(defaults: defaults), client: router)
         XCTAssertFalse(try XCTUnwrap(restored.store.activeOrder).acceptsDeposit())
         XCTAssertEqual(restored.store.activeOrder?.quotedVenues, ["across", "nordstern"])
-        let repeatOrder = try await vm.createOrder(reviewedID: "quote", toAddress: recipient, refundAddress: nil)
+        let repeatOrder = try await vm.createOrder(reviewedID: quoteID, toAddress: recipient, refundAddress: nil)
         XCTAssertEqual(local.id, repeatOrder.id)
         XCTAssertFalse(repeatOrder.acceptsDeposit())
+        do {
+            _ = try await vm.createOrder(reviewedID: quoteID, toAddress: recipient, refundAddress: recipient)
+            XCTFail("Changed addresses were accepted for a bound quote")
+        } catch { XCTAssertEqual((error as? RiftError)?.status, 409) }
+        XCTAssertEqual(router.created, 1)
         let tx = "0x" + String(repeating: "aB", count: 32)
         _ = try await restored.attachDepositTx(tx, for: local)
         XCTAssertEqual(router.lastTx, tx.lowercased())
@@ -405,7 +585,7 @@ final class OrderFlowTests: XCTestCase {
     func testDepositReviewCannotBeReusedForChangedOrPendingOrder() async throws {
         let vm = model(TestRouter())
         await vm.fetchQuote(mode: "optimal")
-        let order = try await vm.createOrder(reviewedID: "quote", toAddress: recipient, refundAddress: nil)
+        let order = try await vm.createOrder(reviewedID: quoteID, toAddress: recipient, refundAddress: nil)
         let asset = try XCTUnwrap(AssetRegistry.asset(id: order.fromId))
         let tx = try EVMTransfer(asset: asset, sender: recipient, recipient: deposit, amount: order.amountIn, decimals: 18)
         let cost = try NetworkCost.evm(native: asset, gas: "0x5208", price: "0x1",
@@ -419,6 +599,15 @@ final class OrderFlowTests: XCTestCase {
         }
         var changed = order
         changed.amountIn = "0.5"
+        XCTAssertThrowsError(try review.validate(current: changed, account: recipient))
+        changed = order
+        changed.toAddress = "0x3333333333333333333333333333333333333333"
+        XCTAssertThrowsError(try review.validate(current: changed, account: recipient))
+        changed = order
+        changed.refundAddress = recipient
+        XCTAssertThrowsError(try review.validate(current: changed, account: recipient))
+        changed = order
+        changed.depositDeadline = Date().addingTimeInterval(864000).ISO8601Format()
         XCTAssertThrowsError(try review.validate(current: changed, account: recipient))
         changed = order
         changed.walletPending = true

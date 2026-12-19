@@ -22,13 +22,16 @@ final class RecoveryTests: XCTestCase {
     private let id = "01a0e938-96a9-7d92-a5cb-bab585c2fc47"
     private let txHash = "0x" + String(repeating: "ab", count: 32)
     private let address = "0x1111111111111111111111111111111111111111"
+    private let created = Date()
 
     private func order(_ id: String, tx: String? = nil, status: String = "awaiting_deposit") -> OrderResponse {
-        OrderResponse(id: id, quoteId: "q", from: "ethereum.eth", to: "base.usdc",
-                      amountIn: "0.01", amountOut: nil, payoutTx: nil,
-                      depositAddress: address, depositTx: tx, toAddress: address, refundAddress: nil, status: status,
-                      depositDeadline: Date().addingTimeInterval(1800).ISO8601Format(), createdAt: Date().ISO8601Format(),
-                      format: "formatted")
+        OrderResponse(id: id, quoteId: id == self.id ? "019a3c7e-5b1a-7c3e-9a51-6f3d2b8e4a10" : UUID().uuidString, from: "ethereum.eth", to: "base.usdc",
+                      amountIn: "0.01", amountOut: status == "delivered" ? "23.5" : nil,
+                      payoutTx: status == "delivered" ? "0x" + String(repeating: "c", count: 64) : nil,
+                      depositAddress: "0x" + String(repeating: "2", count: 40), depositTx: tx,
+                      toAddress: address, refundAddress: nil, status: status,
+                      depositDeadline: created.addingTimeInterval(1800).ISO8601Format(), createdAt: created.ISO8601Format(),
+                      format: "formatted", vaultId: "019a3c7e-6d2f-7b41-8c3e-2a9f4d5e6b71")
     }
 
     func testContactsAndFavoriteTokensAreScopedToNetworkAndPersist() throws {
@@ -92,7 +95,9 @@ final class RecoveryTests: XCTestCase {
         let query = try XCTUnwrap(RecoveryQuery(txHash.uppercased()))
         let empty = try await model.lookupOrders(query)
         XCTAssertTrue(empty.isEmpty)
-        client.orders = [order(id, tx: txHash), order(id, tx: txHash), order(UUID().uuidString, tx: txHash), order(UUID().uuidString)]
+        client.orders = [order(id, tx: txHash), order(id, tx: txHash, status: "funded")]
+        do { _ = try await model.lookupOrders(query); XCTFail("Accepted conflicting data for one order") } catch {}
+        client.orders = [order(id, tx: txHash), order(UUID().uuidString, tx: txHash), order(UUID().uuidString)]
         let matches = try await model.lookupOrders(query)
         XCTAssertEqual(matches.count, 2)
         XCTAssertEqual(client.lastQuery, txHash)
@@ -113,6 +118,7 @@ final class RecoveryTests: XCTestCase {
         let tracker = try LocalOrder.tracker(order(id), matching: query)
         var local = tracker
         local.trackingOnly = nil
+        local.estimatedOut = "23.50"
         local.walletPending = true
         model.store.addOrder(local)
         model.store.addOrder(tracker)
@@ -132,6 +138,7 @@ final class RecoveryTests: XCTestCase {
         let model = SwapViewModel(store: GameStore(defaults: defaults), client: client)
         var local = try LocalOrder.tracker(order(id), matching: .order(id))
         local.trackingOnly = nil
+        local.estimatedOut = "23.50"
         model.store.addOrder(local)
         _ = try await model.attachDepositTx(txHash, for: local)
         let pending = try XCTUnwrap(GameStore(defaults: defaults).activeOrder)
@@ -146,6 +153,31 @@ final class RecoveryTests: XCTestCase {
         await model.pollActiveOrders()
         XCTAssertEqual(model.store.activeOrder?.status, "executing")
         XCTAssertEqual(model.store.activeOrder?.depositTx, txHash)
+        XCTAssertFalse(try XCTUnwrap(model.store.activeOrder).acceptsDeposit())
+    }
+
+    func testManualChoiceRequiresFreshRiftCheckAndNeverUnlocksTheWallet() async throws {
+        let client = TrackingRouter()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        let model = SwapViewModel(store: GameStore(defaults: defaults), client: client)
+        var local = try LocalOrder.tracker(order(id), matching: .order(id))
+        local.trackingOnly = nil
+        local.estimatedOut = "23.50"
+        model.store.addOrder(local)
+        do { try await model.chooseManualPayment(local); XCTFail("Missing Rift check") } catch {}
+        XCTAssertNil(model.store.activeOrder?.manualOnly)
+        client.orders = [order(id)]
+        try await model.chooseManualPayment(local)
+        let manual = try XCTUnwrap(GameStore(defaults: defaults).activeOrder)
+        XCTAssertTrue(manual.unpaid())
+        XCTAssertFalse(manual.acceptsDeposit())
+        XCTAssertThrowsError(try model.store.reservePayment(local))
+        _ = try await model.attachDepositTx(txHash, for: manual)
+        let pending = try XCTUnwrap(model.store.activeOrder)
+        XCTAssertNil(pending.depositTx)
+        XCTAssertFalse(pending.unpaid())
+        let cleared = await model.clearFailedRequest(pending)
+        XCTAssertTrue(cleared)
         XCTAssertFalse(try XCTUnwrap(model.store.activeOrder).acceptsDeposit())
     }
 }

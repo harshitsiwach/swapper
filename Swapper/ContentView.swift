@@ -56,6 +56,9 @@ struct ContentView: View {
         .fullScreenCover(isPresented: $showGuide) {
             SwapGuide(isReplay: true) { showGuide = false }
         }
+        .fullScreenCover(isPresented: $viewModel.showingSwappy) {
+            SwappyView(viewModel: viewModel)
+        }
         .task(id: needsPrices) {
             guard needsPrices else { return }
             while !Task.isCancelled {
@@ -73,8 +76,8 @@ struct ContentView: View {
         .onChange(of: gas.lastHit) { _, message in
             if let message { viewModel.addToast(.success, message) }
         }
-        .task(id: scene) {
-            guard scene == .active else { return }
+        .task(id: scene == .active && !viewModel.foregroundReadsPaused) {
+            guard scene == .active, !viewModel.foregroundReadsPaused else { return }
             wallets.refresh()
             // Central polling loop: sequential, rate-limit friendly (the
             // RiftClient throttle spaces requests at ~1/s keyless).

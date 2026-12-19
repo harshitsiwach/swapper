@@ -9,6 +9,7 @@ struct SwappyBoardView: View {
     @State private var creating = false
     @State private var reset = false
     @State private var lab: Asset?
+    @State private var research: Asset?
     @State private var attempt = 0
     @State private var engine: String
     let followUp: (PulseQuery) -> Void
@@ -18,7 +19,7 @@ struct SwappyBoardView: View {
         let saved = initial == nil ? library?.entries.first : nil
         _library = State(initialValue: library)
         _saved = State(initialValue: saved)
-        _board = State(initialValue: initial ?? saved?.board ?? MarketBoard())
+        _board = State(initialValue: initial ?? saved?.board ?? MarketBoard(assets: SwappyMemory.read()?.assets ?? MarketBoard().assets))
         _engine = State(initialValue: engine)
         self.followUp = followUp
     }
@@ -33,7 +34,8 @@ struct SwappyBoardView: View {
                         Button("Reset saved boards") { reset = true }.frame(minHeight: 44)
                     }
                     if board.intelFirst { intelligence }
-                    BoardPrices(board: $board, attempt: attempt, engine: engine, followUp: followUp, backtest: { lab = $0 })
+                    BoardPrices(board: $board, attempt: attempt, engine: engine, followUp: followUp,
+                                backtest: { lab = $0 }, research: { research = $0 })
                     if !board.intelFirst { intelligence }
                     Label("Only the layout and board name are saved here. Prices are references, not quotes. Intel is cached for up to 5 minutes.",
                           systemImage: "lock.fill").font(.footnote).foregroundStyle(Palette.muted)
@@ -55,9 +57,11 @@ struct SwappyBoardView: View {
         .foregroundStyle(Palette.ink).tint(Palette.ink).buttonStyle(.plain)
         .presentationBackground(Palette.cream).presentationDragIndicator(.visible)
         .sheet(item: $lab) { asset in StrategyLabView(initial: LabQuery(asset: asset, period: .week)) }
+        .sheet(item: $research) { asset in SwappyResearchView(initial: ResearchQuery(asset: asset, period: board.period)) }
         .sheet(isPresented: $editing) {
             if let library {
-                BoardEditor(library: library, original: creating ? nil : saved, initial: creating ? MarketBoard() : board) { entry, updated in
+                BoardEditor(library: library, original: creating ? nil : saved,
+                            initial: creating ? MarketBoard(assets: SwappyMemory.read()?.assets ?? MarketBoard().assets) : board) { entry, updated in
                     guard BoardLibrary.restore(UserDefaults.standard.data(forKey: BoardLibrary.key)) == library,
                           let encoded = try? updated.encode() else { return false }
                     UserDefaults.standard.set(encoded, forKey: BoardLibrary.key)
@@ -147,6 +151,7 @@ private struct BoardPrices: View {
     let engine: String
     let followUp: (PulseQuery) -> Void
     let backtest: (Asset) -> Void
+    let research: (Asset) -> Void
     @State private var snapshot: PulseSnapshot?
     @State private var expanded: Asset?
     @State private var retry = 0
@@ -238,7 +243,10 @@ private struct BoardPrices: View {
                     }.buttonStyle(.brutal(fill: Palette.cyan)).accessibilityIdentifier("board-follow-up")
                     Button { backtest(asset) } label: { Text("1W backtest").frame(maxWidth: .infinity) }
                         .buttonStyle(.brutal(fill: Palette.pink)).accessibilityIdentifier("board-backtest")
-                }.padding(.bottom, 8)
+                }
+                Button { research(asset) } label: {
+                    Label("Research \(asset.ticker)", systemImage: "doc.text.magnifyingglass").frame(maxWidth: .infinity)
+                }.buttonStyle(.brutal(fill: Palette.mint)).padding(.bottom, 8).accessibilityIdentifier("board-research")
             }
         }.padding(.vertical, 10).padding(.horizontal, 14)
     }

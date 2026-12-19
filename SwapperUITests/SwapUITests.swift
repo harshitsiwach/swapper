@@ -129,6 +129,67 @@ final class SwapUITests: XCTestCase {
     }
 
     @MainActor
+    func testDailyBriefOpensCitedReportWithoutChangingTheSwap() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["LIVE_INTEL"] == "1")
+        let app = launch()
+        let amount = app.textFields["send-amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 6))
+        let original = amount.value as? String
+        openCoach(app)
+        app.buttons["swappy-brief"].tap()
+        let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'brief-research-'")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 20))
+        let symbol = String(first.identifier.dropFirst("brief-research-".count))
+        capture("Daily brief")
+        first.tap()
+        XCTAssertTrue(app.buttons["research-market"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["research-market"].label.contains(symbol))
+        let comparison = app.buttons["research-comparison"]
+        let peer = symbol == "SOL" ? "BNB" : "SOL"
+        comparison.tap()
+        app.buttons[peer].firstMatch.tap()
+        XCTAssertTrue(comparison.label.contains(peer))
+        XCTAssertTrue(app.buttons["period-1D"].isSelected)
+        app.buttons["period-1W"].tap()
+        XCTAssertTrue(app.buttons["period-1W"].wait(for: \.isSelected, toEqual: true, timeout: 3))
+        let export = app.buttons["research-save"]
+        XCTAssertTrue(export.waitForExistence(timeout: 25))
+        XCTAssertTrue(app.staticTexts["research-coverage"].exists)
+        XCTAssertTrue(app.staticTexts["\(symbol) over 1W"].exists)
+        XCTAssertTrue(app.staticTexts["Against \(peer)"].exists)
+        XCTAssertFalse(app.buttons["swappy-apply"].exists)
+        XCTAssertFalse(app.buttons["Create order"].exists)
+        capture("Deep research")
+        if !export.isHittable { app.swipeUp() }
+        export.tap()
+        let filename = app.textFields["DOCPicker.filenameTextField"]
+        XCTAssertTrue(filename.waitForExistence(timeout: 8))
+        XCTAssertTrue((filename.value as? String)?.hasPrefix("Swappy-\(symbol)-1W") == true)
+        capture("Save report")
+        let saveFile = ProcessInfo.processInfo.environment["SAVE_REPORT"] == "1"
+        if saveFile {
+            app.otherElements["Browse View (Picker)"].buttons["Save"].tap()
+        } else if app.buttons["Cancel"].exists && app.buttons["Cancel"].isHittable {
+            app.buttons["Cancel"].tap()
+        } else {
+            // Some versions of Files show only Back and a menu, not Cancel.
+            let picker = app.otherElements["Browse View (Picker)"]
+            XCTAssertTrue(picker.exists)
+            picker.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03))
+                .press(forDuration: 0.1, thenDragTo: picker.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)))
+        }
+        XCTAssertTrue(filename.waitForNonExistence(timeout: 5))
+        if saveFile { XCTAssertTrue(app.staticTexts["Report saved."].waitForExistence(timeout: 5)) }
+        app.buttons["research-close"].tap()
+        XCTAssertTrue(export.waitForNonExistence(timeout: 4))
+        app.buttons["brief-close"].tap()
+        XCTAssertTrue(first.waitForNonExistence(timeout: 4))
+        app.buttons["Back to swap"].tap()
+        XCTAssertTrue(amount.waitForExistence(timeout: 4))
+        XCTAssertEqual(amount.value as? String, original)
+    }
+
+    @MainActor
     func testStrategyLabAndPaperPreviewStaySeparateFromSwap() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["LIVE_QUOTE"] == "1")
         let app = launch()

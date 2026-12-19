@@ -1,8 +1,9 @@
 import Foundation
 
 enum ReferencePrices {
+    static let url = URL(string: "https://api.coinbase.com/v2/exchange-rates?currency=USD")!
+
     static func fetch() async throws -> [String: String] {
-        let url = URL(string: "https://api.coinbase.com/v2/exchange-rates?currency=USD")!
         let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
         let (data, response) = try await URLSession.shared.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }

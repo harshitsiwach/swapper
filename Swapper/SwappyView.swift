@@ -2,20 +2,25 @@ import SwiftUI
 
 struct SwappyView: View {
     private enum Reply: Identifiable {
+        case memory, brief
         case about, help(String), ready(SwapDraft, String)
         case pulse(PulseQuery, String), practice(TradeLesson, String, PracticeTrade = PracticeTrade())
         case lab(LabQuery)
+        case research(ResearchQuery)
         case boards(MarketBoard?, String)
         case price(Asset, PriceAlert.Direction, String), gas(FeeNetwork, String)
 
         var id: String {
             switch self {
+            case .memory: "Swappy Memory"
+            case .brief: "Daily brief"
             case .about: "How I work"
             case .help: "One more detail"
             case .ready: "Draft ready!"
             case .pulse: "Market pulse"
             case .practice: "Trade lab"
             case .lab: "Strategy Lab"
+            case .research: "Deep research"
             case .boards: "Swappy Boards"
             case .price: "Price alerts"
             case .gas: "Gas tracker"
@@ -73,6 +78,7 @@ struct SwappyView: View {
     @State private var voice = false
     @State private var accepted: SwapDraft?
     @State private var topic: SwappyTopic?
+    @State private var memory = SwappyMemory.read()
     @State private var first = 0
     @FocusState private var editing: Bool
 
@@ -81,8 +87,24 @@ struct SwappyView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     header.id("top")
+                    if viewModel.store.activeOrder != nil {
+                        Text("Order checks are paused. Return to Swap to resume tracking.")
+                            .font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
+                    }
                     hero
                     composer
+                    Button {
+                        editing = false
+                        reply = .brief
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "sun.max.fill").font(.title2)
+                            Text("Daily brief").font(.display(18))
+                            Spacer(minLength: 4)
+                            Text(Date.now, format: .dateTime.month(.abbreviated).day()).font(.mono(14))
+                            Image(systemName: "arrow.up.right").font(.headline)
+                        }.padding(.horizontal, 14).frame(minHeight: 50).brutalCard(fill: Palette.yellow, radius: 16, shadow: 3)
+                    }.disabled(submitting).accessibilityIdentifier("swappy-brief")
                     Button {
                         editing = false
                         reply = .boards(nil, "Local commands")
@@ -110,7 +132,7 @@ struct SwappyView: View {
                         }.accessibilityIdentifier("swappy-pulse")
                         Button {
                             editing = false
-                            reply = .practice(.costs, "Trade lab")
+                            reply = .practice(memory?.next ?? .costs, "Trade lab")
                         } label: {
                             Label("Practice", systemImage: "graduationcap.fill").frame(maxWidth: .infinity, minHeight: 48)
                                 .brutalCard(fill: Palette.pink, radius: 16, shadow: 3)
@@ -132,6 +154,29 @@ struct SwappyView: View {
                             Image(systemName: "arrow.up.right").font(.headline)
                         }.padding(.horizontal, 14).frame(minHeight: 52).brutalCard(fill: .white, radius: 16, shadow: 3)
                     }.disabled(submitting).accessibilityIdentifier("swappy-lab")
+                    Button {
+                        editing = false
+                        let asset = memory?.assets.first ?? PulseQuery.supported[0]
+                        reply = .research(ResearchQuery(asset: asset))
+                    } label: {
+                        HStack(spacing: 9) {
+                            Label("Deep research", systemImage: "doc.text.magnifyingglass").font(.display(18))
+                            Spacer()
+                            Text("SOURCES").font(.mono(11)).padding(6).brutalCard(fill: Palette.cyan, radius: 9, shadow: 1)
+                            Image(systemName: "arrow.up.right").font(.headline)
+                        }.padding(.horizontal, 14).frame(minHeight: 52).brutalCard(fill: .white, radius: 16, shadow: 3)
+                    }.disabled(submitting).accessibilityIdentifier("swappy-research")
+                    Button {
+                        editing = false
+                        reply = .memory
+                    } label: {
+                        HStack {
+                            Label("Swappy Memory", systemImage: "lock.fill").font(.display(16))
+                            Spacer()
+                            Text(memory.map { "\($0.learned.count)/3 checks" } ?? "Off").font(.mono(13))
+                            Image(systemName: "chevron.right").font(.caption.bold())
+                        }.padding(.horizontal, 14).frame(minHeight: 50).brutalCard(fill: Palette.mint, radius: 16, shadow: 2)
+                    }.disabled(submitting).accessibilityIdentifier("swappy-memory")
                     picks(proxy)
                     Label("Your words stay here. Charts use Coinbase. Only a quote request sends the pair and amount to Rift.",
                           systemImage: "lock.fill")
@@ -145,17 +190,21 @@ struct SwappyView: View {
         }
         .foregroundStyle(Palette.ink).tint(Palette.ink).buttonStyle(.plain)
         .sheet(item: $reply, onDismiss: {
+            memory = SwappyMemory.read()
             if let accepted { viewModel.useDraft(accepted); dismiss() }
         }) { response in
             switch response {
+            case .memory: SwappyMemoryView(original: memory)
+            case .brief: SwappyBriefView(memory: memory ?? SwappyMemory(), followUp: askAbout)
             case .boards(let board, let engine):
-                SwappyBoardView(initial: board, engine: engine) { query in
-                    topic = .market(query)
-                    text = query.lens == .dip ? "What was its range?" : "What was its biggest dip?"
-                    reply = nil
-                }
+                SwappyBoardView(initial: board, engine: engine, followUp: askAbout)
             case .lab(let query):
                 StrategyLabView(initial: query)
+            case .research(let query):
+                SwappyResearchView(initial: query) { selection in
+                    topic = [.day, .week].contains(selection.period)
+                        ? .market(PulseQuery(assets: [selection.asset], period: selection.period)) : nil
+                }
             case .pulse(let query, let engine):
                 MarketPulseView(query: query, engine: engine) { value in
                     topic = value.assets.count <= 2 ? .market(value) : nil
@@ -186,10 +235,13 @@ struct SwappyView: View {
                     let response = try await Swappy.coach(request)
                     guard !Task.isCancelled else { return }
                     switch response.action {
+                    case .memory: reply = .memory
+                    case .brief: reply = .brief
                     case .boards(let board): reply = .boards(board, response.engine)
                     case .pulse(let query): reply = .pulse(query, response.engine)
                     case .practice(let lesson, let trade): reply = .practice(lesson, response.engine, trade)
                     case .lab(let query): reply = .lab(query)
+                    case .research(let query): reply = .research(query)
                     case .price(let asset, let direction, let target): reply = .price(asset, direction, target)
                     case .gas(let network, let target): reply = .gas(network, target)
                     case .resize(let draft): showDraft(draft, engine: response.engine)
@@ -207,6 +259,12 @@ struct SwappyView: View {
             }
             submitting = false
         }
+    }
+
+    private func askAbout(_ query: PulseQuery) {
+        topic = .market(query)
+        text = query.lens == .dip ? "What was its range?" : "What was its biggest dip?"
+        reply = nil
     }
 
     private func showDraft(_ draft: SwapDraft, engine: String) {
@@ -430,7 +488,7 @@ struct SwappyView: View {
                     Text("Try “How much SOL do I own?”, “Show my stablecoins”, “Largest network” or “Explain fees”. Answers use app data, not model guesses.")
                     Text("Ask about a market, then “Compare it with BTC” or “Alert me below $50”. Tap the topic to forget it. Closing Swappy clears context.")
                     Text("Try “What if SOL drops 10%?” in Practice. It uses sample prices. On supported devices, AI helps select chart metrics and lessons. Swapper calculates every figure.")
-                    Text("Try “Backtest SOL this month” or “Paper trade BTC” in Strategy Lab. Your virtual portfolio stays separate from your wallet.")
+                    Text("Try \"Research SOL this month\" for a report with sources. \"Backtest SMA on BTC\" opens Strategy Lab. Simulations stay separate from your wallet.")
                     Text("For a swap, include an amount, token symbols and their networks. Voice input is optional and stays on device.")
                     Text("Tap “Get live quote” to send only the pair and amount to Rift. I can't access keys, sign or send payments.")
                         .padding(16).brutalCard(fill: Palette.mint, shadow: 3)

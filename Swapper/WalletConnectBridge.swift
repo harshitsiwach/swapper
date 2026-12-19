@@ -43,12 +43,33 @@ struct RelayCrypto: CryptoProvider {
 
 @MainActor
 final class WalletConnectBridge {
+    struct DepositScope {
+        let order: LocalOrder
+        let sender: String
+        let chain: Blockchain
+        let choice: WalletChoice
+        fileprivate let read: Session
+        fileprivate let revision: UUID
+        fileprivate let existing: Set<String>
+        var method: String { choice.isBitcoin ? "sendTransfer" : "eth_sendTransaction" }
+    }
+
+    private struct DepositGrant {
+        let scope: DepositScope
+        let approval: Session
+        let expires: Date
+    }
+
     private let defaults: UserDefaults
     private let sessions: () -> [Session]
     private let revoke: (String) -> Void
     private let transmit: (Request) async throws -> Void
     private var subscriptions = Set<AnyCancellable>()
-    private var pairing: (topic: String, choice: WalletChoice, complete: (Result<Void, Error>) -> Void)?
+    private var pairing: (topic: String, choice: WalletChoice, deposit: DepositScope?, expires: Date,
+                          complete: (Result<Void, Error>) -> Void)?
+    private var grant: DepositGrant?
+    private var grantTimeout: Task<Void, Never>?
+    private(set) var revision = UUID()
     private var request: Request?
     private var onSend: ((Result<String, Error>) -> Void)?
     private var onDiscovery: ((Result<Void, Error>) -> Void)?
@@ -80,6 +101,10 @@ final class WalletConnectBridge {
         self.init(defaults: .standard, sessions: client.getSessions) { topic in
             Task { try? await client.disconnect(topic: topic) }
         }
+        // The SDK can restore an old signing session after an app interruption or upgrade.
+        for saved in sessions() where !Self.readOnly(saved, bitcoin: saved.topic == defaults.string(forKey: btcKey)) {
+            forgetSession(saved.topic)
+        }
         client.sessionSettlePublisher.receive(on: DispatchQueue.main).sink { [weak self] event in
             self?.settled(event.session)
         }.store(in: &subscriptions)
@@ -91,47 +116,60 @@ final class WalletConnectBridge {
         client.sessionsPublisher.receive(on: DispatchQueue.main).sink { [weak self] _ in
             guard let self else { return }
             if portfolioAddresses == nil { discovered = nil }
+            if let grant, !valid(grant) { releaseDeposit() }
             onChange?()
+        }.store(in: &subscriptions)
+        client.sessionUpdatePublisher.receive(on: DispatchQueue.main).sink { [weak self] update in
+            self?.sessionChanged(update.sessionTopic)
+        }.store(in: &subscriptions)
+        client.sessionDeletePublisher.receive(on: DispatchQueue.main).sink { [weak self] topic, _ in
+            self?.sessionChanged(topic)
         }.store(in: &subscriptions)
         client.sessionEventPublisher.receive(on: DispatchQueue.main).sink { [weak self] event in
             guard let self else { return }
             if bitcoinSession?.topic == event.sessionTopic {
-                if event.event.name == "bip122_addressesChanged", event.chainId?.absoluteString == BitcoinTransfer.chain,
-                   let previous = portfolioAddresses {
+                if event.event.name == "bip122_addressesChanged", event.chainId?.absoluteString == BitcoinTransfer.chain {
+                    sessionChanged(event.sessionTopic)
                     // Ignore unsolicited address lists until the user has opted in.
+                    guard let previous = portfolioAddresses else { return }
                     let entries = try? event.event.data.get([BitcoinAddresses.Entry].self)
                     updateDiscovery(topic: event.sessionTopic, account: previous.account, entries: entries ?? [])
                 }
                 if event.event.name == "accountsChanged" { disconnect(bitcoin: true) }
                 return
             }
-            guard event.event.name == "accountsChanged", session?.topic == event.sessionTopic else { return }
-            // Don't assume that a changed account is approved on the old set of chains.
-            disconnect()
+            if ["accountsChanged", "chainChanged", "bip122_addressesChanged"].contains(event.event.name) {
+                sessionChanged(event.sessionTopic)
+                // Never choose a new account from an event's data.
+                if event.event.name == "accountsChanged", session?.topic == event.sessionTopic { disconnect() }
+            }
         }.store(in: &subscriptions)
         client.sessionResponsePublisher.receive(on: DispatchQueue.main).sink { [weak self] response in
-            guard let self, let request else { return }
-            if request.method == "getAccountAddresses" {
-                receivedDiscovery(response)
-                return
-            }
-            guard response.topic == request.topic, response.id == request.id else { return }
-            switch response.result {
-            case .response(let value):
-                if request.method == "sendTransfer" {
-                    let result = try? value.get([String: String].self)
-                    guard let id = result?["txid"], BitcoinTransfer.validID(id) else {
-                        onSend?(.failure(WalletError.uncertain)); return
-                    }
-                    onSend?(.success(id.lowercased()))
-                    return
-                }
-                guard let hash = try? value.get(String.self) else { onSend?(.failure(WalletError.uncertain)); return }
-                onSend?(.success(hash))
-            case .error(let error):
-                onSend?(.failure(error.code == 4001 || error.code == 5000 ? WalletError.rejected : WalletError.uncertain))
-            }
+            self?.received(response)
         }.store(in: &subscriptions)
+    }
+
+    func received(_ response: WalletConnectSign.Response) {
+        guard let request, response.topic == request.topic, response.id == request.id,
+              response.chainId == request.chainId.absoluteString else { return }
+        if request.method == "getAccountAddresses" { receivedDiscovery(response); return }
+        guard let finish = onSend else { return }
+        stopWaiting()
+        switch response.result {
+        case .response(let value):
+            if request.method == "sendTransfer" {
+                guard let id = try? value.get([String: String].self)["txid"], BitcoinTransfer.validID(id) else {
+                    finish(.failure(WalletError.uncertain)); return
+                }
+                finish(.success(id.lowercased()))
+            } else {
+                guard let hash = try? value.get(String.self), hash.utf8.count == 66,
+                      case .hash(let id) = RecoveryQuery(hash) else { finish(.failure(WalletError.uncertain)); return }
+                finish(.success(id))
+            }
+        case .error(let error):
+            finish(.failure(error.code == 4001 || error.code == 5000 ? WalletError.rejected : WalletError.uncertain))
+        }
     }
 
     private let key = "swapper.wallet.topic"
@@ -178,18 +216,32 @@ final class WalletConnectBridge {
     }
 
     static func bitcoinAddress(in session: Session) -> String? {
-        guard session.expiryDate > Date() else { return nil }
+        guard session.expiryDate > Date(), readOnly(session, bitcoin: true) else { return nil }
         let addresses = session.namespaces.filter { key, value in
-            (key == "bip122" || key == BitcoinTransfer.chain) && value.methods.contains("sendTransfer")
+            (key == "bip122" || key == BitcoinTransfer.chain) && value.methods.contains("getAccountAddresses") &&
+                value.chains?.contains(where: { $0.absoluteString == BitcoinTransfer.chain }) != false
         }.values.flatMap(\.accounts).filter {
             $0.blockchainIdentifier == BitcoinTransfer.chain && AddressValidator.isBitcoinAddress($0.address)
         }.map(\.address)
         return Set(addresses).count == 1 ? addresses.first : nil
     }
 
+    private static func readOnly(_ session: Session, bitcoin: Bool) -> Bool {
+        let methods: Set<String> = bitcoin ? ["getAccountAddresses"] : ["eth_accounts", "eth_chainId"]
+        return session.namespaces.values.allSatisfy { $0.methods.isSubset(of: methods) }
+    }
+
+    private func forgetSession(_ topic: String) {
+        for (key, choice) in [(key, choiceKey), (btcKey, btcChoiceKey)] where defaults.string(forKey: key) == topic {
+            defaults.removeObject(forKey: key)
+            defaults.removeObject(forKey: choice)
+        }
+        revoke(topic)
+    }
+
     private func activeSession(_ key: String) -> Session? {
-        guard let topic = defaults.string(forKey: key) else { return nil }
-        return sessions().first { $0.topic == topic && $0.expiryDate > Date() }
+        guard let topic = defaults.string(forKey: key), !topic.isEmpty else { return nil }
+        return sessions().first { $0.topic == topic && $0.expiryDate > Date() && Self.readOnly($0, bitcoin: key == btcKey) }
     }
 
     func address(_ chain: Int) -> String? {
@@ -198,65 +250,201 @@ final class WalletConnectBridge {
     }
 
     static func address(_ chain: Int, in session: Session) -> String? {
-        guard session.expiryDate > Date() else { return nil }
-        return session.namespaces.values.filter { $0.methods.contains("eth_sendTransaction") }
-            .flatMap(\.accounts).first {
-                $0.blockchainIdentifier == "eip155:\(chain)" && AddressValidator.isEVMAddress($0.address)
-            }?.address
+        guard session.expiryDate > Date(), readOnly(session, bitcoin: false) else { return nil }
+        let id = "eip155:\(chain)"
+        for key in [id, "eip155"] {
+            guard let scope = session.namespaces[key], scope.methods.isSuperset(of: ["eth_accounts", "eth_chainId"]),
+                  scope.chains?.contains(where: { $0.absoluteString == id }) != false else { continue }
+            if let account = scope.accounts.first(where: {
+                $0.blockchainIdentifier == id && AddressValidator.isEVMAddress($0.address)
+            }) { return account.address }
+        }
+        return nil
     }
 
-    func connect(bitcoin: Bool) async throws -> WalletConnectURI {
+    static func proposal(bitcoin: Bool, deposit: DepositScope? = nil) throws -> [String: ProposalNamespace] {
+        if let deposit {
+            guard bitcoin == deposit.choice.isBitcoin else { throw WalletError.network }
+            let events: Set<String> = bitcoin ? ["bip122_addressesChanged"] : ["chainChanged", "accountsChanged"]
+            return [bitcoin ? "bip122" : "eip155": ProposalNamespace(chains: [deposit.chain], methods: [deposit.method], events: events)]
+        }
         if bitcoin {
             guard let chain = Blockchain(BitcoinTransfer.chain) else { throw WalletError.network }
-            let namespace = ProposalNamespace(chains: [chain], methods: ["sendTransfer", "getAccountAddresses"],
+            let namespace = ProposalNamespace(chains: [chain], methods: ["getAccountAddresses"],
                                               events: ["bip122_addressesChanged"])
-            return try await Sign.instance.connect(namespaces: ["bip122": namespace])
+            return ["bip122": namespace]
         }
         let chains = EVMNetwork.all.values.sorted { $0.id < $1.id }.compactMap { Blockchain("eip155:\($0.id)") }
-        let namespace = ProposalNamespace(chains: chains, methods: ["eth_sendTransaction"],
+        let namespace = ProposalNamespace(chains: chains, methods: ["eth_accounts", "eth_chainId"],
                                           events: ["chainChanged", "accountsChanged"])
-        return try await Sign.instance.connect(namespaces: ["eip155": namespace])
+        return ["eip155": namespace]
     }
 
-    func listen(_ uri: WalletConnectURI, choice: WalletChoice, completion: @escaping (Result<Void, Error>) -> Void) {
-        pairing = (uri.topic, choice, completion)
+    func connect(bitcoin: Bool, deposit: DepositScope?) async throws -> WalletConnectURI {
+        if let deposit, !current(deposit) { throw WalletError.network }
+        return try await Sign.instance.connect(namespaces: Self.proposal(bitcoin: bitcoin, deposit: deposit))
+    }
+
+    func listen(_ uri: WalletConnectURI, choice: WalletChoice, deposit: DepositScope? = nil,
+                completion: @escaping (Result<Void, Error>) -> Void) {
+        guard pairing == nil, request == nil, !uri.topic.isEmpty,
+              deposit.map({ $0.choice == choice && current($0) }) ?? true else {
+            completion(.failure(WalletError.network)); return
+        }
+        let ttl: TimeInterval = choice.isSocial && deposit == nil ? 300 : 120
+        pairing = (uri.topic, choice, deposit, Date().addingTimeInterval(ttl), completion)
     }
 
     func settled(_ approved: Session) {
         // Sign 2.4 still uses pairingTopic to correlate settlement with the requested proposal.
         guard let pairing, approved.pairingTopic == pairing.topic else {
-            if approved.topic != session?.topic && approved.topic != bitcoinSession?.topic { revoke(approved.topic) }
+            revokeUnselected(approved.topic)
             return
         }
         self.pairing = nil
-        let bitcoin = pairing.choice.isBitcoin
-        let supported = bitcoin ? Self.bitcoinAddress(in: approved) != nil :
-            EVMNetwork.all.values.contains(where: { Self.address($0.id, in: approved) != nil })
-        guard supported else {
-            revoke(approved.topic)
+        guard !approved.topic.isEmpty, pairing.expires > Date(), approved.expiryDate > Date(),
+              sessions().contains(where: { $0.topic == approved.topic && $0.pairingTopic == pairing.topic &&
+                  $0.namespaces == approved.namespaces && $0.expiryDate > Date() }) else {
+            revokeUnselected(approved.topic)
             pairing.complete(.failure(WalletError.network))
             return
         }
+        if let scope = pairing.deposit {
+            let access = DepositGrant(scope: scope, approval: approved, expires: Date().addingTimeInterval(120))
+            guard grant == nil, valid(access) else {
+                revokeUnselected(approved.topic)
+                pairing.complete(.failure(WalletError.network))
+                return
+            }
+            grant = access
+            grantTimeout = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(120)) } catch { return }
+                self?.releaseDeposit()
+            }
+            onChange?()
+            pairing.complete(.success(()))
+            return
+        }
+        let bitcoin = pairing.choice.isBitcoin
+        let supported = bitcoin ? Self.bitcoinAddress(in: approved) != nil :
+            EVMNetwork.all.values.contains(where: { Self.address($0.id, in: approved) != nil })
+        guard supported, approved.topic != session?.topic, approved.topic != bitcoinSession?.topic else {
+            revokeUnselected(approved.topic)
+            pairing.complete(.failure(WalletError.network))
+            return
+        }
+        releaseDeposit()
+        revision = UUID()
         defaults.set(pairing.choice.rawValue, forKey: bitcoin ? btcChoiceKey : choiceKey)
         defaults.set(approved.topic, forKey: bitcoin ? btcKey : key)
         onChange?()
         pairing.complete(.success(()))
     }
 
-    func send(_ transfer: EVMTransfer, completion: @escaping (Result<String, Error>) -> Void) throws {
-        guard let session, let chain = Blockchain("eip155:\(transfer.network.id)"),
-              address(transfer.network.id) == transfer.from else { throw WalletError.network }
-        let request = try Request(topic: session.topic, method: "eth_sendTransaction",
-                                  params: AnyCodable([transfer.payload]), chainId: chain)
-        submit(request, choice: choice, completion: completion)
+    func scope(for order: LocalOrder, sender: String) throws -> DepositScope {
+        guard order.acceptsDeposit(), let asset = AssetRegistry.asset(id: order.fromId), asset.walletSupported else {
+            throw WalletError.invalid
+        }
+        let bitcoin = asset.id == "bitcoin.btc"
+        let chain: Blockchain?
+        if bitcoin {
+            guard bitcoinAddress == sender else { throw WalletError.network }
+            chain = Blockchain(BitcoinTransfer.chain)
+        } else {
+            guard let network = EVMNetwork.all[asset.chain], address(network.id) == sender else { throw WalletError.network }
+            chain = Blockchain("eip155:\(network.id)")
+        }
+        guard let chain, let read = bitcoin ? bitcoinSession : session else { throw WalletError.network }
+        return DepositScope(order: order, sender: sender, chain: chain, choice: bitcoin ? bitcoinChoice : choice,
+                            read: read, revision: revision, existing: Set(sessions().map(\.topic)))
     }
 
-    func send(_ transfer: BitcoinTransfer, completion: @escaping (Result<String, Error>) -> Void) throws {
-        guard let session = bitcoinSession, let chain = Blockchain(BitcoinTransfer.chain),
-              Self.bitcoinAddress(in: session) == transfer.account else { throw WalletError.network }
-        let request = try Request(topic: session.topic, method: "sendTransfer",
-                                  params: AnyCodable(transfer.payload), chainId: chain)
-        submit(request, choice: bitcoinChoice, completion: completion)
+    private func current(_ scope: DepositScope) -> Bool {
+        guard scope.revision == revision, scope.order.acceptsDeposit(), scope.read.expiryDate > Date(),
+              let active = scope.choice.isBitcoin ? bitcoinSession : session else { return false }
+        return active.topic == scope.read.topic && active.pairingTopic == scope.read.pairingTopic &&
+            active.namespaces == scope.read.namespaces && (scope.choice.isBitcoin ? bitcoinChoice : choice) == scope.choice
+    }
+
+    private func valid(_ access: DepositGrant) -> Bool {
+        let scope = access.scope, approval = access.approval
+        guard current(scope), access.expires > Date(), approval.expiryDate > Date(),
+              !scope.existing.contains(approval.topic), approval.topic != scope.read.topic,
+              approval.pairingTopic != scope.read.pairingTopic,
+              let active = sessions().first(where: { $0.topic == approval.topic && $0.expiryDate > Date() }),
+              active.pairingTopic == approval.pairingTopic, active.namespaces == approval.namespaces else { return false }
+        let id = scope.chain.absoluteString
+        return !active.namespaces.isEmpty && active.namespaces.allSatisfy { name, namespace in
+            (name == id || name == (scope.choice.isBitcoin ? "bip122" : "eip155")) &&
+                namespace.methods == [scope.method] && namespace.chains.map({ $0 == [scope.chain] }) != false &&
+                !namespace.accounts.isEmpty && namespace.accounts.allSatisfy { account in
+                    account.blockchainIdentifier == id && (scope.choice.isBitcoin ? account.address == scope.sender :
+                        account.address.lowercased() == scope.sender.lowercased())
+                }
+        }
+    }
+
+    func permits(_ order: LocalOrder, sender: String) -> Bool {
+        guard let grant else { return false }
+        return grant.scope.order == order && grant.scope.sender == sender && valid(grant)
+    }
+
+    func releaseDeposit() {
+        guard let old = grant else { return }
+        grantTimeout?.cancel()
+        grantTimeout = nil
+        grant = nil
+        revokeUnselected(old.approval.topic)
+        onChange?()
+    }
+
+    private func revokeUnselected(_ topic: String) {
+        guard !topic.isEmpty, topic != defaults.string(forKey: key), topic != defaults.string(forKey: btcKey),
+              topic != grant?.approval.topic, topic != request?.topic else { return }
+        revoke(topic)
+    }
+
+    func sessionChanged(_ topic: String) {
+        guard topic == defaults.string(forKey: key) || topic == defaults.string(forKey: btcKey) ||
+              topic == grant?.approval.topic || topic == request?.topic else { return }
+        revision = UUID()
+        releaseDeposit()
+        if (topic == defaults.string(forKey: key) || topic == defaults.string(forKey: btcKey)),
+           let changed = sessions().first(where: { $0.topic == topic }),
+           !Self.readOnly(changed, bitcoin: topic == defaults.string(forKey: btcKey)) {
+            forgetSession(topic)
+        }
+        if let pending = pairing, pending.deposit != nil {
+            pairing = nil
+            pending.complete(.failure(WalletError.network))
+        }
+        if let finish = onSend {
+            stopWaiting()
+            finish(.failure(WalletError.uncertain))
+        }
+        onChange?()
+    }
+
+    func send(_ review: DepositReview, stillValid: @escaping () -> Bool,
+              completion: @escaping (Result<String, Error>) -> Void) throws {
+        guard request == nil, pairing == nil, let access = grant, permits(review.order, sender: review.sender),
+              stillValid() else { throw WalletError.network }
+        try review.validate(current: review.order, account: access.scope.sender)
+        let params: AnyCodable
+        switch review.transfer {
+        case .bitcoin(let tx): params = AnyCodable(tx.payload)
+        case .evm(let tx): params = AnyCodable([tx.payload])
+        case .solana: throw WalletError.network
+        }
+        let request = try Request(topic: access.approval.topic, method: access.scope.method,
+                                  params: params, chainId: access.scope.chain)
+        // Spend this grant before yielding to the SDK. Even a refusal needs a new grant.
+        grantTimeout?.cancel()
+        grantTimeout = nil
+        grant = nil
+        submit(request, choice: access.scope.choice, valid: {
+            stillValid() && self.valid(access) && (try? review.validate(current: review.order, account: access.scope.sender)) != nil
+        }, completion: completion)
     }
 
     func discover(completion: @escaping (Result<Void, Error>) -> Void) throws {
@@ -281,12 +469,18 @@ final class WalletConnectBridge {
         finish(.success(()))
     }
 
-    private func submit(_ request: Request, choice: WalletChoice, completion: ((Result<String, Error>) -> Void)? = nil) {
+    private func submit(_ request: Request, choice: WalletChoice, valid: @escaping () -> Bool = { true },
+                        completion: ((Result<String, Error>) -> Void)? = nil) {
         let url = choice.requestURL(id: request.id.string, topic: request.topic)
         self.request = request
         onSend = completion
         Task {
             guard self.request?.id == request.id else { return }
+            guard valid() else {
+                stopWaiting()
+                completion?(.failure(WalletError.network))
+                return
+            }
             do {
                 try await transmit(request)
                 guard self.request?.id == request.id, let url else { return }
@@ -299,14 +493,17 @@ final class WalletConnectBridge {
     }
 
     func stopWaiting() {
+        let oneUse = onSend == nil ? nil : request?.topic
         pairing = nil
         request = nil
         onSend = nil
         onDiscovery = nil
+        if let oneUse { revokeUnselected(oneUse) }
     }
 
     func disconnect(bitcoin: Bool = false) {
         let old = bitcoin ? bitcoinSession : session
+        if let old { sessionChanged(old.topic) }
         if bitcoin { discovered = nil }
         defaults.removeObject(forKey: bitcoin ? btcKey : key)
         defaults.removeObject(forKey: bitcoin ? btcChoiceKey : choiceKey)

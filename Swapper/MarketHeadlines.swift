@@ -27,7 +27,13 @@ struct MarketHeadline: Identifiable {
     let published: Date
     let author: String?
     let url: URL
+    let checked: Date
     var id: URL { url }
+
+    func fresh(at now: Date) -> Bool {
+        (0..<IntelSample.lifetime).contains(now.timeIntervalSince(checked)) &&
+        (0..<259_200).contains(now.timeIntervalSince(published))
+    }
 
     func mentions(_ assets: [Asset]) -> Bool {
         title.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).contains {
@@ -92,9 +98,9 @@ extension NewsSource {
             guard let title = item["title"]?.intelLabel(limit: 240),
                   let link = item["link"]?.trimmingCharacters(in: .whitespacesAndNewlines), let url = article(link),
                   let raw = item["pubDate"], let date = formatter.date(from: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
-                  (0...259_200).contains(now.timeIntervalSince(date)) else { return nil }
+                  (0..<259_200).contains(now.timeIntervalSince(date)) else { return nil }
             return MarketHeadline(title: title, source: self, published: date,
-                                  author: item["dc:creator"]?.intelLabel(limit: 90), url: url)
+                                  author: item["dc:creator"]?.intelLabel(limit: 90), url: url, checked: now)
         }
     }
 }

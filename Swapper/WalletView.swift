@@ -43,7 +43,7 @@ struct WalletView: View {
                         case "solana": solana; bitcoin; evm
                         default: evm; solana; bitcoin
                         }
-                        Label("Connecting never moves funds. Review each deposit in your wallet before approving.",
+                        Label("WalletConnect starts read only. Allow access for one order in swap details, then review the deposit in your wallet.",
                               systemImage: "lock.shield.fill")
                             .font(.subheadline.weight(.medium)).foregroundStyle(Palette.muted)
                     }
@@ -83,7 +83,7 @@ struct WalletView: View {
             } else if wallets.supportsRelay {
                 option(.bifrost, icon: "WalletBifrost")
                 option(.bitcoinQR, icon: "WalletWalletConnect")
-                Text("Connect one mainnet account. Return here after approval. You can also pay manually by QR.")
+                Text("Connect one mainnet account for address reads. You'll approve payment access separately. You can also pay manually by QR.")
                     .font(.footnote.weight(.medium))
             } else {
                 Text("Pay from your Bitcoin wallet with the QR code in swap details.").font(.subheadline)

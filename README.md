@@ -1,7 +1,8 @@
 # Swapper for iPhone
 
 Native SwiftUI client for the Rift Router API. This project is on the `iphone`
-branch; the React/Vite client is on `web`. No WebView or JS build is needed.
+branch; React/Vite is on `web` and Kotlin/Compose is on `android`. No WebView
+or JS build is needed for this app.
 
 ## Run
 
@@ -18,6 +19,9 @@ branch; the React/Vite client is on `web`. No WebView or JS build is needed.
   it or **Get live quote** to continue. No wallet, order or signing action is available to the model.
   The normal optimal review, address checks and separate wallet approval still
   apply. The app does not log or save prompts.
+  Opening Swappy pauses pending quotes and foreground order checks. Closing
+  it resumes tracking and interrupted estimates. A fresh quote remains
+  available for explanation. Pausing checks does not stop an active order.
 - **Voice input** is optional. On a device with local English speech support,
   tap the microphone, then **Start listening**. Review the transcript, move
   it into the editor and correct amounts, symbols or networks. Dictation
@@ -26,18 +30,20 @@ branch; the React/Vite client is on `web`. No WebView or JS build is needed.
 - **My portfolio**: try `How much Bitcoin do I own?`, `Show my stablecoins`
   or `Largest network`. Confirm **Check balances** before Swappy reads
   public addresses through the portfolio providers. Hide balances in Settings
-  blocks this check. Totals and comparisons require complete balances and
+  blocks this check, Swap's balance lookup and in-app deposit previews.
+  Manual payment instructions are still available. Totals and comparisons require complete balances and
   fresh prices. Responses stay in memory and are not sent to a model.
 - **Explain quote** and `Explain fees` use the current unexpired estimate on
   Swap, not unquoted editor text. Review also offers **Explain this quote**.
   In Activity, open an order and tap **Explain this status** to interpret
   the last recorded update. A wallet handoff is not proof of a payment.
-- Build with an iOS 26+ SDK for Foundation Models. On eligible iOS 26+ devices
-  with the system model ready, guided extraction supports questions such as
-  `How much SOL would I get for 100 USDC on Base?`. On iOS 17+, simple local
-  commands also work without a model. Use tickers and specify networks for
-  ambiguous tokens. No dollar conversions or addresses in swap requests. Only
-  built-in assets with known source precision are eligible.
+- Build with an iOS 26+ SDK for optional Foundation Models extraction.
+  Local commands also work on iOS 17+ without a model, including
+  `How much SOL would I get for 100 USDC on Base?`. State the amount to
+  **send**. `Swap SOL for 0.01 BTC` and incomplete networks are rejected
+  before model extraction. Use tickers and specify ambiguous networks.
+  No addresses or dollar conversions. Only built-in assets with known
+  source precision are eligible.
 - **Review swap** requests Rift's optional diagnostics only for optimal quotes.
   Compare distinct successful estimates for the same input, not graph rankings.
   The best-rate difference is net output versus the next estimate, not a
@@ -100,6 +106,27 @@ memory for up to five minutes. Retry failed or partial cards independently.
 These are keyless preview feeds. Check provider limits and licensing before
 commercial distribution; never embed paid API secrets in the app.
 
+## Daily brief and research
+
+- **Swappy Memory** starts off. Enable it to store selected markets, briefing
+  style and completed practice checks in local preferences. Cancel saves
+  nothing. **Turn off and erase memory** removes this record, not saved
+  boards, paper trades or independently enabled reminders.
+- `Show my morning briefing` opens 24-hour market moves, news and Bitcoin
+  sentiment. Guided mode adds a lesson. An available local model can choose
+  a lesson from public pattern flags, not draft figures or transactions.
+  **Check balances** is optional. The price effect on today's holdings is
+  not actual P&L. Hide balances blocks this read.
+- The **9 AM reminder** is a local iOS notification. It needs permission,
+  not APNs. It contains no financial data. Delivery depends on system
+  notification settings. It does not monitor prices or fetch a report.
+- `Research SOL this week` opens a read-only report. Select a distinct
+  comparison and 1D, 1W, 1M or 1Y. **Save report (.txt)** opens Files with
+  `Swappy-SOL-1W.txt` for this example. Export uses the displayed snapshot,
+  with public links, check times, limits and missing sources. No prompts,
+  wallet details or order data are included. Cancel returns to the report.
+  Retry refreshes missing publishers without re-dating healthy sources.
+
 ## Practice and markets
 
 Open **Ask Swappy** on Swap. The following examples work without a model.
@@ -116,11 +143,18 @@ Open **Ask Swappy** on Swap. The following examples work without a model.
   its scheduled time. Returns and peak-to-trough drawdowns include idle cash
   and $0.50 per buy, but not exit costs or slippage. Gaps or stale data can
   prevent a comparison. This is a simulation, not a forecast.
+- `Backtest SMA on SOL this month` compares a moving-average rule against
+  buying once. Choose fast (2/5/10) and slow (12/20/50) sample counts and
+  25%, 50% or 100% of cash per entry. Only earlier samples drive the next
+  fill. Each simulated buy or sale costs $0.50. Compare drawdown, fees and
+  time invested. Open holdings are valued without a final sale.
 - **Paper trade** starts with $10,000 in virtual cash. `Paper trade BTC` or
   `Paper buy $100 of ETH` opens a preview. Confirm a buy or sell all of one
   holding using a fresh reference price and a $0.50 fee. Missing prices hide
-  the total. Trades persist in a separate local ledger. Resetting it has no
-  effect on orders or wallets. Neither Lab mode requests a Rift quote,
+  the total. Performance history values holdings only at each fill's own
+  observation time; missing prices leave gaps. The local ledger is separate
+  from Swappy Memory. Resetting it has no effect on orders or wallets.
+  No Lab mode requests a Rift quote,
   creates an order, connects a wallet or signs a transaction.
 - **Market pulse** shows BTC, ETH, SOL, BNB, USDC and USDT over 1D or 1W.
   Try `Compare BTC and SOL this week`, then `Which had the biggest dip?`.
@@ -156,11 +190,21 @@ Tap **?** next to the wallet button to replay the guide from any tab.
 | Wallet | Connection | Supported flow |
 | --- | --- | --- |
 | Phantom, Solflare, Backpack | Encrypted universal links, no API key | Mainnet SOL and registered SPL tokens. Approve `signTransaction` in the selected wallet. Swapper checks the signature and exact message before submitting to Solana. |
-| Bifrost Wallet, Bitcoin WalletConnect QR | Reown Sign, separate from EVM | One Bitcoin mainnet account that authorizes `sendTransfer`. The wallet chooses inputs and signs and broadcasts only after approval. |
+| Bifrost Wallet, Bitcoin WalletConnect QR | Reown Sign, separate from EVM | One Bitcoin mainnet account. The wallet chooses inputs and signs and broadcasts only after a separate deposit approval. |
 | Coinbase Wallet | Coinbase Wallet Mobile SDK, no API key | Native assets and verified ERC-20 transfers on networks supported by the wallet. |
 | MetaMask, Rainbow, WalletConnect QR | Reown Sign | EVM accounts and chains specifically authorized by the wallet. Requires a Reown project ID. |
 | Apple, Google, email | Reown Wallet in the default browser, via Reown Sign | EVM only. Sign in and approve the connection in the browser; return there to review deposit requests. No password or code is collected in Swapper. |
 | Other wallets | Manual deposit | Send the exact asset on the named network. Bitcoin has a BIP-21 QR. Hyperliquid uses a spot transfer. Custom assets are always manual. |
+
+Reown connections start read-only (`eth_accounts` and `eth_chainId` for
+EVM, `getAccountAddresses` for Bitcoin). **Allow deposit access** opens a
+second proposal for `eth_sendTransaction` or `sendTransfer`. Swapper accepts
+only the connected account on the sending chain for the current order.
+Access expires after two minutes or sooner if the session changes. It is
+consumed before the wallet request, even if that request is declined.
+Granting access does not send a transaction. **Review deposit** checks the
+amount, funds and fees before a separate wallet approval. A wallet that
+cannot grant these permissions separately may require manual payment.
 
 In [Reown Dashboard](https://dashboard.reown.com), add the signed bundle ID
 (`com.swapper.ios` by default) under Mobile Application IDs. In Accounts &
@@ -196,8 +240,8 @@ view does not change the swap or authorize a chain. Failed reads are not zero ba
 Use [Bifrost Wallet](https://docs.bifrostwallet.com/integrate/walletconnect/utxo-blockchains/)
 on the same phone (return to Swapper manually if necessary) or scan the
 **Bitcoin WalletConnect** pairing QR with a second device. It is not the BIP-21
-payment QR. A valid [Bitcoin session](https://docs.walletconnect.com/wallets/chains/bitcoin)
-must grant mainnet `bip122:000000000019d6689c085ae165831e93` and `sendTransfer`.
+payment QR. Both [Bitcoin sessions](https://docs.walletconnect.com/wallets/chains/bitcoin)
+must use mainnet `bip122:000000000019d6689c085ae165831e93`.
 Xverse's [documented mobile flow](https://docs.xverse.app/sats-connect/guides/mobile-integration)
 requires its in-app browser, not the native handoff used here.
 
@@ -231,8 +275,9 @@ amount available to the payment preflight.
 - Tap the venue logos or **Route details** to see each step, delivery and execution cost. The optimal route may differ from the initial quote. Activity and swap details show the original quoted venues for new orders, not a claim about final execution. Older orders without that data still open normally.
 - Review swap obtains an optimal quote. Use an approved wallet address or enter a destination on the receiving chain. Refunds belong on the sending chain. Quotes are indicative and repriced at execution. The cost breakdown uses Rift's delivery step. Execution and any integrator fee are already deducted from the estimated receipt; Swapper requests no integrator fee.
 - Create order binds the reviewed quote to those addresses; it does **not** send funds. Verify the deposit amount, network, token and full address before confirming the separate wallet prompt. Wallet network fees and Solana account rent are extra.
-- Review deposit checks the sending balance and estimates network costs. EVM gas uses `eth_estimateGas` and `eth_gasPrice`; extra L1 data fees on rollups and wallet adjustments may apply. Check the wallet's final total. Solana simulates the exact unsigned message and uses the payer's balance change to include new token account rent. Missing or failed simulation data blocks signing. After 45 seconds, an account change or a changed order, review again before sending.
-- Activity stores orders locally and resumes sequential checks in the foreground. After a wallet timeout, check wallet activity before retrying. Never pay twice. For a Bitcoin replacement transaction use the new txid; Solana signatures are case-sensitive. Contact Rift for frozen or underfunded orders.
+- Review deposit checks the sending balance and estimates network costs. EVM uses `eth_call`, `eth_estimateGas` and `eth_gasPrice`; extra L1 data fees on rollups and wallet adjustments may apply. Check the wallet's final total. Solana simulates the exact unsigned message, verifies SPL account owners, mint and balance changes, and checks the fee and any new account rent. Missing or failed simulation data blocks signing. After 45 seconds, an account change or a changed order, review again before sending.
+- **Send manually** confirms a permanent choice for this order before showing instructions. It disables in-app payment even after a restart. Do not use it if a transaction or approval might still be pending.
+- Activity stores orders locally and resumes sequential checks in the foreground. The order's deposit deadline, not the quote expiry, applies after creation. Swapper saves a payment lock before opening a wallet. After a declined or interrupted transfer, check wallet activity and pending approvals before selecting **My transfer failed or wasn't sent**. Swapper rechecks the unpaid order with Rift before allowing a fresh review. Never pay twice. For a Bitcoin replacement transaction use the new txid; Solana signatures are case-sensitive. Contact Rift for frozen or underfunded orders.
 - The app uses Rift's keyless HTTPS endpoint with one centralized request limiter. `RIFT_API_URL` is a build setting rather than an editable in-app field because the endpoint supplies deposit addresses. If using a trusted proxy, set `RIFT_API_URL = https:/$()/your-host.example/rift` in `Local.xcconfig` (no trailing slash). Public chain RPCs can rate-limit.
 
 ## Recovery and support
@@ -321,11 +366,20 @@ Run `xcodegen generate` or `python3 tools/generate_xcodeproj.py`.
 ```sh
 xcodebuild -scheme Swapper -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.1' -parallel-testing-enabled NO test
 xcodebuild -scheme Swapper -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+node --test notifications/monitor.test.mjs
 ```
+
+Choose an installed simulator via `xcrun simctl list devices available`.
+The unsigned build checks compilation, not provisioning or TestFlight.
+The optional notification tests use Node 22.13+, in-memory SQLite and
+loopback fixtures. They neither deploy the service nor verify APNs.
+`IntentBenchmarkTests` uses the same 24 synthetic cases as Android and web.
+The offline DMind experiment is documented on `web` in
+`tools/intent-evaluation.md`; no weights or model actions ship here.
 
 `BoardTests` and `MarketIntelTests` cover commands, storage, pricing and feed
 failures with fixtures. Set `TEST_RUNNER_LIVE_INTEL=1` for public provider
-checks and the board-to-chart, Strategy Lab and follow-up simulator flow.
+checks and the board, Strategy Lab, briefing and Files export simulator flows.
 
 Set `TEST_RUNNER_LIVE_QUOTE=1` on the test command for the fast-to-optimal quote, BTC and SOL quote checks, historical price windows and live reference price/alert UI flow. Set `TEST_RUNNER_LIVE_ACTIVITY=1` for an ActivityKit simulator lifecycle check with a mock order. UI launches can fetch fast quotes. Order creation, polling transitions, Bitcoin address discovery and cryptographic fixtures use offline tests; the suite never places a live order or sends funds. Before release, verify real wallet connections, Bitcoin address changes, account changes, rejection, timeout and app return on a signed physical iPhone. A real swap requires separate, explicit approval.
 

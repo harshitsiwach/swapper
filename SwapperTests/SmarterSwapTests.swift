@@ -152,6 +152,16 @@ final class SmarterSwapTests: XCTestCase {
         XCTAssertEqual(try SwappyRequest("0.123456789012345678 ETH on Base to SOL").fallback().amount, "0.123456789012345678")
     }
 
+    func testReceivingAmountCannotReverseASwapInstruction() throws {
+        for input in ["Swap SOL for 0.01 BTC", "Trade BTC for 1 SOL", "Quote BTC for 1 SOL",
+                      "Swap SOL with 0.01 BTC", "How much BTC would I swap for 1 SOL?"] {
+            XCTAssertThrowsError(try SwappyRequest(input), input)
+        }
+        let draft = try SwappyRequest("Trade 1 SOL for BTC").draft
+        XCTAssertEqual(draft.pair, SwapPair(fromId: "solana.sol", toId: "bitcoin.btc"))
+        XCTAssertEqual(try SwappyRequest("How much BTC would I get for 1 SOL?").draft, draft)
+    }
+
     func testSwappyRejectsAmbiguityUnsupportedPrecisionAndPayments() {
         for bad in ["Swap 1 ETH to SOL", "Swap 1 ETH on Base to USDC", "Swap 1 FAKE to SOL",
                     "Swap 0.0000001 USDC on Base to SOL", "Swap $100 ETH on Base to SOL",
@@ -160,5 +170,15 @@ final class SmarterSwapTests: XCTestCase {
                     "Create order for 1 SOL to BTC", "Swap 1 SOL to 2 BTC"] {
             XCTAssertThrowsError(try SwappyRequest(bad), bad)
         }
+    }
+
+    func testDraftNeedsAnExplicitSendAmountAndCompleteNetworkNames() throws {
+        for input in ["Swap 1 SOL to BTC on", "Swap 1 SOL on get to BTC", "Swap 1 SOL on to BTC",
+                      "Swap 1 Solana on SOL to BTC", "How much BTC on my would I get for 1 SOL?",
+                      "Get 1 SOL for BTC", "I want 1 SOL for BTC", "Quote me 1 SOL to receive for BTC"] {
+            XCTAssertThrowsError(try SwappyRequest(input), input)
+        }
+        let draft = try SwappyRequest("Swap 1 SOL from Solana to BTC on Bitcoin").fallback()
+        XCTAssertEqual(try SwappyRequest("How much BTC on Bitcoin can I receive using 1 SOL on Solana?").fallback(), draft)
     }
 }

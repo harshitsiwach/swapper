@@ -11,6 +11,20 @@
     "data_types": ["order-status", "reference-prices", "historical-prices", "portfolio-observations", "market-volume", "search-trends", "bitcoin-sentiment", "chain-tvl", "news-headlines"],
     "storage": "custom",
     "backfill_implemented": false
+  },
+  "review": {
+    "scope": "Swift client and simulator fixtures, not live settlement",
+    "security_score": "B",
+    "quality_score": "B",
+    "ready_for_mainnet": false,
+    "findings": [
+      {
+        "severity": "high",
+        "category": "testing",
+        "description": "Simulator tests cannot verify physical wallet handoff or push delivery.",
+        "fix": "Sign Swapper and SwapperLive with one team, register the bundle ID in Reown and verify wallet return, interruption and notifications on a physical iPhone."
+      }
+    ]
   }
 }
 ```
@@ -71,3 +85,14 @@ DefiLlama, CoinDesk and Decrypt snapshots are read-only and cached in memory
 for at most five minutes. Re-fetch incomplete feeds; never route provider
 text, links or tickers to the model, asset registry or transaction code.
 No chain event ingestion or deployment is needed for these snapshots.
+
+Swappy Memory is opt-in. Daily brief reminders are local notifications,
+separate from APNs. Export only the displayed research snapshot with source
+times and missing sources. Moving-average fills use prior samples. Keep the
+24 draft cases in sync with web and Android; DMind is not an app dependency.
+
+Reown read sessions cannot send. A fresh deposit grant covers one reviewed
+order, account and network. Persist the reservation before wallet handoff;
+rejection or interruption does not remove it. Require a wallet-history check
+and fresh unpaid Rift status before retrying. Keep manual orders manual and
+preserve unreadable history, including legacy preferences.

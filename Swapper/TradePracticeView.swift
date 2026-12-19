@@ -27,6 +27,7 @@ struct TradePracticeView: View {
             ScrollViewReader { proxy in
                 exercise.onChange(of: chosen) { _, answer in
                     guard answer != nil else { return }
+                    if answer == lesson.correct { SwappyMemory.record(lesson) }
                     withAnimation(reduced ? nil : .easeOut(duration: 0.2)) {
                         proxy.scrollTo("practice-bottom", anchor: .bottom)
                     }

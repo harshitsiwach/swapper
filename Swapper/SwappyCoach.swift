@@ -29,8 +29,10 @@ enum SwappyTopic: Equatable {
 }
 
 enum CoachAction: Equatable {
+    case memory, brief
     case pulse(PulseQuery)
     case boards(MarketBoard?)
+    case research(ResearchQuery)
     case practice(TradeLesson, trade: PracticeTrade = PracticeTrade())
     case lab(LabQuery)
     case price(Asset, PriceAlert.Direction, String)
@@ -46,6 +48,14 @@ struct CoachRequest {
     private init(_ action: CoachAction, question: String? = nil) {
         self.action = action
         self.question = question
+    }
+
+    static func briefingLesson(_ readings: [PulseReading]) -> Self {
+        let recovered = readings.contains(where: \.recoveredDip)
+        let swings = readings.contains(where: \.wideRange)
+        let lens: PulseLens = recovered ? .dip : swings ? .range : .move
+        return Self(.pulse(PulseQuery(assets: readings.map(\.asset), lens: lens)),
+                    question: "What should I learn about a chart? A dip recovered: \(recovered). Wide price range: \(swings).")
     }
 
     // The model can only select a lens inside an already validated read-only
@@ -101,8 +111,26 @@ struct CoachRequest {
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
             .replacingOccurrences(of: "24 hours", with: "24h").replacingOccurrences(of: "7 days", with: "7d")
         guard !text.isEmpty else { return nil }
+        if text.range(of: #"^(?:(?:show|give) (?:me )?|open )?(?:my |today's )?(?:morning |daily |market )?brief(?:ing)?$"#,
+                      options: .regularExpression) != nil { return Self(.brief) }
+        if ["memory", "open memory", "swappy memory", "my preferences", "edit preferences",
+            "show my memory", "forget my preferences"].contains(text) { return Self(.memory) }
         var previous: PulseQuery?
         if case .market(let query) = topic { previous = query }
+        if text.range(of: #"\b(?:research|report)\b"#, options: .regularExpression) != nil {
+            let pattern = #"^(?:(?:show|give) (?:me )?|open |build |create )?(?:a )?(?:deep )?(?:research(?: report)?|report)(?: on| for| about)? ([a-z]+)(?: (?:this |over |last |for )?(day|24h|1d|week|7d|1w|month|30 days|30d|1m|year|1y))?\.?$"#
+            guard let fields = groups(pattern, text),
+                  let asset = fields[0] == "it" ? previous?.single : PulseQuery.asset(fields[0]) else {
+                return Self(.help("Research one market at a time. Try \"Research SOL this week\"."))
+            }
+            let period: HistoryPeriod = switch fields[1] {
+            case "day", "24h", "1d": .day
+            case "month", "30 days", "30d", "1m": .month
+            case "year", "1y": .year
+            default: .week
+            }
+            return Self(.research(ResearchQuery(asset: asset, period: period)))
+        }
         if let intent = BoardIntent.parse(text, previous: previous) {
             switch intent {
             case .open: return Self(.boards(nil))
@@ -118,7 +146,8 @@ struct CoachRequest {
         }
         if text.hasPrefix("backtest") || text.hasPrefix("paper ") {
             let paper = text.hasPrefix("paper ")
-            let replay = #"^backtest(?: dca)?(?: on)?(?: \$?(100|500|1000|1,000)(?: of| in)?)? ([a-z]+)(?: (?:this |over |for |last )?(week|7d|1w|month|30 days|1m|year|1y))?$"#
+            let moving = text.hasPrefix("backtest moving average ") || text.hasPrefix("backtest sma ")
+            let replay = #"^backtest(?: dca| moving average| sma)?(?: on)?(?: \$?(100|500|1000|1,000)(?: of| in)?)? ([a-z]+)(?: (?:this |over |for |last )?(week|7d|1w|month|30 days|1m|year|1y))?$"#
             let trade = #"^paper (?:trade|buy)(?: \$?(100|500|1000|1,000)(?: of| in)?)? ([a-z]+)$"#
             guard let fields = groups(paper ? trade : replay, text),
                   let asset = fields[1] == "it" ? previous?.single : PulseQuery.asset(fields[1]) else {
@@ -130,7 +159,7 @@ struct CoachRequest {
             default: .month
             }
             let dollars = Int(fields[0].filter { $0 != "," }) ?? 500
-            return Self(.lab(LabQuery(asset: asset, dollars: dollars, period: period, paper: paper)))
+            return Self(.lab(LabQuery(asset: asset, dollars: dollars, period: period, paper: paper, moving: moving)))
         }
         if let amount = groups(#"^(?:make it|change (?:it|the amount) to|same pair for) ([0-9.]+)$"#, text)?.first {
             guard case .draft(let draft) = topic, let places = draft.from.decimals else {

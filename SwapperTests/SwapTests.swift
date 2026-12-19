@@ -3,6 +3,7 @@ import SolanaSwift
 import TweetNacl
 import UIKit
 import struct WalletConnectPairing.AppMetadata
+import struct WalletConnectSign.Request
 import struct WalletConnectSign.Session
 import struct WalletConnectSign.Response
 import struct WalletConnectSign.SessionNamespace
@@ -10,6 +11,71 @@ import struct WalletConnectUtils.Account
 import struct WalletConnectUtils.WalletConnectURI
 import XCTest
 @testable import Swapper
+
+// In-memory peer. Neither proposal settlement nor dispatch reaches a live relay.
+@MainActor
+private final class DepositPeer {
+    let defaults = UserDefaults(suiteName: UUID().uuidString)!
+    let address = "0x1111111111111111111111111111111111111111"
+    let order = LocalOrder(localId: "fixture", orderId: UUID().uuidString, quoteId: UUID().uuidString,
+                           fromId: "ethereum.eth", toId: "base.usdc", fromKind: nil, toKind: nil,
+                           amountIn: "0.000000000000000001", estimatedOut: "1", hopCount: 1, status: "awaiting_deposit",
+                           depositAddress: "0x2222222222222222222222222222222222222222",
+                           depositDeadline: Date().addingTimeInterval(600).ISO8601Format(),
+                           toAddress: "0x3333333333333333333333333333333333333333", createdAt: Date(),
+                           vaultId: UUID().uuidString, riftCreatedAt: Date().ISO8601Format())
+    var sessions = [Session]()
+    var revoked = [String]()
+    var requests = [Request]()
+    var onRequest: ((Request) throws -> Void)?
+    lazy var relay = WalletConnectBridge(defaults: defaults, sessions: { [unowned self] in sessions },
+        transmit: { [unowned self] request in
+            requests.append(request)
+            try onRequest?(request)
+        }, revoke: { [unowned self] topic in
+            revoked.append(topic)
+            sessions.removeAll { $0.topic == topic }
+        })
+
+    init() throws {
+        let read = try approval(topic: "read", pairing: "accounts", methods: ["eth_accounts", "eth_chainId"])
+        sessions.append(read)
+        relay.listen(uri("accounts"), choice: .qr) { if case .failure = $0 { XCTFail("Read pairing failed") } }
+        relay.settled(read)
+    }
+
+    func uri(_ topic: String) -> WalletConnectURI {
+        WalletConnectURI(topic: topic, symKey: "fixture", relay: .init(protocol: "irn", data: nil))
+    }
+
+    func approval(topic: String, pairing: String, chain: Int = 1, address: String? = nil,
+                  methods: Set<String> = ["eth_sendTransaction"]) throws -> Session {
+        let peer = AppMetadata(name: "Fixture", description: "", url: "", icons: [],
+                               redirect: try .init(native: "example://wallet", universal: nil))
+        let account = try XCTUnwrap(Account("eip155:\(chain):\(address ?? self.address)"))
+        let namespace = SessionNamespace(accounts: [account], methods: methods, events: [])
+        return Session(topic: topic, pairingTopic: pairing, peer: peer, requiredNamespaces: [:],
+                       namespaces: ["eip155": namespace], sessionProperties: nil, scopedProperties: nil,
+                       expiryDate: Date().addingTimeInterval(300))
+    }
+
+    func authorize(_ approval: Session) throws {
+        let scope = try relay.scope(for: order, sender: address)
+        var outcome: Result<Void, Error>?
+        relay.listen(uri(approval.pairingTopic), choice: .qr, deposit: scope) { outcome = $0 }
+        sessions.append(approval)
+        relay.settled(approval)
+        try XCTUnwrap(outcome).get()
+    }
+
+    let read: RPCTransport.Fetch = { request in
+        let values = ["eth_chainId": "0x1", "eth_call": "0x", "eth_estimateGas": "0x5208",
+                      "eth_gasPrice": "0x1", "eth_getBalance": "0x10000"]
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.httpBody!) as? [String: Any])
+        let value = try XCTUnwrap(values[try XCTUnwrap(body["method"] as? String)])
+        return try JSONSerialization.data(withJSONObject: ["result": value])
+    }
+}
 
 final class SwapTests: XCTestCase {
     func testBundledArtworkCoversAssetsNetworksAndRouteVariants() throws {
@@ -72,8 +138,9 @@ final class SwapTests: XCTestCase {
         let account = try XCTUnwrap(Account("eip155:8453:\(address)"))
         let peer = AppMetadata(name: "Reown", description: "", url: "", icons: [],
                                redirect: try .init(native: "example://wallet", universal: nil))
-        func approval(_ topic: String, method: String = "eth_sendTransaction", ttl: TimeInterval = 60) -> Session {
-            let namespace = SessionNamespace(accounts: [account], methods: [method], events: [])
+        func approval(_ topic: String, method: String? = nil, ttl: TimeInterval = 60) -> Session {
+            let namespace = SessionNamespace(accounts: [account],
+                                             methods: method.map { [$0] } ?? ["eth_accounts", "eth_chainId"], events: [])
             return Session(topic: topic, pairingTopic: uri.topic, peer: peer, requiredNamespaces: [:],
                            namespaces: ["eip155": namespace], sessionProperties: nil, scopedProperties: nil,
                            expiryDate: Date().addingTimeInterval(ttl))
@@ -102,6 +169,8 @@ final class SwapTests: XCTestCase {
         XCTAssertEqual(restored.choice, .google)
         XCTAssertEqual(restored.address(8453), address)
         XCTAssertNil(restored.address(1))
+        sessions = [approval("active", method: "eth_sendTransaction")]
+        XCTAssertNil(restored.session)
         sessions = [approval("active", ttl: -1)]
         XCTAssertNil(restored.address(8453))
         sessions = [approval("active")]
@@ -128,7 +197,7 @@ final class SwapTests: XCTestCase {
         let peer = AppMetadata(name: "Fixture", description: "", url: "", icons: [],
                                redirect: try .init(native: "example://wallet", universal: nil))
         let scope = SessionNamespace(accounts: [try XCTUnwrap(Account("\(BitcoinTransfer.chain):\(btc)"))],
-                                     methods: ["sendTransfer", "getAccountAddresses"], events: ["bip122_addressesChanged"])
+                                     methods: ["getAccountAddresses"], events: ["bip122_addressesChanged"])
         let wallet = Session(topic: "btc", pairingTopic: uri.topic, peer: peer, requiredNamespaces: [:],
                              namespaces: ["bip122": scope], sessionProperties: nil, scopedProperties: nil,
                              expiryDate: Date().addingTimeInterval(120))
@@ -183,22 +252,23 @@ final class SwapTests: XCTestCase {
         let btc = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
         let peer = AppMetadata(name: "Bifrost", description: "", url: "", icons: [],
                                redirect: try .init(native: "example://wallet", universal: nil))
-        func approval(_ topic: String, _ namespace: String, _ caip: String, _ method: String) throws -> Session {
+        func approval(_ topic: String, _ namespace: String, _ caip: String, _ methods: Set<String>) throws -> Session {
             let account = try XCTUnwrap(Account(caip))
-            let scope = SessionNamespace(accounts: [account], methods: [method], events: [])
+            let scope = SessionNamespace(accounts: [account], methods: methods, events: [])
             return Session(topic: topic, pairingTopic: uri.topic, peer: peer, requiredNamespaces: [:],
                            namespaces: [namespace: scope], sessionProperties: nil, scopedProperties: nil,
                            expiryDate: Date().addingTimeInterval(120))
         }
         let eth = "0x1111111111111111111111111111111111111111"
-        let evm = try approval("existing", "eip155", "eip155:1:\(eth)", "eth_sendTransaction")
-        let valid = try approval("active", "bip122", "\(BitcoinTransfer.chain):\(btc)", "sendTransfer")
-        let invalid = try approval("testnet", "bip122", "bip122:00000000da84f2bafbbc53dee25a72ae:\(btc)", "sendTransfer")
+        let evm = try approval("existing", "eip155", "eip155:1:\(eth)", ["eth_accounts", "eth_chainId"])
+        let valid = try approval("active", "bip122", "\(BitcoinTransfer.chain):\(btc)", ["getAccountAddresses"])
+        let invalid = try approval("testnet", "bip122", "bip122:00000000da84f2bafbbc53dee25a72ae:\(btc)", ["getAccountAddresses"])
+        let broad = try approval("wrong", "bip122", "\(BitcoinTransfer.chain):\(btc)", ["getAccountAddresses", "sendTransfer"])
         var revoked = [String]()
-        let relay = WalletConnectBridge(defaults: defaults, sessions: { [valid, evm] }, revoke: { revoked.append($0) })
+        let relay = WalletConnectBridge(defaults: defaults, sessions: { [valid, evm, invalid, broad] }, revoke: { revoked.append($0) })
         relay.listen(uri, choice: .google) { _ in }
         relay.settled(evm)
-        for bad in [invalid, try approval("wrong", "bip122", "\(BitcoinTransfer.chain):\(btc)", "signMessage")] {
+        for bad in [invalid, broad] {
             relay.listen(uri, choice: .bitcoinQR) { result in
                 if case .success = result { XCTFail("Unsupported Bitcoin session") }
             }
@@ -208,8 +278,12 @@ final class SwapTests: XCTestCase {
         relay.listen(uri, choice: .bifrost) { _ in }
         relay.settled(valid)
         XCTAssertEqual(relay.bitcoinAddress, btc)
-        XCTAssertFalse(relay.supportsDiscovery)
-        XCTAssertThrowsError(try relay.discover { _ in XCTFail("Unexpected address request") })
+        XCTAssertTrue(relay.supportsDiscovery)
+        let invoice = bitcoinInvoice(amount: "0.00010001")
+        let deposit = try relay.scope(for: invoice, sender: btc)
+        XCTAssertFalse(relay.permits(invoice, sender: btc))
+        XCTAssertEqual(try WalletConnectBridge.proposal(bitcoin: true)["bip122"]?.methods, ["getAccountAddresses"])
+        XCTAssertEqual(try WalletConnectBridge.proposal(bitcoin: true, deposit: deposit)["bip122"]?.methods, ["sendTransfer"])
         XCTAssertEqual(relay.address(1), eth)
         XCTAssertEqual(relay.choice, .google)
         XCTAssertEqual(relay.bitcoinChoice, .bifrost)
@@ -220,13 +294,180 @@ final class SwapTests: XCTestCase {
         XCTAssertEqual(relay.address(1), eth)
     }
 
+    @MainActor
+    func testReownDepositRequiresFreshPairingAndPinsBothSessionsAndTheWholeInvoice() throws {
+        let f = try DepositPeer()
+        let relay = f.relay
+        XCTAssertEqual(try WalletConnectBridge.proposal(bitcoin: false)["eip155"]?.methods, ["eth_accounts", "eth_chainId"])
+        let scope = try relay.scope(for: f.order, sender: f.address)
+        let proposal = try XCTUnwrap(WalletConnectBridge.proposal(bitcoin: false, deposit: scope)["eip155"])
+        XCTAssertEqual(proposal.chains?.map(\.absoluteString), ["eip155:1"])
+        XCTAssertEqual(proposal.methods, ["eth_sendTransaction"])
+        XCTAssertFalse(relay.permits(f.order, sender: f.address))
+        let grant = try f.approval(topic: "deposit", pairing: "permission")
+        relay.listen(f.uri("permission"), choice: .qr, deposit: scope) { _ in XCTFail("Cancelled access") }
+        relay.stopWaiting()
+        relay.settled(grant)
+        XCTAssertEqual(f.revoked, [grant.topic])
+        for bad in [try f.approval(topic: "other-chain", pairing: "p1", chain: 8453),
+                    try f.approval(topic: "other-account", pairing: "p2", address: f.order.depositAddress),
+                    try f.approval(topic: "broad", pairing: "p3", methods: ["personal_sign", "eth_sendTransaction"]),
+                    try f.approval(topic: "read-only", pairing: "p4", methods: ["eth_chainId", "eth_accounts"])] {
+            XCTAssertThrowsError(try f.authorize(bad))
+            XCTAssertFalse(relay.permits(f.order, sender: f.address))
+        }
+        try f.authorize(try f.approval(topic: "once", pairing: "p5"))
+        XCTAssertTrue(relay.permits(f.order, sender: f.address))
+        XCTAssertFalse(relay.permits(f.order, sender: f.order.depositAddress))
+        var changed = f.order
+        changed.amountIn = "0.02"
+        XCTAssertFalse(relay.permits(changed, sender: f.address))
+        changed = f.order
+        changed.vaultId = UUID().uuidString
+        XCTAssertFalse(relay.permits(changed, sender: f.address))
+        changed = f.order
+        changed.walletPending = true
+        XCTAssertFalse(relay.permits(changed, sender: f.address))
+        let restored = WalletConnectBridge(defaults: f.defaults, sessions: { f.sessions }, revoke: { _ in })
+        XCTAssertEqual(restored.address(1), f.address)
+        XCTAssertFalse(restored.permits(f.order, sender: f.address))
+        relay.sessionChanged("read")
+        XCTAssertFalse(relay.permits(f.order, sender: f.address))
+        XCTAssertEqual(f.revoked.last, "once")
+        try f.authorize(try f.approval(topic: "next", pairing: "p6"))
+        let original = f.sessions[0]
+        f.sessions[0] = try f.approval(topic: "read", pairing: "changed", methods: ["eth_accounts", "eth_chainId"])
+        XCTAssertFalse(relay.permits(f.order, sender: f.address))
+        f.sessions[0] = original
+        relay.sessionChanged("next")
+        XCTAssertFalse(relay.permits(f.order, sender: f.address))
+        XCTAssertTrue(f.requests.isEmpty)
+        XCTAssertFalse(f.revoked.contains("read"))
+    }
+
+    @MainActor
+    func testReownHandoffLocksBeforeSendingMatchesResponsesAndConsumesAccess() async throws {
+        let f = try DepositPeer()
+        let file = URL.temporaryDirectory.appending(path: UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let store = GameStore(defaults: f.defaults, ordersURL: file)
+        XCTAssertTrue(store.addOrder(f.order))
+        let wallets = WalletStore(relay: f.relay)
+        let asset = try XCTUnwrap(AssetRegistry.asset(id: f.order.fromId))
+        let checked = expectation(description: "Only the reviewed payload reached the fake wallet")
+        f.onRequest = { request in
+            XCTAssertTrue(GameStore(defaults: f.defaults, ordersURL: file).activeOrder?.walletPending == true)
+            XCTAssertEqual(request.topic, "one-use")
+            XCTAssertEqual(request.method, "eth_sendTransaction")
+            XCTAssertEqual(request.chainId.absoluteString, "eip155:1")
+            let payload = try request.params.get([[String: String]].self)
+            XCTAssertEqual(payload, [["from": f.address, "to": f.order.depositAddress, "value": "0x1",
+                                      "chainId": "0x1", "data": "0x"]])
+            checked.fulfill()
+        }
+        try f.authorize(try f.approval(topic: "one-use", pairing: "access"))
+        let review = try await wallets.prepareDeposit(f.order, asset: asset, sender: f.address, store: store, fetch: f.read)
+        let attempt = Task { try await wallets.send(review, asset: asset, store: store) { true } }
+        await fulfillment(of: [checked], timeout: 4)
+        let request = try XCTUnwrap(f.requests.first)
+        XCTAssertFalse(f.relay.permits(f.order, sender: f.address))
+        let hash = "0x" + String(repeating: "a", count: 64)
+        func respond(_ topic: String, _ chain: Int, wrongID: Bool = false) throws {
+            let id = try JSONSerialization.jsonObject(with: JSONEncoder().encode(request.id), options: .fragmentsAllowed)
+            let object: [String: Any] = ["topic": topic, "chainId": "eip155:\(chain)", "result": hash,
+                                         "id": wrongID ? 0 : id]
+            f.relay.received(try JSONDecoder().decode(Response.self, from: JSONSerialization.data(withJSONObject: object)))
+        }
+        try respond("read", 1)
+        try respond("one-use", 8453)
+        try respond("one-use", 1, wrongID: true)
+        XCTAssertTrue(wallets.busy)
+        XCTAssertTrue(store.activeOrder?.walletPending == true)
+        try respond("one-use", 1)
+        try await attempt.value
+        try respond("one-use", 1)
+        XCTAssertEqual(GameStore(defaults: f.defaults, ordersURL: file).activeOrder?.submittedTx, hash)
+        XCTAssertNil(store.activeOrder?.depositTx)
+        XCTAssertEqual(f.revoked, ["one-use"])
+        do {
+            try await wallets.send(review, asset: asset, store: store) { true }
+            XCTFail("Reused preview")
+        } catch WalletError.invalid {}
+        XCTAssertEqual(f.requests.count, 1)
+    }
+
+    @MainActor
+    func testRejectedReownTransferStaysLockedAfterRestartButKeepsReadAccess() async throws {
+        let f = try DepositPeer()
+        let store = GameStore(defaults: f.defaults)
+        XCTAssertTrue(store.addOrder(f.order))
+        let wallets = WalletStore(relay: f.relay)
+        let asset = try XCTUnwrap(AssetRegistry.asset(id: f.order.fromId))
+        try f.authorize(try f.approval(topic: "declined", pairing: "permission"))
+        let review = try await wallets.prepareDeposit(f.order, asset: asset, sender: f.address, store: store, fetch: f.read)
+        f.onRequest = { [unowned f] request in
+            let id = try JSONSerialization.jsonObject(with: JSONEncoder().encode(request.id), options: .fragmentsAllowed)
+            let object: [String: Any] = ["topic": request.topic, "chainId": request.chainId.absoluteString,
+                                         "id": id, "result": ["code": 4001, "message": "Declined"]]
+            f.relay.received(try JSONDecoder().decode(Response.self, from: JSONSerialization.data(withJSONObject: object)))
+        }
+        do {
+            try await wallets.send(review, asset: asset, store: store) { true }
+            XCTFail("A refusal is not a submission")
+        } catch WalletError.rejected {}
+        let restored = GameStore(defaults: f.defaults)
+        let pending = try XCTUnwrap(restored.activeOrder)
+        XCTAssertEqual(pending.walletPending, true)
+        XCTAssertNil(pending.submittedTx)
+        XCTAssertThrowsError(try restored.reservePayment(pending))
+        XCTAssertEqual(f.relay.address(1), f.address)
+        XCTAssertEqual(f.revoked, ["declined"])
+        XCTAssertEqual(f.requests.count, 1)
+    }
+
+    @MainActor
+    func testReownInterruptionAndPermissionChangeCannotReleasePaymentOrRedirectIt() async throws {
+        let f = try DepositPeer()
+        let store = GameStore(defaults: f.defaults)
+        XCTAssertTrue(store.addOrder(f.order))
+        let wallets = WalletStore(relay: f.relay)
+        let asset = try XCTUnwrap(AssetRegistry.asset(id: f.order.fromId))
+        try f.authorize(try f.approval(topic: "first", pairing: "access"))
+        let previous = try await wallets.prepareDeposit(f.order, asset: asset, sender: f.address, store: store, fetch: f.read)
+        f.relay.sessionChanged("first")
+        do {
+            try await wallets.send(previous, asset: asset, store: store) { true }
+            XCTFail("Changed permission")
+        } catch WalletError.invalid {}
+        XCTAssertTrue(f.requests.isEmpty)
+        XCTAssertTrue(store.activeOrder?.acceptsDeposit() == true)
+        try f.authorize(try f.approval(topic: "second", pairing: "new"))
+        let review = try await wallets.prepareDeposit(f.order, asset: asset, sender: f.address, store: store, fetch: f.read)
+        f.onRequest = { _ in throw URLError(.timedOut) }
+        do {
+            try await wallets.send(review, asset: asset, store: store) { true }
+            XCTFail("A timeout is not a submission")
+        } catch WalletError.uncertain {}
+        XCTAssertEqual(f.requests.count, 1)
+        XCTAssertEqual(f.revoked, ["first", "second"])
+        XCTAssertTrue(GameStore(defaults: f.defaults).activeOrder?.walletPending == true)
+        XCTAssertThrowsError(try store.reservePayment(f.order))
+    }
+
+    private func bitcoinInvoice(amount: String) -> LocalOrder {
+        let now = Date()
+        return LocalOrder(localId: "local", orderId: UUID().uuidString, quoteId: UUID().uuidString, fromId: "bitcoin.btc",
+                          toId: "base.usdc", fromKind: nil, toKind: nil, amountIn: amount, estimatedOut: "10",
+                          hopCount: 1, status: "awaiting_deposit", depositAddress: "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
+                          depositDeadline: now.addingTimeInterval(300).ISO8601Format(),
+                          toAddress: "0x1111111111111111111111111111111111111111", createdAt: now,
+                          vaultId: UUID().uuidString, riftCreatedAt: now.ISO8601Format())
+    }
+
     func testBitcoinConfirmedFundsAndExactWalletRequest() throws {
         let account = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
         let recipient = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
-        var order = LocalOrder(localId: "local", orderId: "test", quoteId: nil, fromId: "bitcoin.btc",
-                               toId: "base.usdc", fromKind: nil, toKind: nil, amountIn: "0.00010001",
-                               hopCount: 1, status: "awaiting_deposit", depositAddress: recipient,
-                               depositDeadline: Date().addingTimeInterval(300).ISO8601Format(), createdAt: Date())
+        var order = bitcoinInvoice(amount: "0.00010001")
         let tx = try BitcoinTransfer(order: order, account: account)
         XCTAssertEqual(tx.payload, ["amount": "10001", "account": account, "recipientAddress": recipient])
         let coin = BitcoinRPC.Output(txid: String(repeating: "a", count: 64), vout: 0,
@@ -248,10 +489,7 @@ final class SwapTests: XCTestCase {
 
     func testBitcoinBackupChecksGenesisAndRoundsUpFractionalFeeRate() async throws {
         let account = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
-        let order = LocalOrder(localId: "local", orderId: "test", quoteId: nil, fromId: "bitcoin.btc",
-                               toId: "base.usdc", fromKind: nil, toKind: nil, amountIn: "0.0001",
-                               hopCount: 1, status: "awaiting_deposit", depositAddress: "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
-                               depositDeadline: Date().addingTimeInterval(300).ISO8601Format(), createdAt: Date())
+        let order = bitcoinInvoice(amount: "0.0001")
         let backup = BitcoinRPC { request in
             let url = try XCTUnwrap(request.url)
             XCTAssertEqual(request.httpMethod, "GET")
@@ -341,6 +579,54 @@ final class SwapTests: XCTestCase {
                                "base-rpc.publicnode.com:eth_chainId", "base-rpc.publicnode.com:eth_call", "base-rpc.publicnode.com:eth_call"])
     }
 
+    func testERC20PreflightRequiresSuccessfulCallOfTheReviewedTransfer() async throws {
+        let asset = try XCTUnwrap(AssetRegistry.asset(id: "ethereum.usdc"))
+        let sender = "0x1111111111111111111111111111111111111111"
+        let recipient = "0x2222222222222222222222222222222222222222"
+        let now = Date()
+        let order = LocalOrder(localId: "fixture", orderId: UUID().uuidString, quoteId: UUID().uuidString,
+                               fromId: asset.id, toId: "base.usdc", fromKind: nil, toKind: nil, amountIn: "1.25",
+                               estimatedOut: "1.2", hopCount: 1, status: "awaiting_deposit", depositAddress: recipient,
+                               depositDeadline: now.addingTimeInterval(600).ISO8601Format(), toAddress: sender,
+                               createdAt: now, vaultId: UUID().uuidString, riftCreatedAt: now.ISO8601Format())
+        var success = false
+        var simulated: [String: String]?
+        let read: RPCTransport.Fetch = { request in
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.httpBody!) as? [String: Any])
+            let value: String
+            switch body["method"] as? String {
+            case "eth_chainId": value = "0x1"
+            case "eth_getBalance": value = "0x10000"
+            case "eth_call":
+                let call = try XCTUnwrap((body["params"] as? [Any])?.first as? [String: String])
+                let data = try XCTUnwrap(call["data"])
+                if data == "0x313ce567" { value = "0x6" }
+                else if data.hasPrefix("0x70a08231") { value = "0x1312d0" }
+                else {
+                    simulated = call
+                    value = "0x" + String(repeating: "0", count: 63) + (success ? "1" : "0")
+                }
+            case "eth_estimateGas": value = "0x5208"
+            case "eth_gasPrice": value = "0x1"
+            default: XCTFail("Unexpected RPC method"); throw WalletError.invalid
+            }
+            return Data("{\"result\":\"\(value)\"}".utf8)
+        }
+        do {
+            _ = try await ChainRPC.review(order, asset: asset, sender: sender, fetch: read)
+            XCTFail("Accepted an ERC-20 transfer returning false")
+        } catch WalletError.simulation {}
+        success = true
+        let review = try await ChainRPC.review(order, asset: asset, sender: sender, fetch: read)
+        guard case .evm(let transfer) = review.transfer else { return XCTFail() }
+        XCTAssertEqual(transfer.payload, simulated)
+        XCTAssertEqual(transfer.to, asset.address?.lowercased())
+        XCTAssertTrue(transfer.matches(order, sender: sender))
+        var changed = order
+        changed.amountIn = "1.250001"
+        XCTAssertFalse(transfer.matches(changed, sender: sender))
+    }
+
     func testFailoverRejectsWrongNetworkAndNonTransientErrors() async throws {
         let sol = try XCTUnwrap(AssetRegistry.asset(id: "solana.sol"))
         var calls = 0
@@ -377,15 +663,22 @@ final class SwapTests: XCTestCase {
     }
 
     func testSOLSimulationSeparatesTransferFromAccountRent() throws {
-        func cost(_ json: String, amount: UInt64 = 0) throws -> NetworkCost {
+        func cost(_ json: String, amount: UInt64 = 0, rent: UInt64 = 0) throws -> NetworkCost {
             let result = try JSONDecoder().decode(SolanaSimulation.self, from: Data(json.utf8))
-            return try .solana(simulation: result, nativeAmount: .init(amount))
+            return try .solana(simulation: result, balance: 10_000_000, nativeAmount: .init(amount),
+                               messageFee: 5000, rent: rent)
         }
         let spl = #"{"err":null,"fee":5000,"preBalances":[10000000,0],"postBalances":[7955720,2039280]}"#
-        XCTAssertEqual(try cost(spl).summary, "Estimated fee: 0.000005 SOL\nAccount rent: 0.00203928 SOL")
+        XCTAssertEqual(try cost(spl, rent: 2_039_280).summary, "Estimated fee: 0.000005 SOL\nAccount rent: 0.00203928 SOL")
+        XCTAssertThrowsError(try cost(spl))
+        XCTAssertThrowsError(try cost(spl, rent: 2_039_279))
+        let fallback = #"{"err":null,"accounts":[{"owner":"11111111111111111111111111111111","lamports":8995000}]}"#
+        XCTAssertEqual(try cost(fallback, amount: 1_000_000).fee, 5000)
+        XCTAssertThrowsError(try cost(fallback, amount: 1_000_001))
         let sol = #"{"err":null,"fee":5000,"preBalances":[10000000],"postBalances":[8995000]}"#
         XCTAssertEqual(try cost(sol, amount: 1_000_000).rent, 0)
         XCTAssertThrowsError(try cost(sol, amount: 999_999))
+        XCTAssertThrowsError(try cost(sol.replacingOccurrences(of: ":5000", with: ":4999"), amount: 1_000_000))
         XCTAssertThrowsError(try cost(#"{"err":{"InstructionError":[0,"InsufficientFunds"]}}"#)) {
             XCTAssertEqual($0 as? WalletError, .simulation)
         }
@@ -410,6 +703,78 @@ final class SwapTests: XCTestCase {
         XCTAssertEqual(transfer.keys[2].publicKey.base58EncodedString, "9CTpTdYb71wFytHUQeRk1tKDZxUWe9fJuXYhakjVBTWW")
         XCTAssertEqual(create.keys[1].publicKey, transfer.keys[2].publicKey)
         XCTAssertThrowsError(try tx.verify(tx.unsigned))
+    }
+
+    func testSPLSimulationChecksBothTokenBalancesAndNewAccountRent() async throws {
+        let asset = try XCTUnwrap(AssetRegistry.asset(id: "solana.usdc"))
+        let mint = try XCTUnwrap(asset.address)
+        let sender = "JDB2A9CMeuSUc2MaUvQR3HeLteaLiK6XyVN4r5LErTgD"
+        let recipient = "AudWhsmisRbaSm9SnDTa4VfyiPV9iEmBqw2MkDQRNG7E"
+        let source = "GDLc4gYprWqacwUnihPUnJKAybmffzoYvAra3QaJ6vTm"
+        let target = "9CTpTdYb71wFytHUQeRk1tKDZxUWe9fJuXYhakjVBTWW"
+        let now = Date()
+        let order = LocalOrder(localId: "spl", orderId: UUID().uuidString, quoteId: UUID().uuidString,
+                               fromId: asset.id, toId: "base.usdc", fromKind: nil, toKind: nil,
+                               amountIn: "1.25", estimatedOut: "1.24", hopCount: 1, status: "awaiting_deposit",
+                               depositAddress: recipient, depositDeadline: now.addingTimeInterval(600).ISO8601Format(),
+                               toAddress: "0x1111111111111111111111111111111111111111", createdAt: now,
+                               vaultId: UUID().uuidString, riftCreatedAt: now.ISO8601Format())
+        func account(_ data: Data, rent: Int = 2_039_280) -> [String: Any] {
+            ["data": [data.base64EncodedString(), "base64"], "owner": TokenProgram.id.base58EncodedString, "lamports": rent]
+        }
+        func token(_ owner: String, _ units: UInt64, rent: Int = 2_039_280) -> [String: Any] {
+            var data = Data(Base58.decode(mint) + Base58.decode(owner))
+            data.append(contentsOf: withUnsafeBytes(of: units.littleEndian) { Array($0) })
+            data.append(Data(count: 165 - data.count))
+            data[108] = 1
+            return account(data, rent: rent)
+        }
+        let payer: [String: Any] = ["owner": SystemProgram.id.base58EncodedString, "lamports": 7_955_720]
+        var after = [payer, token(sender, 0), token(recipient, 1_250_000)]
+        let read: RPCTransport.Fetch = { request in
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.httpBody!) as? [String: Any])
+            let params = try XCTUnwrap(body["params"] as? [Any])
+            let result: Any
+            switch body["method"] as? String {
+            case "getGenesisHash": result = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+            case "getAccountInfo":
+                switch params[0] as? String {
+                case mint:
+                    var data = Data(count: 82)
+                    data[44] = 6
+                    data[45] = 1
+                    result = ["value": account(data)]
+                case source: result = ["value": token(sender, 1_250_000)]
+                case target: result = ["value": NSNull()]
+                default: throw WalletError.invalid
+                }
+            case "getBalance": result = ["value": 10_000_000]
+            case "getLatestBlockhash": result = ["value": ["blockhash": "11111111111111111111111111111111"]]
+            case "getFeeForMessage": result = ["value": 5_000]
+            case "getMinimumBalanceForRentExemption":
+                XCTAssertEqual(params[0] as? Int, 165)
+                result = 2_039_280
+            case "simulateTransaction":
+                let options = try XCTUnwrap(params[1] as? [String: Any])
+                let accounts = try XCTUnwrap(options["accounts"] as? [String: Any])
+                XCTAssertEqual(accounts["addresses"] as? [String], [sender, source, target])
+                result = ["value": ["err": NSNull(), "accounts": after] as [String: Any]]
+            default: throw WalletError.invalid
+            }
+            return try JSONSerialization.data(withJSONObject: ["result": result])
+        }
+        let review = try await ChainRPC.review(order, asset: asset, sender: sender, fetch: read)
+        XCTAssertEqual(review.cost.rent, 2_039_280)
+        for changed in [[payer, token(sender, 1), token(recipient, 1_250_000)],
+                        [payer, token(sender, 0), token(recipient, 1_249_999)],
+                        [payer, token(sender, 0), token(sender, 1_250_000)],
+                        [payer, token(sender, 0), token(recipient, 1_250_000, rent: 1)]] {
+            after = changed
+            do {
+                _ = try await ChainRPC.review(order, asset: asset, sender: sender, fetch: read)
+                XCTFail("Accepted inconsistent token account effects")
+            } catch WalletError.simulation {}
+        }
     }
 
     func testEncryptedWalletCallbacksAndOfflineSignatures() throws {

@@ -180,9 +180,16 @@ final class GameStore: ObservableObject {
     private static let contactsKey = "swapper.contacts.v1"
 
     private let defaults: UserDefaults
+    private let ordersURL: URL?
+    private(set) var ordersReadable = true
 
-    init(defaults: UserDefaults = .standard) {
+    convenience init() {
+        self.init(defaults: .standard, ordersURL: URL.applicationSupportDirectory.appending(path: "orders.json"))
+    }
+
+    init(defaults: UserDefaults, ordersURL: URL? = nil) {
         self.defaults = defaults
+        self.ordersURL = ordersURL
         load()
     }
 
@@ -248,9 +255,27 @@ final class GameStore: ObservableObject {
     private func load() {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        if let data = defaults.data(forKey: Self.ordersKey),
-           let decoded = try? decoder.decode([LocalOrder].self, from: data) {
-            orders = decoded
+        do {
+            let data: Data?
+            if let ordersURL, FileManager.default.fileExists(atPath: ordersURL.path) {
+                data = try Data(contentsOf: ordersURL)
+            } else if let legacy = defaults.object(forKey: Self.ordersKey) {
+                guard let bytes = legacy as? Data else { throw WalletError.storage }
+                data = bytes
+            } else {
+                data = nil
+            }
+            if let data {
+                let saved = try decoder.decode([LocalOrder].self, from: data)
+                let quotes = saved.compactMap { $0.quoteId?.lowercased() }
+                guard Set(saved.map(\.localId)).count == saved.count,
+                      Set(saved.map { $0.orderId.lowercased() }).count == saved.count,
+                      Set(quotes).count == quotes.count else { throw WalletError.storage }
+                orders = saved
+            }
+        } catch {
+            // Never overwrite an unreadable ledger with an empty history.
+            ordersReadable = false
         }
         if let data = defaults.data(forKey: Self.gameKey),
            let decoded = try? decoder.decode(PersistedGame.self, from: data) {
@@ -272,12 +297,30 @@ final class GameStore: ObservableObject {
         }
     }
 
-    private func saveOrders() {
+    // UserDefaults returns before its write reaches disk. Commit the entire
+    // ledger atomically before publishing a change or opening another app.
+    @discardableResult
+    private func saveOrders(_ next: [LocalOrder]) -> Bool {
+        guard ordersReadable else { return false }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        if let data = try? encoder.encode(orders) {
-            defaults.set(data, forKey: Self.ordersKey)
-        }
+        do {
+            let data = try encoder.encode(next)
+            if let ordersURL {
+                try FileManager.default.createDirectory(at: ordersURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try data.write(to: ordersURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                guard (try? Data(contentsOf: ordersURL)) == data else {
+                    ordersReadable = false
+                    return false
+                }
+                defaults.removeObject(forKey: Self.ordersKey)
+            } else {
+                defaults.set(data, forKey: Self.ordersKey)
+                guard defaults.data(forKey: Self.ordersKey) == data else { return false }
+            }
+        } catch { return false }
+        orders = next
+        return true
     }
 
     private func saveGame() {
@@ -296,25 +339,34 @@ final class GameStore: ObservableObject {
 
     // MARK: mutations
 
-    func addOrder(_ order: LocalOrder) {
-        guard !orders.contains(where: { $0.orderId.caseInsensitiveCompare(order.orderId) == .orderedSame }) else { return }
-        orders.insert(order, at: 0)
-        if orders.count > 50, let index = orders.lastIndex(where: \.isTerminal), index > 0 { orders.remove(at: index) }
-        saveOrders()
+    @discardableResult
+    func addOrder(_ order: LocalOrder) -> Bool {
+        guard !orders.contains(where: {
+            $0.localId == order.localId || $0.orderId.lowercased() == order.orderId.lowercased() ||
+                (order.quoteId != nil && $0.quoteId?.lowercased() == order.quoteId?.lowercased())
+        }) else { return false }
+        var next = [order] + orders
+        if next.count > 50, let index = next.lastIndex(where: \.isTerminal), index > 0 { next.remove(at: index) }
+        return saveOrders(next)
     }
 
     func removeTracker(_ localId: String) {
-        orders.removeAll { $0.localId == localId && $0.trackingOnly == true }
-        saveOrders()
+        saveOrders(orders.filter { $0.localId != localId || $0.trackingOnly != true })
     }
 
-    func updateOrder(localId: String, mutate: (inout LocalOrder) -> Void) {
-        guard let idx = orders.firstIndex(where: { $0.localId == localId }) else { return }
-        var copy = orders[idx]
-        mutate(&copy)
-        guard copy != orders[idx] else { return }
-        orders[idx] = copy
-        saveOrders()
+    @discardableResult
+    func updateOrder(localId: String, mutate: (inout LocalOrder) -> Void) -> Bool {
+        guard let idx = orders.firstIndex(where: { $0.localId == localId }) else { return false }
+        var next = orders
+        mutate(&next[idx])
+        return next[idx] == orders[idx] || saveOrders(next)
+    }
+
+    func reservePayment(_ reviewed: LocalOrder) throws -> LocalOrder {
+        guard order(localId: reviewed.id) == reviewed, reviewed.acceptsDeposit() else { throw WalletError.invalid }
+        guard updateOrder(localId: reviewed.id, mutate: { $0.walletPending = true }),
+              let locked = order(localId: reviewed.id), locked.walletPending == true else { throw WalletError.storage }
+        return locked
     }
 
     func order(localId: String) -> LocalOrder? {
@@ -328,8 +380,7 @@ final class GameStore: ObservableObject {
     }
 
     func resetAll() {
-        guard activeOrder == nil else { return }
-        orders = []
+        guard activeOrder == nil, saveOrders([]) else { return }
         customAssets = []
         savedPairs = []
         favorites = []
@@ -339,7 +390,6 @@ final class GameStore: ObservableObject {
         defaults.removeObject(forKey: Self.pairsKey)
         xp = 0
         game = PersistedGame()
-        saveOrders()
         saveGame()
         saveCustomAssets()
     }

@@ -15,8 +15,6 @@ struct SwapView: View {
     @State private var picker: Side?
     @State private var showingPairs = false
     @State private var showingGas = false
-    @State private var showingSwappy = false
-    @State private var reviewing = false
     @State private var created: String?
     @State private var rotation = 0.0
     @State private var balance: WalletBalance?
@@ -46,9 +44,9 @@ struct SwapView: View {
                         receivePanel(to)
                     }
                     .brutalCard(fill: .white, radius: 25, shadow: 5)
-                    QuoteFlowView(viewModel: viewModel) { editing = false; reviewing = true }
+                    QuoteFlowView(viewModel: viewModel) { editing = false; viewModel.reviewing = true }
                     HStack(spacing: 12) {
-                        Button { editing = false; showingSwappy = true } label: {
+                        Button { editing = false; viewModel.showingSwappy = true } label: {
                             HStack(spacing: 6) {
                                 Image("SwappyHello").resizable().scaledToFit().frame(width: 36).accessibilityHidden(true)
                                 Text("Ask Swappy")
@@ -88,26 +86,25 @@ struct SwapView: View {
                 }
             }
         }
-        .task(id: QuoteKey(input: viewModel.quoteInput, revision: viewModel.draftVersion)) {
-            guard viewModel.quoteInput != nil, !reviewing,
+        .task(id: viewModel.foregroundReadsPaused ? nil : QuoteKey(input: viewModel.quoteInput, revision: viewModel.draftVersion)) {
+            guard !viewModel.foregroundReadsPaused, viewModel.quoteInput != nil,
                   (viewModel.quote?.expiresDate ?? .distantPast) <= Date() else { return }
             if editing {
                 do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
             }
-            guard !reviewing else { return }
             await viewModel.fetchQuote(mode: "fast")
         }
-        .task(id: balanceKey) { await loadBalance() }
-        .sheet(isPresented: $showingGas) { GasView() }
-        .fullScreenCover(isPresented: $showingSwappy) {
-            SwappyView(viewModel: viewModel)
+        .task(id: viewModel.showingSwappy || hidden ? nil : balanceKey) {
+            if hidden { balance = nil }
+            else if !viewModel.showingSwappy { await loadBalance() }
         }
+        .sheet(isPresented: $showingGas) { GasView() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
+            if phase == .active && !viewModel.showingSwappy {
                 reloadBalance += 1
-                if !reviewing && !viewModel.quoteLoading &&
+                if !viewModel.reviewing && !viewModel.quoteLoading &&
                     (viewModel.quoteError != nil || (viewModel.quote?.expiresDate ?? .distantFuture) <= Date()) {
-                    Task { await viewModel.fetchQuote(mode: "fast") }
+                    viewModel.refreshEstimate()
                 }
             }
         }
@@ -127,14 +124,14 @@ struct SwapView: View {
                 }
             }
         }
-        .sheet(isPresented: $reviewing, onDismiss: {
+        .sheet(isPresented: $viewModel.reviewing, onDismiss: {
             if let created {
                 onOpenDeposit(created)
                 self.created = nil
                 viewModel.invalidate()
             }
             if viewModel.quote == nil {
-                Task { await viewModel.fetchQuote(mode: "fast") }
+                viewModel.refreshEstimate()
             }
         }) {
             ReviewView(viewModel: viewModel) { created = $0.localId }
@@ -183,7 +180,7 @@ struct SwapView: View {
                     ForEach(presets, id: \.self) { preset($0, amount: $0) }
                 }
             }
-            if let balance, viewModel.inputError == nil, (try? balance.check(viewModel.amount, native: asset.isNative)) == nil {
+            if !hidden, let balance, viewModel.inputError == nil, (try? balance.check(viewModel.amount, native: asset.isNative)) == nil {
                 Text("Not enough balance for this amount and fees.").font(.footnote.bold()).foregroundStyle(Palette.danger)
             }
             if owner != nil && !hidden { network(asset) }

@@ -55,7 +55,8 @@ final class WalletStore: ObservableObject {
     @Published private(set) var canCancel = false
     @Published var error: String?
 
-    private let relay = WalletConnectBridge()
+    private let relay: WalletConnectBridge?
+    private var previewID: UUID?
     private let coinbaseKey = "swapper.wallet.coinbase"
     private var coinbase: String? {
         guard CoinbaseWalletSDK.shared.isConnected() else { return nil }
@@ -106,7 +107,12 @@ final class WalletStore: ObservableObject {
         }
     }
 
-    init() {
+    convenience init() {
+        self.init(relay: WalletConnectBridge())
+    }
+
+    init(relay: WalletConnectBridge?) {
+        self.relay = relay
         if !CoinbaseWalletSDK.isConfigured {
             CoinbaseWalletSDK.configure(callback: URL(string: "swapper-ios://coinbase/wsegue")!)
         }
@@ -173,9 +179,31 @@ final class WalletStore: ObservableObject {
         }
     }
 
-    private func open<T>(_ url: URL, universal: Bool, finish: @escaping (Result<T, Error>) -> Void) {
-        UIApplication.shared.open(url, options: [.universalLinksOnly: universal]) { opened in
-            if !opened { finish(.failure(WalletError.unavailable)) }
+    private func open<T>(_ url: URL, onFailure: WalletError, finish: @escaping (Result<T, Error>) -> Void) {
+        UIApplication.shared.open(url, options: [.universalLinksOnly: true]) { opened in
+            if !opened { finish(.failure(onFailure)) }
+        }
+    }
+
+    private func pair(_ choice: WalletChoice, deposit: WalletConnectBridge.DepositScope? = nil) async throws {
+        guard let relay else { throw WalletError.unavailable }
+        try await wait(seconds: choice.isSocial && deposit == nil ? 300 : 120) { id, finish in
+            Task {
+                do {
+                    let uri = try await relay.connect(bitcoin: choice.isBitcoin, deposit: deposit)
+                    guard outstanding == id else { return }
+                    relay.listen(uri, choice: choice, deposit: deposit, completion: finish)
+                    guard outstanding == id else { return }
+                    if choice.isQR {
+                        pairingURI = uri.absoluteString
+                    } else {
+                        guard let url = choice.pairingURL(uri.absoluteString) else { throw WalletError.invalid }
+                        if choice.isSocial && deposit == nil { progress = "Continue with \(choice.rawValue)" }
+                        let opened = await UIApplication.shared.open(url)
+                        if !opened { finish(.failure(choice.isSocial ? WalletError.browser : WalletError.unavailable)) }
+                    }
+                } catch { finish(.failure(error as? WalletError ?? .relay)) }
+            }
         }
     }
 
@@ -198,7 +226,7 @@ final class WalletStore: ObservableObject {
                 let session: SolanaSession = try await wait { id, finish in
                     expectedSolana = provider
                     callback = { url in finish(Result { try connection.accept(url, id: id) }) }
-                    open(try connection.link(id: id), universal: true, finish: finish)
+                    open(try connection.link(id: id), onFailure: .unavailable, finish: finish)
                 }
                 try SolanaSession.save(session)
                 solana = session
@@ -217,24 +245,7 @@ final class WalletStore: ObservableObject {
                 UserDefaults.standard.set(address, forKey: coinbaseKey)
                 refresh()
             case .metamask, .rainbow, .qr, .apple, .google, .email, .bifrost, .bitcoinQR:
-                guard let relay else { throw WalletError.unavailable }
-                try await wait(seconds: choice.isSocial ? 300 : 120) { id, finish in
-                    Task {
-                        do {
-                            let uri = try await relay.connect(bitcoin: choice.isBitcoin)
-                            guard outstanding == id else { return }
-                            relay.listen(uri, choice: choice, completion: finish)
-                            if choice.isQR {
-                                pairingURI = uri.absoluteString
-                            } else {
-                                guard let url = choice.pairingURL(uri.absoluteString) else { throw WalletError.invalid }
-                                if choice.isSocial { progress = "Continue with \(choice.rawValue)" }
-                                let opened = await UIApplication.shared.open(url)
-                                if !opened { finish(.failure(choice.isSocial ? WalletError.browser : WalletError.unavailable)) }
-                            }
-                        } catch { finish(.failure(WalletError.relay)) }
-                    }
-                }
+                try await pair(choice)
             }
         } catch WalletError.stopped {
             // The user is already back in the picker. A late response can't select this wallet.
@@ -247,6 +258,7 @@ final class WalletStore: ObservableObject {
 
     func disconnect(chain: String) {
         guard !busy else { return }
+        endDepositReview()
         error = nil
         if chain == "bitcoin" {
             relay?.disconnect(bitcoin: true)
@@ -267,72 +279,104 @@ final class WalletStore: ObservableObject {
         }
     }
 
-    /// Called only after explicit confirmation and a fresh Rift status check.
-    func send(_ review: DepositReview, asset: Asset, store: GameStore) async throws {
-        guard !busy, asset.walletSupported, asset.id == review.order.fromId else { throw WalletError.invalid }
-        let id = review.order.localId
-        defer { progress = nil }
-        func checkReview() throws {
-            guard let current = store.order(localId: id) else { throw WalletError.invalid }
-            try review.validate(current: current, account: address(for: asset))
-        }
+    private func usesRelay(_ asset: Asset) -> Bool {
+        asset.id == "bitcoin.btc" || (EVMNetwork.all[asset.chain] != nil && coinbase == nil)
+    }
 
-        try checkReview()
-        switch review.transfer {
-        case .solana(let transaction):
-            guard let solana, asset.chain == "solana" else { throw WalletError.network }
-            progress = "Approve in \(solana.provider.rawValue)"
-            let signed: Data = try await wait { id, finish in
-                expectedSolana = solana.provider
-                callback = { url in finish(Result { try solana.signed(url, id: id) }) }
-                open(try solana.link(id: id, transaction: transaction.unsigned), universal: true, finish: finish)
-            }
-            let signature = try transaction.verify(signed)
-            try checkReview()
-            progress = "Submitting to Solana"
-            store.updateOrder(localId: id) { $0.submittedTx = signature }
-            do { try await ChainRPC.broadcast(signed, signature: signature) }
-            catch { throw WalletError.uncertain }
-        case .bitcoin(let transfer):
-            guard let relay, relay.bitcoinAddress == review.sender,
-                  transfer == (try BitcoinTransfer(order: review.order, account: review.sender)) else {
-                throw WalletError.network
-            }
-            progress = relay.bitcoinChoice.isQR ? "Approve on the device that scanned the QR code" : "Approve in Bifrost Wallet"
-            try await requestPayment(store: store, id: id) { finish in
-                try relay.send(transfer, completion: finish)
-            }
-        case .evm(let transfer):
-            guard transfer.from == review.sender, transfer.network.id == EVMNetwork.all[asset.chain]?.id else {
-                throw WalletError.network
-            }
-            progress = coinbase == nil && relay?.choice == .qr
-                ? "Approve on the device that scanned the QR code"
-                : "Approve in \(evmName ?? "your wallet")"
-            try await requestPayment(store: store, id: id) { finish in
-                if coinbase != nil {
-                    sendCoinbase(transfer, finish: finish)
-                } else if let relay {
-                    try relay.send(transfer, completion: finish)
-                } else { throw WalletError.unavailable }
-            }
+    func needsDepositAccess(_ order: LocalOrder, asset: Asset, sender: String) -> Bool {
+        usesRelay(asset) && relay?.permits(order, sender: sender) != true
+    }
+
+    func endDepositReview() {
+        previewID = nil
+        relay?.releaseDeposit()
+    }
+
+    func allowDeposit(_ order: LocalOrder, asset: Asset, sender: String, store: GameStore) async throws {
+        guard !busy, let relay, usesRelay(asset), asset.id == order.fromId, address(for: asset) == sender,
+              store.order(localId: order.id) == order else { throw WalletError.invalid }
+        endDepositReview()
+        let scope = try relay.scope(for: order, sender: sender)
+        progress = "Allow one deposit on \(asset.chainMeta.name). No funds move yet."
+        defer { progress = nil }
+        try await pair(scope.choice, deposit: scope)
+        guard store.order(localId: order.id) == order, address(for: asset) == sender,
+              relay.permits(order, sender: sender) else {
+            endDepositReview()
+            throw WalletError.network
         }
     }
 
-    private func requestPayment(store: GameStore, id: String,
-                                start: (@escaping (Result<String, Error>) -> Void) throws -> Void) async throws {
-        let bitcoin = store.order(localId: id)?.fromId == "bitcoin.btc"
-        store.updateOrder(localId: id) { $0.walletPending = true }
+    func prepareDeposit(_ order: LocalOrder, asset: Asset, sender: String, store: GameStore,
+                        fetch: @escaping RPCTransport.Fetch = RPCTransport.data) async throws -> DepositReview {
+        guard !busy, address(for: asset) == sender, store.order(localId: order.id) == order,
+              !needsDepositAccess(order, asset: asset, sender: sender) else { throw WalletError.network }
+        previewID = nil
+        let revision = relay?.revision
+        let review = try await ChainRPC.review(order, asset: asset, sender: sender, fetch: fetch)
+        guard !busy, revision == relay?.revision, let current = store.order(localId: order.id),
+              !needsDepositAccess(order, asset: asset, sender: sender) else { throw WalletError.network }
+        try review.validate(current: current, account: address(for: asset))
+        previewID = review.id
+        return review
+    }
+
+    /// Called only after explicit confirmation and a fresh Rift status check.
+    func send(_ review: DepositReview, asset: Asset, store: GameStore, foreground: @escaping () -> Bool) async throws {
+        guard !busy, previewID == review.id else { throw WalletError.invalid }
+        previewID = nil
+        defer { progress = nil; endDepositReview() }
+        let id = review.order.id
+        guard asset.walletSupported, asset.id == review.order.fromId, foreground(),
+              let current = store.order(localId: id),
+              !needsDepositAccess(current, asset: asset, sender: review.sender) else { throw WalletError.invalid }
+        try review.validate(current: current, account: address(for: asset))
+        let viaRelay = usesRelay(asset)
+        let locked = try store.reservePayment(current)
+        func stillLocked() -> Bool {
+            store.order(localId: id) == locked && self.address(for: asset) == review.sender &&
+                self.usesRelay(asset) == viaRelay && foreground()
+        }
         do {
-            let hash: String = try await wait { _, finish in try start(finish) }
-            let valid = bitcoin ? BitcoinTransfer.validID(hash) :
-                hash.range(of: "^0x[0-9a-fA-F]{64}$", options: .regularExpression) != nil
-            guard valid else { throw WalletError.uncertain }
-            store.updateOrder(localId: id) { $0.submittedTx = hash; $0.walletPending = false }
+            guard stillLocked() else { throw WalletError.network }
+            let hash: String
+            switch review.transfer {
+            case .solana(let transaction):
+                guard let solana, asset.chain == "solana" else { throw WalletError.network }
+                progress = "Approve in \(solana.provider.rawValue)"
+                let signed: Data = try await wait { id, finish in
+                    expectedSolana = solana.provider
+                    callback = { url in finish(Result { try solana.signed(url, id: id) }) }
+                    open(try solana.link(id: id, transaction: transaction.unsigned), onFailure: .uncertain, finish: finish)
+                }
+                hash = try transaction.verify(signed)
+                guard stillLocked() else { throw WalletError.uncertain }
+                try review.validate(current: current, account: address(for: asset))
+                progress = "Submitting to Solana"
+                do { try await ChainRPC.broadcast(signed, signature: hash) }
+                catch { throw WalletError.uncertain }
+            case .bitcoin, .evm:
+                let bitcoin = asset.id == "bitcoin.btc"
+                let choice = bitcoin ? relay?.bitcoinChoice : relay?.choice
+                let name = bitcoin ? bitcoinName : evmName
+                progress = viaRelay && choice?.isQR == true ? "Approve on the device that scanned the QR code"
+                    : "Approve in \(name ?? "your wallet")"
+                hash = try await wait { _, finish in
+                    if viaRelay, let relay {
+                        try relay.send(review, stillValid: stillLocked, completion: finish)
+                    } else if case .evm(let transfer) = review.transfer, coinbase == review.sender {
+                        sendCoinbase(transfer, finish: finish)
+                    } else { throw WalletError.network }
+                }
+            }
+            guard let tx = RecoveryQuery(hash), hash == hash.trimmingCharacters(in: .whitespacesAndNewlines),
+                  tx.isTransaction(on: asset.chainMeta.type) else { throw WalletError.uncertain }
+            guard store.updateOrder(localId: id, mutate: { $0.submittedTx = tx.value; $0.walletPending = false })
+            else { throw WalletError.storage }
         } catch {
-            // Closing Swapper's prompt doesn't cancel a transaction in a wallet.
-            if let failure = error as? WalletError, [.unavailable, .network, .rejected].contains(failure) {
-                store.updateOrder(localId: id) { $0.walletPending = false }
+            // Only failures before dispatch can release the lock without an unpaid-order check.
+            if error as? WalletError == .network, store.order(localId: id) == locked {
+                guard store.updateOrder(localId: id, mutate: { $0.walletPending = false }) else { throw WalletError.storage }
             }
             throw error
         }

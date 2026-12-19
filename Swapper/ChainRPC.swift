@@ -38,26 +38,40 @@ struct NetworkCost {
         return NetworkCost(fee: fee, rent: 0, symbol: native.ticker, decimals: decimals)
     }
 
-    // The fee payer is the first account. Its simulated debit includes any new
-    // associated account, including variable-size Token-2022 accounts.
-    static func solana(simulation: SolanaSimulation, nativeAmount: BigUInt) throws -> NetworkCost {
+    static func solana(simulation: SolanaSimulation, balance: BigUInt, nativeAmount: BigUInt,
+                       messageFee: UInt64, rent: UInt64) throws -> NetworkCost {
         guard simulation.succeeded else { throw WalletError.simulation }
-        guard let before = simulation.preBalances?.first, let after = simulation.postBalances?.first,
-              let fee = simulation.fee, fee > 0, before >= after else { throw WalletError.rpc }
-        let debit = BigUInt(before - after)
-        let expected = nativeAmount + BigUInt(fee)
-        guard debit >= expected, nativeAmount == 0 || debit == expected else { throw WalletError.invalid }
-        return NetworkCost(fee: BigUInt(fee), rent: debit - expected, symbol: "SOL", decimals: 9)
+        guard messageFee > 0, simulation.fee == nil || simulation.fee == messageFee,
+              nativeAmount == 0 || rent == 0 else { throw WalletError.invalid }
+        let debit = nativeAmount + BigUInt(messageFee) + BigUInt(rent)
+        guard balance >= debit else { throw WalletError.gas("SOL") }
+        let after = balance - debit
+        // Older RPCs report only the requested post-simulation accounts.
+        if simulation.preBalances != nil || simulation.postBalances != nil {
+            guard let before = simulation.preBalances?.first, let post = simulation.postBalances?.first,
+                  BigUInt(before) == balance, BigUInt(post) == after else { throw WalletError.invalid }
+        }
+        if let accounts = simulation.accounts {
+            guard let payer = accounts.first ?? nil, payer.owner == SystemProgram.id.base58EncodedString,
+                  BigUInt(payer.lamports) == after else { throw WalletError.invalid }
+        } else if simulation.preBalances == nil { throw WalletError.rpc }
+        return NetworkCost(fee: BigUInt(messageFee), rent: BigUInt(rent), symbol: "SOL", decimals: 9)
     }
 }
 
 struct SolanaSimulation: Decodable {
+    struct Account: Decodable {
+        let owner: String
+        let lamports: UInt64
+        let data: [String]?
+    }
     let succeeded: Bool
     let fee: UInt64?
     let preBalances: [UInt64]?
     let postBalances: [UInt64]?
+    let accounts: [Account?]?
 
-    private enum CodingKeys: CodingKey { case err, fee, preBalances, postBalances }
+    private enum CodingKeys: CodingKey { case err, fee, preBalances, postBalances, accounts }
 
     init(from decoder: Decoder) throws {
         let result = try decoder.container(keyedBy: CodingKeys.self)
@@ -66,10 +80,11 @@ struct SolanaSimulation: Decodable {
         fee = try result.decodeIfPresent(UInt64.self, forKey: .fee)
         preBalances = try result.decodeIfPresent([UInt64].self, forKey: .preBalances)
         postBalances = try result.decodeIfPresent([UInt64].self, forKey: .postBalances)
+        accounts = try result.decodeIfPresent([Account?].self, forKey: .accounts)
     }
 }
 
-private final class NoRPCRedirects: NSObject, URLSessionTaskDelegate {
+final class NoRPCRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
@@ -126,8 +141,6 @@ enum ChainRPC {
         let owner: String
         let data: [String]
     }
-    private struct TokenBalance: Decodable { let amount: String; let decimals: Int }
-
     private struct Node {
         let host: String
         let fetch: RPCTransport.Fetch
@@ -246,19 +259,25 @@ enum ChainRPC {
                                                          tokenProgramId: program)
         let account: Value<AccountInfo?> = try await call(solana, "getAccountInfo", [source.base58EncodedString, config])
         guard let token = account.value else { return WalletBalance(units: 0, decimals: decimals, tokenProgram: program) }
-        guard token.owner == info.value.owner else { throw WalletError.invalid }
-        let result: Value<TokenBalance> = try await call(solana, "getTokenAccountBalance", [
-            source.base58EncodedString, ["commitment": "confirmed"]
-        ])
-        guard let units = BigUInt(result.value.amount), result.value.decimals == decimals else { throw WalletError.rpc }
-        return WalletBalance(units: units, decimals: decimals, tokenProgram: program)
+        guard token.owner == info.value.owner, token.data.last == "base64", let raw = token.data.first,
+              let bytes = Data(base64Encoded: raw) else { throw WalletError.invalid }
+        let units = try tokenAmount(bytes, mint: address, owner: owner)
+        return WalletBalance(units: BigUInt(units), decimals: decimals, tokenProgram: program)
     }
 
-    static func review(_ order: LocalOrder, asset: Asset, sender: String) async throws -> DepositReview {
+    // Both token programs share the 165-byte base layout. A frozen ATA isn't spendable.
+    private static func tokenAmount(_ data: Data, mint: String, owner: String) throws -> UInt64 {
+        guard data.count >= 165, data[108] == 1, data.prefix(32).elementsEqual(Base58.decode(mint)),
+              data[32..<64].elementsEqual(Base58.decode(owner)) else { throw WalletError.simulation }
+        return data[64..<72].reversed().reduce(0) { ($0 << 8) | UInt64($1) }
+    }
+
+    static func review(_ order: LocalOrder, asset: Asset, sender: String,
+                       fetch: @escaping RPCTransport.Fetch = RPCTransport.data) async throws -> DepositReview {
         guard order.acceptsDeposit(), order.fromId == asset.id, asset.walletSupported,
               AddressValidator.isValid(chainId: asset.chain, address: sender) else { throw WalletError.invalid }
-        if asset.id == "bitcoin.btc" { return try await BitcoinRPC(fetch: RPCTransport.data).review(order, sender: sender) }
-        return try await read(asset.chain, fetch: RPCTransport.data) { node in
+        if asset.id == "bitcoin.btc" { return try await BitcoinRPC(fetch: fetch).review(order, sender: sender) }
+        return try await read(asset.chain, fetch: fetch) { node in
             try await review(order, asset: asset, sender: sender, node: node)
         }
     }
@@ -273,13 +292,7 @@ enum ChainRPC {
             let tx = try await SolanaTransfer(asset: asset, sender: sender, recipient: order.depositAddress,
                                               amount: order.amountIn, decimals: funds.decimals, program: funds.tokenProgram,
                                               blockhash: blockhash(node))
-            // Read-only simulation of these exact unsigned instructions. No signature or broadcast.
-            let result: Value<SolanaSimulation> = try await call(node, "simulateTransaction", [
-                tx.unsigned.base64EncodedString(), ["encoding": "base64", "commitment": "confirmed", "sigVerify": false]
-            ])
-            let native = asset.isNative ? try Amounts.baseUnitsString(order.amountIn, decimals: funds.decimals) : "0"
-            guard let value = BigUInt(native) else { throw WalletError.invalid }
-            cost = try .solana(simulation: result.value, nativeAmount: value)
+            cost = try await simulate(tx, asset: asset, funds: funds, node: node)
             transfer = .solana(tx)
         } else {
             let tx = try EVMTransfer(asset: asset, sender: sender, recipient: order.depositAddress,
@@ -288,12 +301,67 @@ enum ChainRPC {
                   native.isNative else { throw WalletError.invalid }
             let available = asset.isNative ? funds : try await balance(native, owner: sender, node: node)
             guard available.units > tx.value else { throw WalletError.gas(native.ticker) }
+            let result: String = try await call(node, "eth_call", [tx.payload, "latest"])
+            // Ethereum USDT predates the standard boolean return value.
+            let success = "0x" + String(repeating: "0", count: 63) + "1"
+            guard asset.isNative ? result == "0x" : result == success || (asset.id == "ethereum.usdt" && result == "0x")
+            else { throw WalletError.simulation }
             async let gas: String = call(node, "eth_estimateGas", [tx.payload])
             async let price: String = call(node, "eth_gasPrice", [])
             cost = try await .evm(native: native, gas: gas, price: price, balance: available.units, value: tx.value)
             transfer = .evm(tx)
         }
         return DepositReview(order: order, sender: sender, transfer: transfer, cost: cost, checkedAt: checkedAt)
+    }
+
+    private static func simulate(_ tx: SolanaTransfer, asset: Asset, funds: WalletBalance, node: Node) async throws -> NetworkCost {
+        let sender = Base58.encode(tx.signer)
+        let config = ["commitment": "confirmed"]
+        var addresses = [sender]
+        var prior: AccountInfo?
+        var balance = funds.units
+        if let source = tx.sourceATA, let target = tx.destinationATA {
+            addresses.append(contentsOf: [source, target])
+            let response: Value<AccountInfo?> = try await call(node, "getAccountInfo", [
+                target, ["encoding": "base64", "commitment": "confirmed"]
+            ])
+            prior = response.value
+            let native: Value<UInt64> = try await call(node, "getBalance", [sender, config])
+            balance = BigUInt(native.value)
+        }
+        // A single signer: compact signature count, 64-byte placeholder, then the exact message.
+        let message = tx.unsigned.dropFirst(65).base64EncodedString()
+        let fee: Value<UInt64> = try await call(node, "getFeeForMessage", [message, config])
+        let options: [String: Any] = ["encoding": "base64", "commitment": "confirmed", "sigVerify": false,
+                                     "accounts": ["encoding": "base64", "addresses": addresses]]
+        let result: Value<SolanaSimulation> = try await call(node, "simulateTransaction", [tx.unsigned.base64EncodedString(), options])
+        guard result.value.succeeded else { throw WalletError.simulation }
+        var rent: UInt64 = 0
+        if tx.destinationATA != nil {
+            guard let program = funds.tokenProgram, let mint = asset.address,
+                  let accounts = result.value.accounts, accounts.count == 3, let source = accounts[1], let token = accounts[2],
+                  source.owner == program.base58EncodedString, source.data?.last == "base64",
+                  let raw = source.data?.first, let debited = Data(base64Encoded: raw),
+                  try BigUInt(tokenAmount(debited, mint: mint, owner: sender)) + BigUInt(tx.units) == funds.units,
+                  token.owner == source.owner, token.data?.last == "base64", let encoded = token.data?.first,
+                  let post = Data(base64Encoded: encoded) else { throw WalletError.simulation }
+            var before: UInt64 = 0
+            if let prior {
+                guard prior.owner == token.owner, prior.data.last == "base64", let raw = prior.data.first,
+                      let data = Data(base64Encoded: raw) else {
+                    throw WalletError.simulation
+                }
+                before = try tokenAmount(data, mint: mint, owner: tx.recipient)
+            } else {
+                // Token-2022 ATAs can be larger than a classic 165-byte account.
+                rent = try await call(node, "getMinimumBalanceForRentExemption", [post.count, config])
+                guard rent > 0, token.lamports == rent else { throw WalletError.simulation }
+            }
+            let received = try tokenAmount(post, mint: mint, owner: tx.recipient)
+            guard received >= before, received - before == tx.units else { throw WalletError.simulation }
+        }
+        return try .solana(simulation: result.value, balance: balance, nativeAmount: asset.isNative ? BigUInt(tx.units) : 0,
+                           messageFee: fee.value, rent: rent)
     }
 
     private static func blockhash(_ node: Node) async throws -> String {

@@ -9,8 +9,13 @@ struct StrategyLabView: View {
     @State private var loading = true
     @State private var report: Backtest?
     @State private var prices: [Asset: ValuePoint] = [:]
+    @State private var rule = TrendRule()
+    @State private var moving: Bool
 
-    init(initial: LabQuery) { _query = State(initialValue: initial) }
+    init(initial: LabQuery) {
+        _query = State(initialValue: initial)
+        _moving = State(initialValue: initial.moving)
+    }
 
     private struct Request: Equatable {
         let query: LabQuery
@@ -27,23 +32,16 @@ struct StrategyLabView: View {
                         Image("SwappyThink").resizable().scaledToFit().frame(width: 72).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 5) {
                             Sticker(text: "SIMULATION ONLY", fill: Palette.pink)
-                            Text(query.paper ? "Virtual portfolio" : "One buy or four?").font(.display(23))
+                            Text(query.paper ? "Virtual portfolio" : moving ? "Moving average" : "One buy or four?").font(.display(23))
                             Text("No wallet, quotes or real funds").font(.footnote.bold())
                         }
                     }
-                    choices(["Backtest", "Paper trade"], selected: query.paper ? 1 : 0) { query.paper = $0 == 1 }
+                    choices(["Backtest", "SMA", "Paper trade"], selected: query.paper ? 2 : moving ? 1 : 0) {
+                        query.paper = $0 == 2
+                        moving = $0 == 1
+                    }
                     HStack(spacing: 12) {
-                        Menu {
-                            ForEach(PulseQuery.supported) { asset in
-                                Button(asset.ticker) { query.asset = asset }
-                            }
-                        } label: {
-                            HStack(spacing: 7) {
-                                TokenBadge(asset: query.asset, size: 26).accessibilityHidden(true)
-                                Text(query.asset.ticker).font(.display(17))
-                                Image(systemName: "chevron.down").font(.caption.bold())
-                            }.padding(.horizontal, 12).frame(minHeight: 48).brutalCard(fill: .white, radius: 16, shadow: 2)
-                        }.accessibilityLabel("Market: \(query.asset.ticker)").accessibilityIdentifier("lab-market")
+                        SwappyMarketPicker(asset: $query.asset).accessibilityIdentifier("lab-market")
                         if !query.paper {
                             choices(LabQuery.periods.map(\.rawValue), selected: LabQuery.periods.firstIndex(of: query.period)) {
                                 query.period = LabQuery.periods[$0]
@@ -58,6 +56,7 @@ struct StrategyLabView: View {
                     choices(["$100", "$500", "$1,000"], selected: LabQuery.sizes.firstIndex(of: query.dollars)) {
                         query.dollars = LabQuery.sizes[$0]
                     }.accessibilityHint("Simulated budget, including entry fees")
+                    if moving { ruleEditor }
                     if loading {
                         HStack(spacing: 10) {
                             ProgressView()
@@ -71,7 +70,13 @@ struct StrategyLabView: View {
                     if query.paper {
                         PaperDesk(query: $query, prices: prices, refresh: { retry += 1 })
                     } else if let report, !loading {
-                        comparison(report)
+                        if !moving {
+                            comparison(report, other: report.split)
+                        } else if let run = report.trend(rule) {
+                            comparison(report, other: run)
+                        } else {
+                            Text("Too few samples. Choose a shorter slow average or a different window.").font(.headline)
+                        }
                     }
                 }.padding(20).frame(maxWidth: 580)
             }
@@ -127,31 +132,56 @@ struct StrategyLabView: View {
         }.padding(3).brutalCard(fill: .white, radius: 25, shadow: 2)
     }
 
-    @ViewBuilder private func comparison(_ result: Backtest) -> some View {
+    private var ruleEditor: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            rulePicker("Fast samples", TrendRule.fastOptions, $rule.fast)
+            rulePicker("Slow samples", TrendRule.slowOptions, $rule.slow)
+            rulePicker("Cash per entry", TrendRule.allocations, $rule.allocation, suffix: "%")
+            Text("Buy when the fast average is above the slow one. Sell at or below it. Fill at the next sample. Averages count samples, not days.")
+                .font(.subheadline)
+        }.padding(14).brutalCard(fill: Palette.mint, radius: 18, shadow: 3)
+    }
+
+    private func rulePicker(_ title: String, _ values: [Int], _ value: Binding<Int>, suffix: String = "") -> some View {
+        HStack(spacing: 8) {
+            Text(title).font(.subheadline.bold()).frame(maxWidth: .infinity, alignment: .leading)
+            choices(values.map { "\($0)" + suffix }, selected: values.firstIndex(of: value.wrappedValue)) {
+                value.wrappedValue = values[$0]
+            }.frame(minWidth: 165)
+        }.accessibilityElement(children: .contain).accessibilityLabel(title)
+    }
+
+    @ViewBuilder private func comparison(_ result: Backtest, other: LabRun) -> some View {
+        let label = moving ? "SMA \(rule.fast)/\(rule.slow)" : "Four buys"
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 score("Buy once", result.once, result.start, Palette.yellow)
-                score("Four buys", result.split, result.start, Palette.cyan)
+                score(label, other, result.start, Palette.cyan)
             }
-            EquityChart(result: result)
+            EquityChart(result: result, other: other, showBuys: !moving)
             HStack {
                 Text(result.points[0].date, format: .dateTime.day().month(.abbreviated).year())
                 Spacer()
                 Text(result.points[result.points.count - 1].date, format: .dateTime.day().month(.abbreviated).year())
             }.font(.caption.bold()).foregroundStyle(Palette.muted)
-            Text("Worst dip from peak").font(.display(17))
-            HStack {
-                Text("Once: \(result.once.drawdown)")
-                Spacer()
-                Text("Four: \(result.split.drawdown)")
-            }.font(.mono(14))
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                GridRow { Text("Risk & cost"); Text("Once"); Text(label) }.font(.display(14))
+                GridRow { Text("Worst dip"); Text(result.once.drawdown); Text(other.drawdown) }
+                GridRow { Text("Time invested"); Text(result.once.exposure); Text(other.exposure) }
+                GridRow { Text("Fees"); Text(result.once.fees); Text(other.fees) }
+            }.font(.mono(13)).accessibilityIdentifier("lab-risk")
+            if moving {
+                Text("\(other.entries.count) buys, \(other.exits.count) sales over \(result.points.count) samples").font(.footnote.bold())
+            }
         }.padding(14).brutalCard(fill: .white, radius: 22, shadow: 4)
-        Text(result.lesson).font(.headline).fixedSize(horizontal: false, vertical: true)
+        Text(moving ? result.trendLesson(other) : result.lesson).font(.headline).fixedSize(horizontal: false, vertical: true)
             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
             .brutalCard(fill: Palette.mint, radius: 18, shadow: 3).accessibilityIdentifier("lab-result")
-        Text("Both start with $\(query.dollars). Buy once at the start, or split the budget equally across four dates. Dots mark the four buys. Includes unspent cash and $0.50 per buy. No exit costs or slippage.")
+        Text(moving
+             ? "No borrowing or shorting. Includes idle cash and $0.50 per trade. No slippage. Open positions are valued without a final sale."
+             : "Both start with $\(query.dollars). Buy once at the start, or split the budget equally across four dates. Dots mark the four buys. Includes unspent cash and $0.50 per buy. No exit costs or slippage.")
             .font(.subheadline)
-        Text("Coinbase USD samples, not a forecast or a Rift quote. Try asking: \"Backtest $100 of ETH this week\".")
+        Text("Coinbase USD samples, not a forecast or a Rift quote. Try asking: \"Backtest SMA on ETH this week\".")
             .font(.footnote).foregroundStyle(Palette.muted)
     }
 
@@ -167,10 +197,12 @@ struct StrategyLabView: View {
 
 private struct EquityChart: View {
     let result: Backtest
+    let other: LabRun
+    let showBuys: Bool
 
     var body: some View {
         Canvas { context, size in
-            let values = result.once.curve + result.split.curve + [result.start]
+            let values = result.once.curve + other.curve + [result.start]
             guard let minimum = values.min(), let maximum = values.max() else { return }
             let span = result.points[result.points.count - 1].date.timeIntervalSince(result.points[0].date)
             func point(_ i: Int, _ v: BigUInt) -> CGPoint {
@@ -181,13 +213,13 @@ private struct EquityChart: View {
             var baseline = Path()
             baseline.addLines([point(0, result.start), point(result.points.count - 1, result.start)])
             context.stroke(baseline, with: .color(Palette.muted), style: StrokeStyle(lineWidth: 1, dash: [4, 5]))
-            for (run, fill) in [(result.once, Palette.yellow), (result.split, Palette.cyan)] {
+            for (run, fill) in [(result.once, Palette.yellow), (other, Palette.cyan)] {
                 let points = run.curve.enumerated().map { point($0.offset, $0.element) }
                 var path = Path()
                 path.addLines(points)
                 context.stroke(path, with: .color(Palette.ink), style: StrokeStyle(lineWidth: 4.5, lineJoin: .round))
                 context.stroke(path, with: .color(fill), style: StrokeStyle(lineWidth: 2.2, lineJoin: .round))
-                if run.entries.count > 1 {
+                if showBuys && run.entries.count > 1 {
                     for i in run.entries {
                         let circle = Path(ellipseIn: CGRect(x: points[i].x - 5, y: points[i].y - 5, width: 10, height: 10))
                         context.fill(circle, with: .color(fill))
@@ -203,8 +235,9 @@ private struct PaperDesk: View {
     @Binding var query: LabQuery
     let prices: [Asset: ValuePoint]
     let refresh: () -> Void
-    @State private var book = PaperBook.restore(UserDefaults.standard.data(forKey: PaperBook.key) ?? Data())
+    @State private var book = PaperBook.read()
     @State private var pending: PaperFill?
+    @State private var showAll = false
     @State private var reset = false
     @State private var message: String?
 
@@ -216,14 +249,20 @@ private struct PaperDesk: View {
                 }
                 if let message { Text(message).font(.headline).accessibilityIdentifier("paper-status") }
                 if !book.fills.isEmpty {
-                    Text("Recent paper trades").font(.display(20))
-                    ForEach(book.fills.indices.reversed().prefix(5), id: \.self) { i in
+                    Text("Performance history").font(.display(20))
+                    Text("Portfolio value after each trade and return since start. A missing price leaves a gap.").font(.footnote)
+                    ForEach(book.fills.indices.reversed().prefix(showAll ? book.fills.count : 5), id: \.self) { i in
                         let fill = book.fills[i]
-                        HStack {
-                            Text(fill.label).font(.headline)
-                            Spacer()
-                            Text("@ \(fill.price.price)").font(.mono(14))
-                        }
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("\(fill.label) @ \(fill.price.price)").font(.headline)
+                            if let amount = book.equity[i] {
+                                Text("\(labMoney(amount)) / \(labChange(amount, from: PaperBook.start))").font(.mono(15))
+                            } else { Text("Value unavailable").font(.footnote) }
+                            Text(fill.price.date, format: .dateTime.day().month().year().hour().minute()).font(.caption)
+                        }.accessibilityElement(children: .combine)
+                    }
+                    if book.fills.count > 5 {
+                        Button(showAll ? "Show recent" : "Show all trades") { showAll.toggle() }.frame(minHeight: 44)
                     }
                 }
             } else {
@@ -295,7 +334,12 @@ private struct PaperDesk: View {
     }
 
     private func confirm(_ fill: PaperFill) {
-        guard var updated = book, updated.trade(fill, now: Date()), let data = try? JSONEncoder().encode(updated.fills) else {
+        guard PaperBook.read()?.fills == book?.fills else {
+            message = "The saved portfolio changed. Reopen Paper trade before recording a trade."
+            return
+        }
+        guard var updated = book, updated.trade(fill, now: Date(), prices: prices),
+              let data = try? JSONEncoder().encode(updated.fills) else {
             message = "Not recorded. Refresh the price and check your virtual funds."
             return
         }
