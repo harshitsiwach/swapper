@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { formatAmountDisplay } from '../lib/amount.js';
 import { CHAIN_META } from '../lib/assets.js';
 import { TokenBadge, VenueBadge, NetworkBadge } from './Icon.jsx';
@@ -27,7 +27,7 @@ function RouteConnector() {
 
 export function QuoteCard({
   quote, loading, error, fromAsset, toAsset, amount, quoteMode, now,
-  onReview, onRequoteOptimal, onRetry,
+  onReview, onRequoteOptimal, onRetry, busy,
 }) {
   const expiresAt = quote?.expires_at ? new Date(quote.expires_at).getTime() : null;
   const remainingMs = expiresAt ? expiresAt - now : 0;
@@ -44,14 +44,14 @@ export function QuoteCard({
         <span className="quote-mode-chip">{quoteMode === 'optimal' ? 'OPTIMAL · ~10s' : 'FAST · ~1.5s'}</span>
       </div>
 
-      <AnimatePresence mode="wait">
+      {/* Never leave buttons from a superseded quote mounted during an exit animation. */}
         {loading ? (
-          <motion.div key="loading" className="quote-loading" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+          <motion.div key="loading" role="status" className="quote-loading" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
             <div className="bouncy-dots" aria-hidden="true"><span /><span /><span /></div>
             <p>Asking {30}+ venues who wants your business…</p>
           </motion.div>
         ) : error ? (
-          <motion.div key="error" className="quote-error" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+          <motion.div key="error" role="alert" className="quote-error" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
             <strong>{error.title}</strong>
             <p>{error.message}</p>
             {error.retryable && onRetry ? (
@@ -59,7 +59,7 @@ export function QuoteCard({
             ) : null}
           </motion.div>
         ) : quote ? (
-          <motion.div key={quote.id} className="quote-body" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+          <motion.div key={quote.id} className="quote-body" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
             <div className="quote-out">
               <span className="quote-out-label">You receive ≈</span>
               <span className="quote-out-amount">
@@ -146,27 +146,27 @@ export function QuoteCard({
             </div>
 
             <div className="quote-actions">
-              {quoteMode === 'fast' ? (
-                <button type="button" className="btn-brutal btn-cyan" onClick={onRequoteOptimal}>
+              {quoteMode !== 'optimal' || expired ? (
+                <button type="button" className="btn-brutal btn-cyan btn-grow" disabled={busy} onClick={onRequoteOptimal}>
                   Get optimal quote
                 </button>
-              ) : null}
-              <button type="button" className="btn-brutal btn-primary btn-grow" disabled={expired} onClick={onReview}>
-                {expired ? 'Quote expired' : 'Review & swap →'}
-              </button>
+              ) : (
+                <button type="button" className="btn-brutal btn-primary btn-grow" disabled={busy} onClick={onReview}>
+                  Review &amp; swap &rarr;
+                </button>
+              )}
             </div>
             <p className="fine-print">
-              Quotes are indicative — Rift re-prices at execution and fills at the best available rate.
-              No slippage setting exists; your order always executes.
+              {quoteMode === 'fast' && 'Get an optimal quote before review. The route and estimate may change. '}
+              Rift re-prices at execution. Your wallet pays the sending fee separately.
             </p>
           </motion.div>
         ) : (
-          <motion.div key="empty" className="quote-empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+          <motion.div key="empty" className="quote-empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
             <TokenBadge asset={fromAsset} size={54} />
             <p>{amount ? 'Dial in an amount to summon a quote.' : 'Type an amount and pick your fighter.'}</p>
           </motion.div>
         )}
-      </AnimatePresence>
     </section>
   );
 }

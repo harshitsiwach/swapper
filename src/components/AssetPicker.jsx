@@ -1,6 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
-import { CHAIN_META, ASSET_KINDS, searchAssets, parseAssetId } from '../lib/assets.js';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { CHAIN_META, ASSET_KINDS, getAssetById, searchAssets, parseAssetId } from '../lib/assets.js';
 import { TokenBadge, NetworkBadge } from './Icon.jsx';
 
 function buildCustomAsset(form) {
@@ -20,7 +19,7 @@ function buildCustomAsset(form) {
   const ticker = (form.ticker || (isAddressLike ? assetPart.slice(0, 6).toUpperCase() : assetPart)).toUpperCase();
   const decimals = form.decimals === '' ? null : Number(form.decimals);
   if (decimals !== null && (!Number.isInteger(decimals) || decimals < 0 || decimals > 18)) {
-    throw new Error('Decimals must be a whole number 0–18 (or blank to auto-detect).');
+    throw new Error('Decimals must be a whole number 0–18 or blank.');
   }
   return {
     id,
@@ -37,6 +36,14 @@ function buildCustomAsset(form) {
 }
 
 export function AssetPicker({ title, assets, selectedId, onSelect, onClose, onAddCustom }) {
+  const dialog = useRef(null);
+  const search = useRef(null);
+  useLayoutEffect(() => {
+    const node = dialog.current;
+    node.showModal();
+    search.current.focus();
+    return () => node.close();
+  }, []);
   const [query, setQuery] = useState('');
   const [chainFilter, setChainFilter] = useState('all');
   const [kindFilter, setKindFilter] = useState('all');
@@ -62,8 +69,8 @@ export function AssetPicker({ title, assets, selectedId, onSelect, onClose, onAd
   const submitCustom = () => {
     try {
       const asset = buildCustomAsset(form);
-      if (assets.some((a) => a.id.toLowerCase() === asset.id.toLowerCase())) {
-        const existing = assets.find((a) => a.id.toLowerCase() === asset.id.toLowerCase());
+      const existing = getAssetById(asset.id, assets);
+      if (existing) {
         onSelect(existing);
         onClose();
         return;
@@ -79,37 +86,37 @@ export function AssetPicker({ title, assets, selectedId, onSelect, onClose, onAd
   const setField = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   return (
-    <motion.div className="modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
-      <motion.div
-        className="modal-card picker-card"
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        initial={{ y: 40, scale: 0.96, opacity: 0 }}
-        animate={{ y: 0, scale: 1, opacity: 1 }}
-        exit={{ y: 40, opacity: 0 }}
-        transition={{ type: 'spring', stiffness: 260, damping: 26 }}
-        onClick={(e) => e.stopPropagation()}
-      >
+    <dialog className="modal-card picker-card" ref={dialog} aria-label={title}
+      onCancel={event => { event.preventDefault(); onClose(); }}
+      onClick={event => {
+        if (event.target !== dialog.current) return;
+        const { left, right, top, bottom } = dialog.current.getBoundingClientRect();
+        if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) onClose();
+      }}>
         <div className="modal-head">
           <h2>{title}</h2>
           <button type="button" className="btn-brutal btn-icon" onClick={onClose} aria-label="Close picker">✕</button>
         </div>
 
         <input
+          ref={search}
+          aria-label="Search tokens and chains"
+          type="search"
+          autoComplete="off"
+          spellCheck={false}
           className="picker-search"
           placeholder="Search tokens, chains… e.g. usdc, solana, steakhouse"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          autoFocus
         />
 
-        <div className="chip-row" role="tablist" aria-label="Filter by chain">
-          <button type="button" className={`chip ${chainFilter === 'all' ? 'chip-on' : ''}`} onClick={() => setChainFilter('all')}>All chains</button>
+        <div className="chip-row" role="group" aria-label="Filter by chain">
+          <button type="button" aria-pressed={chainFilter === 'all'} className={`chip ${chainFilter === 'all' ? 'chip-on' : ''}`} onClick={() => setChainFilter('all')}>All chains</button>
           {chainsPresent.map((c) => (
             <button
               key={c}
               type="button"
+              aria-pressed={chainFilter === c}
               className={`chip ${chainFilter === c ? 'chip-on' : ''}`}
               onClick={() => setChainFilter(c)}
             >
@@ -118,11 +125,12 @@ export function AssetPicker({ title, assets, selectedId, onSelect, onClose, onAd
           ))}
         </div>
 
-        <div className="chip-row" role="tablist" aria-label="Filter by type">
+        <div className="chip-row" role="group" aria-label="Filter by type">
           {ASSET_KINDS.map(([key, label]) => (
             <button
               key={key}
               type="button"
+              aria-pressed={kindFilter === key}
               className={`chip chip-kind ${kindFilter === key ? 'chip-on' : ''}`}
               onClick={() => setKindFilter(key)}
             >
@@ -169,7 +177,7 @@ export function AssetPicker({ title, assets, selectedId, onSelect, onClose, onAd
           <div className="custom-form">
             <p className="fine-print">
               Paste a full Rift id (<code>base.steakhouseUSDC</code>), a symbol on the chosen chain, or a
-              contract/mint address. Decimals auto-detect on-chain when blank (EVM/Solana tokens with an address).
+              contract/mint address. Custom assets use an external wallet for deposits.
             </p>
             <div className="custom-form-grid">
               <label>Chain
@@ -197,7 +205,7 @@ export function AssetPicker({ title, assets, selectedId, onSelect, onClose, onAd
                   <option value="native">Native gas coin</option>
                 </select>
               </label>
-              <label>Decimals (blank = auto)
+              <label>Decimals (optional)
                 <input value={form.decimals} onChange={setField('decimals')} inputMode="numeric" placeholder="6" />
               </label>
               <label>Contract / mint (if asset was a symbol)
@@ -206,13 +214,12 @@ export function AssetPicker({ title, assets, selectedId, onSelect, onClose, onAd
             </div>
             {formError ? <p className="field-error">{formError}</p> : null}
             <p className="fine-print warning-text">
-              Double-check the contract/mint before depositing — Swapper sends ERC-20/SPL transfers to exactly
-              this address, and wrong-address transfers cannot be undone.
+              Verify the token and network in your wallet. Swapper only prepares transfers for registered
+              assets. A custom name or address does not verify a token.
             </p>
             <button type="button" className="btn-brutal btn-primary" onClick={submitCustom}>Add &amp; select</button>
           </div>
         ) : null}
-      </motion.div>
-    </motion.div>
+    </dialog>
   );
 }

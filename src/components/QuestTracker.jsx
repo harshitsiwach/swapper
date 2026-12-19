@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { formatAmountDisplay } from '../lib/amount.js';
+import { recoveryReference } from '../lib/orders.js';
 import { TokenBadge } from './Icon.jsx';
 
 const STEPS = [
@@ -25,6 +26,16 @@ export function statusPill(status) {
   return STATUS_LABEL[status] ?? status;
 }
 
+function routeLabel(order, from, to) {
+  const sent = `${formatAmountDisplay(order.amountIn, 6)} ${from?.ticker}`;
+  if (order.status === 'refunded') {
+    const refund = order.amountOut ? ` / ${formatAmountDisplay(order.amountOut, 6)} ${from?.ticker} returned` : '';
+    return `${sent} → ${to?.ticker}${refund}`;
+  }
+  const received = order.amountOut ? `${formatAmountDisplay(order.amountOut, 6)} ` : '';
+  return `${sent} → ${received}${to?.ticker}`;
+}
+
 export function QuestTracker({ order, fromAsset, toAsset, onOpenDeposit }) {
   if (!order) {
     return (
@@ -43,12 +54,7 @@ export function QuestTracker({ order, fromAsset, toAsset, onOpenDeposit }) {
       <h3 className="panel-title"><span className="sticker sticker-purple">CURRENT QUEST</span></h3>
       <div className="quest-route">
         <TokenBadge asset={fromAsset} size={36} />
-        <span className="quest-route-text">
-          {formatAmountDisplay(order.amountIn, 6)} {fromAsset?.ticker}
-          {' → '}
-          {order.amountOut ? `${formatAmountDisplay(order.amountOut, 6)} ` : '≈ '}
-          {toAsset?.ticker}
-        </span>
+        <span className="quest-route-text">{routeLabel(order, fromAsset, toAsset)}</span>
         <TokenBadge asset={toAsset} size={36} />
       </div>
 
@@ -83,47 +89,124 @@ export function QuestTracker({ order, fromAsset, toAsset, onOpenDeposit }) {
             ? 'Reach out to Rift support via rift.trade with this order id — Swapper cannot unfreeze it.'
             : 'This quest ended. Your history keeps the full story.'}
         </p>
-      ) : (
+      ) : order.status !== 'delivered' && (
         <p className="fine-print">Polling Rift every few seconds. Keep this tab open or come back anytime — progress is saved locally.</p>
       )}
 
       <code className="quest-order-id" title={order.orderId}>order {order.orderId}</code>
 
       <button type="button" className="btn-brutal btn-small btn-grow" onClick={() => onOpenDeposit(order.localId)}>
-        {order.status === 'awaiting_deposit' ? 'Open deposit panel' : 'View details'}
+        {order.status === 'awaiting_deposit' && !order.trackingOnly ? 'Open deposit panel' : 'View details'}
       </button>
     </section>
   );
 }
 
-export function HistoryList({ orders, assetsById, onOpen }) {
-  if (!orders?.length) {
-    return (
-      <section className="panel history-panel" aria-label="Swap history">
-        <h3 className="panel-title"><span className="sticker sticker-yellow">QUEST LOG</span></h3>
-        <p className="panel-empty">Your finished and in-flight swaps will be stamped here.</p>
-      </section>
-    );
+function RecoveryDialog({ onLookup, onTrack, onClose }) {
+  const dialog = useRef(null);
+  const lookup = useRef(null);
+  const [input, setInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [matches, setMatches] = useState(null);
+  const [error, setError] = useState('');
+  const reference = recoveryReference(input);
+  useLayoutEffect(() => {
+    const node = dialog.current;
+    node.showModal();
+    return () => { lookup.current?.abort(); node.close(); };
+  }, []);
+
+  async function search(event) {
+    event.preventDefault();
+    if (lookup.current || !reference) return;
+    const controller = new AbortController();
+    lookup.current = controller;
+    setBusy(true);
+    setMatches(null);
+    setError('');
+    try {
+      const rows = await onLookup(reference, controller.signal);
+      if (!controller.signal.aborted) setMatches(rows);
+    } catch (problem) {
+      if (!controller.signal.aborted) setError(problem.status === 404 ? 'No order found. Check the ID.' :
+        problem.status == null && problem.name === 'Error' ? problem.message : 'Could not check Rift. Try again.');
+    } finally {
+      lookup.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
   }
+
+  function track(row) {
+    try {
+      onTrack(row);
+      onClose();
+    } catch (problem) { setError(problem.message); }
+  }
+
+  return (
+    <dialog ref={dialog} className="modal-card review-card recovery-card" aria-labelledby="recover-title"
+      onCancel={event => { event.preventDefault(); onClose(); }}>
+      <div className="modal-head">
+        <h2 id="recover-title">Recover a swap</h2>
+        <button type="button" className="btn-brutal btn-icon" aria-label="Close recovery" onClick={onClose}>&times;</button>
+      </div>
+      <p>Look up a swap on Rift. Choose a result to save it here for tracking only. Recovery never requests a payment.</p>
+      <form onSubmit={search}>
+        <label className="field-label" htmlFor="recover-id">Order ID or deposit transaction</label>
+        <input id="recover-id" className="field-input" type="text" value={input} autoComplete="off" autoCapitalize="off"
+          spellCheck={false} disabled={busy} maxLength={100} aria-invalid={!!input && !reference} aria-describedby="recover-hint"
+          onChange={event => { setInput(event.target.value); setError(''); setMatches(null); }} />
+        <p id="recover-hint" className={input && !reference ? 'field-error' : 'field-hint'}>
+          Enter the full order ID, EVM hash, Bitcoin txid or Solana signature.
+        </p>
+        <div className="modal-actions">
+          <button type="button" className="btn-brutal" onClick={onClose}>Cancel</button>
+          <button type="submit" disabled={!reference || busy} className="btn-brutal btn-primary btn-grow">
+            {busy ? 'Checking Rift...' : 'Find swap'}
+          </button>
+        </div>
+      </form>
+      {error && <p className="field-error" role="alert">{error}</p>}
+      {matches && <p role="status">{matches.length ? 'Check the pair, date and full recipient. Track only the order you recognize.' :
+        'Not seen yet. Check the reference and try again later. Do not send another deposit.'}</p>}
+      {matches?.map(row => <div key={row.id} className="recovery-match">
+        <strong>{formatAmountDisplay(row.amount_in, 100)} {row.from} &rarr; {row.to}</strong>
+        <span>{statusPill(row.status)} / {new Date(row.created_at).toLocaleString()}</span>
+        <span>Recipient: <code>{row.to_address}</code></span>
+        <span>Order: <code>{row.id}</code></span>
+        <button type="button" className="btn-brutal btn-cyan" onClick={() => track(row)}>Track this swap</button>
+      </div>)}
+    </dialog>
+  );
+}
+
+export function HistoryList({ orders, assetsById, onOpen, busy, onLookup, onTrack }) {
+  const [recovering, setRecovering] = useState(false);
   return (
     <section className="panel history-panel" aria-label="Swap history">
-      <h3 className="panel-title"><span className="sticker sticker-yellow">QUEST LOG</span></h3>
+      <div className="panel-head-row">
+        <h3 className="panel-title"><span className="sticker sticker-yellow">QUEST LOG</span></h3>
+        <button type="button" className="btn-brutal btn-small" disabled={busy} onClick={() => setRecovering(true)}>
+          Recover a swap
+        </button>
+      </div>
+      {recovering && <RecoveryDialog onLookup={onLookup} onTrack={onTrack} onClose={() => setRecovering(false)} />}
+      {!orders?.length ? <p className="panel-empty">Create a swap or recover one with its order ID.</p> :
       <ul className="history-list">
         {orders.map((o) => {
           const from = assetsById(o.fromId);
           const to = assetsById(o.toId);
           return (
             <li key={o.localId}>
-              <button type="button" className="history-item" onClick={() => onOpen(o.localId)}>
+              <button type="button" className="history-item" disabled={busy} onClick={() => onOpen(o.localId)}>
                 <span className="history-icons">
                   <TokenBadge asset={from} size={30} />
                   <span aria-hidden="true">→</span>
                   <TokenBadge asset={to} size={30} />
                 </span>
                 <span className="history-main">
-                  <strong>
-                    {formatAmountDisplay(o.amountIn, 6)} {from?.ticker} → {o.amountOut ? `${formatAmountDisplay(o.amountOut, 6)} ` : '≈ '}{to?.ticker}
-                  </strong>
+                  <strong>{routeLabel(o, from, to)}</strong>
+                  {o.trackingOnly && <span>Tracking only</span>}
                   <span>{new Date(o.createdAt).toLocaleString()}</span>
                 </span>
                 <span className={`status-pill status-${o.status}`}>{statusPill(o.status)}</span>
@@ -131,7 +214,7 @@ export function HistoryList({ orders, assetsById, onOpen }) {
             </li>
           );
         })}
-      </ul>
+      </ul>}
     </section>
   );
 }

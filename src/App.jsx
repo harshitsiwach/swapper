@@ -2,21 +2,24 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import {
-  ASSETS, CHAIN_META, getAssetById, parseAssetId, isNativeAsset, depositModeFor,
+  ASSETS, CHAIN_META, getAssetById, parseAssetId, sameAssetId, isNativeAsset, depositModeFor,
 } from './lib/assets.js';
 import {
-  isValidAmountString, sanitizeAmountInput, formatAmountDisplay,
+  isValidAmountString, formatAmountDisplay,
   decimalToBaseUnits, baseUnitsToDecimalString, compareDecimalStrings,
 } from './lib/amount.js';
 import {
   createQuote, createOrder, getOrder, findOrdersByDeposit,
   friendlyError, isTerminalStatus,
 } from './lib/rift.js';
-import { readJSON, writeJSON, STORAGE_KEYS } from './lib/store.js';
+import { matchesOrder, matchesQuote, recoveredOrders, transactionId } from './lib/orders.js';
+import { beginDepositLookup } from './lib/payment.js';
+import { openOrderHistory, readJSON, writeJSON, STORAGE_KEYS } from './lib/store.js';
+import { checkReminder } from './lib/brief.js';
 import { XP_AWARDS, deliveredXpFor, computeStats, evaluateAchievements } from './lib/game.js';
-import { getEvmChain, explorerTxUrl } from './lib/chains.js';
+import { getEvmChain } from './lib/chains.js';
 import { destinationHint } from './lib/addresses.js';
-import { connectEvm, silentEvmAddress, fetchEvmBalance, hasInjectedWallet, onWalletProviderChanged } from './lib/wallets/evm.js';
+import { connectEvm, silentEvmWallet, fetchEvmBalance, onWalletProviderChanged } from './lib/wallets/evm.js';
 import { connectSolana, silentSolanaAddress, fetchSolanaBalance, hasSolanaWallet, getSolanaProvider } from './lib/wallets/solana.js';
 import { TokenBadge, NetworkBadge } from './components/Icon.jsx';
 import { AssetPicker } from './components/AssetPicker.jsx';
@@ -25,6 +28,8 @@ import { ReviewModal } from './components/ReviewModal.jsx';
 import { DepositPanel } from './components/DepositPanel.jsx';
 import { QuestTracker, HistoryList } from './components/QuestTracker.jsx';
 import { XpHud, Achievements } from './components/XpHud.jsx';
+
+const Swappy = React.lazy(() => import('./components/swappy/Swappy.jsx'));
 
 const MARQUEE_ITEMS = [
   'SWAP ANYTHING', 'ANY CHAIN', '30+ VENUES', 'ZERO ADDED FEES', 'BITCOIN ⇄ SOLANA',
@@ -47,8 +52,18 @@ function pseudoAsset(id) {
   };
 }
 
+function addToHistory(orders, next) {
+  const updated = [next, ...orders];
+  if (updated.length > 50) {
+    const oldest = updated.findLastIndex(order => isTerminalStatus(order.status));
+    if (oldest > 0) updated.splice(oldest, 1);
+  }
+  return updated;
+}
+
 function fireConfetti() {
   try {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const opts = { particleCount: 120, spread: 80, origin: { y: 0.7 }, colors: ['#ffd21f', '#ff4fa3', '#2ed9ff', '#7dff3a', '#9b5cff'] };
     confetti(opts);
     setTimeout(() => confetti({ ...opts, particleCount: 70, angle: 60, origin: { x: 0, y: 0.8 } }), 180);
@@ -59,9 +74,30 @@ function fireConfetti() {
 }
 
 export default function App() {
+  const [workspace, setWorkspace] = useState(() => window.location.hash === '#swappy');
+  const [swapStarted, setSwapStarted] = useState(!workspace);
+  const swappyLink = useRef(null);
+  useEffect(() => {
+    checkReminder();
+    const timer = setInterval(checkReminder, 60000);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    function route() {
+      const open = window.location.hash === '#swappy';
+      setWorkspace(open);
+      if (!open) {
+        setSwapStarted(true);
+        swappyLink.current?.focus({ preventScroll: true });
+      }
+      window.scrollTo(0, 0);
+    }
+    window.addEventListener('hashchange', route);
+    return () => window.removeEventListener('hashchange', route);
+  }, []);
   const [customAssets, setCustomAssets] = useState(() => readJSON(STORAGE_KEYS.customAssets, []));
   const allAssets = useMemo(() => [...ASSETS, ...customAssets], [customAssets]);
-  const assetById = useCallback((id) => getAssetById(id, allAssets) ?? pseudoAsset(id), [allAssets]);
+  const assetById = useCallback(id => getAssetById(id) ?? getAssetById(id, customAssets) ?? pseudoAsset(id), [customAssets]);
 
   const [fromId, setFromId] = useState('ethereum.eth');
   const [toId, setToId] = useState('base.usdc');
@@ -78,30 +114,95 @@ export default function App() {
   const quoteSeq = useRef(0);
 
   const [pickerTarget, setPickerTarget] = useState(null);
-  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewedId, setReviewedId] = useState(null);
   const [creatingOrder, setCreatingOrder] = useState(false);
+  const submitting = useRef(false);
   const [reviewError, setReviewError] = useState(null);
 
   const [evmWallet, setEvmWallet] = useState(null);
+  const [providerVersion, setProviderVersion] = useState(0);
+  const restoredVersion = useRef(-1);
+  const walletRevision = useRef(0);
   const [solanaWallet, setSolanaWallet] = useState(null);
   const [balance, setBalance] = useState(null); // { value, assetId, loading }
+  const [hideBalances, setHideBalances] = useState(() => readJSON(STORAGE_KEYS.hideBalances, false) === true);
 
-  const [orders, setOrders] = useState(() => readJSON(STORAGE_KEYS.orders, []));
+  const [history] = useState(openOrderHistory);
+  const [orders, setOrders] = useState(history?.orders ?? []);
+  const [historyError, setHistoryError] = useState(history ? '' :
+    'Cannot read your order history. It has not been overwritten. Do not deposit. Check browser storage or contact Rift support.');
   const [game, setGame] = useState(() => ({
     xp: 0, awardedQuoteIds: [], awardedOrderIds: [], unlocked: {},
     ...readJSON(STORAGE_KEYS.game, {}),
   }));
   const [detailLocalId, setDetailLocalId] = useState(null);
   const [depositOpen, setDepositOpen] = useState(false);
+  const [depositBusy, setDepositBusy] = useState(false);
   const [toasts, setToasts] = useState([]);
 
+  const showSwappy = workspace && !depositBusy && !creatingOrder;
+  const [foreground, setForeground] = useState(() => !document.hidden);
+  const paused = showSwappy || !foreground;
+  const reviewing = !!reviewedId && reviewedId === quote?.id;
+  const pauseReads = paused || reviewing;
+  const verifyHistory = useCallback(() => {
+    if (historyError) return false;
+    if (history?.isCurrent()) return true;
+    setReviewedId(null);
+    setDepositOpen(false);
+    setHistoryError('Cannot verify your order history. Do not deposit. Check browser storage and reload the latest history.');
+    return false;
+  }, [history, historyError]);
+
+  useEffect(() => {
+    const visibility = () => setForeground(!document.hidden);
+    const onStorage = event => {
+      if (event.key === STORAGE_KEYS.hideBalances) setHideBalances(event.newValue === 'true');
+      if (event.key === null || event.key === STORAGE_KEYS.orders) verifyHistory();
+    };
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [verifyHistory]);
+  const swapReads = useRef(null);
+  // Pause quotes and tracking, including requests still waiting in the Rift queue.
+  // Never cancel an order submission or a wallet handoff on navigation.
+  useEffect(() => {
+    if (showSwappy) {
+      setPickerTarget(null);
+      setReviewedId(null);
+      setDepositOpen(false);
+    }
+    if (pauseReads) return;
+    const controller = new AbortController();
+    swapReads.current = controller.signal;
+    return () => { swapReads.current = null; controller.abort(); };
+  }, [showSwappy, pauseReads]);
+
+  useEffect(() => {
+    // A completed estimate survives a detour. Keep an expired review visible but disabled.
+    if (!paused && !submitting.current) {
+      setQuote(current => current && Date.parse(current.expires_at) > Date.now() ? current : null);
+    }
+  }, [paused]);
+
   const ordersRef = useRef(orders);
-  ordersRef.current = orders;
   const gameRef = useRef(game);
   gameRef.current = game;
 
   /* ---------- persistence ---------- */
-  useEffect(() => { writeJSON(STORAGE_KEYS.orders, orders); }, [orders]);
+  const saveOrders = useCallback((next, id) => {
+    if (historyError || !history?.save(next)) {
+      setHistoryError(`Cannot save order ${id}. Do not deposit. Keep this ID, check browser storage and reload the latest history.`);
+      return false;
+    }
+    ordersRef.current = next;
+    setOrders(next);
+    return true;
+  }, [history, historyError]);
   useEffect(() => { writeJSON(STORAGE_KEYS.game, game); }, [game]);
   useEffect(() => { writeJSON(STORAGE_KEYS.customAssets, customAssets); }, [customAssets]);
 
@@ -132,6 +233,22 @@ export default function App() {
   }, []);
 
   const stats = useMemo(() => computeStats(orders, game.xp), [orders, game.xp]);
+  const portfolio = useMemo(() => {
+    if (hideBalances) return null;
+    // Swappy receives only labels and explicit read callbacks, never account identifiers.
+    return ASSETS.flatMap(asset => {
+      if (!['ETH', 'SOL', 'USDC', 'USDT', 'BNB'].includes(asset.ticker) ||
+          (!isNativeAsset(asset) && !asset.address) || asset.decimals == null) return [];
+      const market = { symbol: asset.ticker, network: CHAIN_META[asset.chain].name };
+      if (asset.chain === 'solana' && solanaWallet?.address) {
+        return [{ ...market, read: () => fetchSolanaBalance(solanaWallet.address, asset) }];
+      }
+      if (evmWallet?.address && evmWallet.chainId && getEvmChain(asset.chain)?.id === evmWallet.chainId) {
+        return [{ ...market, read: () => fetchEvmBalance(asset.chain, evmWallet.address, asset) }];
+      }
+      return [];
+    });
+  }, [evmWallet, solanaWallet, hideBalances]);
 
   // Achievement unlock toasts (once per achievement id).
   useEffect(() => {
@@ -150,40 +267,51 @@ export default function App() {
 
   /* ---------- wallets (silent reconnect + connect handlers) ---------- */
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      // Injected wallet (desktop) or a restored WalletConnect session (mobile).
-      const address = await silentEvmAddress();
-      if (address && !cancelled) {
-        let chainId = null;
-        if (hasInjectedWallet()) {
-          try {
-            const hex = await window.ethereum.request({ method: 'eth_chainId' });
-            chainId = parseInt(hex, 16);
-          } catch { /* ignore */ }
-        }
-        if (!cancelled) setEvmWallet({ address, chainId });
-      }
-      onWalletProviderChanged((addr, chainId) => {
-        setEvmWallet(addr ? { address: addr, chainId: chainId ?? null } : null);
-      });
-      if (hasSolanaWallet()) {
-        const address = await silentSolanaAddress();
-        if (address && !cancelled) setSolanaWallet({ address, providerName: 'Solana wallet' });
-      }
-    })();
-    return () => { cancelled = true; };
-  }, []);
+    walletRevision.current++;
+    if (!submitting.current) setReviewedId(null);
+  }, [evmWallet, solanaWallet, providerVersion]);
 
   useEffect(() => {
+    if (!swapStarted) return;
+    return onWalletProviderChanged(() => {
+      setEvmWallet(null);
+      setProviderVersion(version => version + 1);
+    });
+  }, [swapStarted]);
+
+  useEffect(() => {
+    // An event invalidates the account immediately. Re-read it on Swap, not
+    // inside practice, and never trust an address from the event payload.
+    if (paused || restoredVersion.current === providerVersion) return;
+    let cancelled = false;
+    silentEvmWallet().then(wallet => {
+      if (cancelled) return;
+      restoredVersion.current = providerVersion;
+      setEvmWallet(wallet);
+    });
+    return () => { cancelled = true; };
+  }, [paused, providerVersion]);
+
+  useEffect(() => {
+    if (!swapStarted || !hasSolanaWallet()) return;
     const provider = getSolanaProvider();
-    if (!provider?.on) return undefined;
+    let changed = false;
+    silentSolanaAddress().then(address => {
+      if (address && !changed) setSolanaWallet({ address, providerName: 'Solana wallet' });
+    });
     const handler = (pubkey) => {
+      changed = true;
       setSolanaWallet(pubkey ? { address: pubkey.toBase58(), providerName: 'Solana wallet' } : null);
     };
-    try { provider.on('accountChanged', handler); } catch { return undefined; }
-    return () => { try { provider.off?.('accountChanged', handler); } catch { /* noop */ } };
-  }, []);
+    const disconnect = () => handler(null);
+    provider.on?.('accountChanged', handler);
+    provider.on?.('disconnect', disconnect);
+    return () => {
+      changed = true;
+      provider.off?.('accountChanged', handler);
+      provider.off?.('disconnect', disconnect);
+    };
+  }, [swapStarted]);
 
   const handleConnectEvm = useCallback(async (riftChain) => {
     try {
@@ -211,19 +339,20 @@ export default function App() {
 
   /* ---------- source balance (for MAX button) ---------- */
   useEffect(() => {
+    if (paused || hideBalances) { setBalance(null); return; }
     let cancelled = false;
     const mode = depositModeFor(fromAsset);
     const run = async () => {
       if (mode === 'evm' && evmWallet?.address) {
         const expected = getEvmChain(fromAsset.chain)?.id;
         if (expected && evmWallet.chainId && evmWallet.chainId !== expected) { setBalance(null); return; }
-        setBalance((b) => ({ ...(b ?? {}), loading: true, assetId: fromId }));
+        setBalance(null);
         try {
           const value = await fetchEvmBalance(fromAsset.chain, evmWallet.address, fromAsset);
           if (!cancelled) setBalance({ value, assetId: fromId, loading: false });
         } catch { if (!cancelled) setBalance(null); }
       } else if (mode === 'solana' && solanaWallet?.address) {
-        setBalance((b) => ({ ...(b ?? {}), loading: true, assetId: fromId }));
+        setBalance(null);
         try {
           const value = await fetchSolanaBalance(solanaWallet.address, fromAsset);
           if (!cancelled) setBalance({ value, assetId: fromId, loading: false });
@@ -235,7 +364,7 @@ export default function App() {
     run();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fromId, evmWallet?.address, evmWallet?.chainId, solanaWallet?.address]);
+  }, [paused, hideBalances, fromId, evmWallet?.address, evmWallet?.chainId, solanaWallet?.address]);
 
   const maxAmount = useCallback(() => {
     if (!balance?.value || balance.assetId !== fromId) return;
@@ -258,22 +387,24 @@ export default function App() {
   }, [balance, fromId, fromAsset, addToast]);
 
   /* ---------- quoting ---------- */
-  const fetchQuote = useCallback(async (mode, { from, to, amt } = {}) => {
+  const fetchQuote = useCallback(async (mode) => {
+    const signal = swapReads.current;
+    if (!signal) return;
     const seq = (quoteSeq.current += 1);
-    const f = from ?? fromId;
-    const t = to ?? toId;
-    const a = amt ?? amount;
+    setQuote(null);
     setQuoteLoading(true);
+    setQuoteMode(mode);
     setQuoteError(null);
     try {
-      const result = await createQuote({ from: f, to: t, amount_in: a.trim(), quote_mode: mode, integrator_id: 'swapper' });
-      if (seq !== quoteSeq.current) return null;
+      const result = await createQuote({
+        from: fromId, to: toId, amount_in: amount.trim(), quote_mode: mode, integrator_id: 'swapper',
+      }, signal);
+      if (signal.aborted || seq !== quoteSeq.current) return null;
       setQuote(result);
-      setQuoteMode(result?.quote_mode ?? mode);
       if (result?.id) awardXp(XP_AWARDS.quote, 'awardedQuoteIds', result.id);
       return result;
     } catch (e) {
-      if (seq !== quoteSeq.current) return null;
+      if (signal.aborted || seq !== quoteSeq.current) return null;
       setQuote(null);
       setQuoteError(friendlyError(e));
       return null;
@@ -282,63 +413,86 @@ export default function App() {
     }
   }, [fromId, toId, amount, awardXp]);
 
+  // A visit to Swappy can explain the current quote without replacing it.
+  const sameAsset = sameAssetId(fromId, toId);
   useEffect(() => {
-    if (!isValidAmountString(amount)) { setQuote(null); setQuoteError(null); setQuoteLoading(false); return; }
-    if (fromId.toLowerCase() === toId.toLowerCase()) {
-      setQuote(null);
-      setQuoteError({ title: 'Same asset', message: 'Pick a different destination — swapping a token for itself goes nowhere.', retryable: false });
-      setQuoteLoading(false);
-      return;
+    quoteSeq.current++;
+    setReviewedId(null);
+    setQuote(null);
+    setQuoteMode('fast');
+    setQuoteLoading(false);
+    let issue = null;
+    if (sameAsset) issue = { title: 'Same asset', message: 'Pick a different destination.' };
+    else if (amount && !isValidAmountString(amount)) {
+      issue = { title: 'Check the amount', message: 'Use a positive decimal amount without symbols or separators.' };
+    } else if (amount && fromAsset?.decimals != null) {
+      try { decimalToBaseUnits(amount, fromAsset.decimals); }
+      catch { issue = { title: 'Check the amount', message: `${fromAsset.ticker} supports up to ${fromAsset.decimals} decimal places.` }; }
     }
-    const timer = setTimeout(() => { fetchQuote('fast'); }, 650);
+    setQuoteError(issue);
+  }, [fromId, toId, amount, quoteNonce, sameAsset, fromAsset?.decimals, fromAsset?.ticker]);
+
+  useEffect(() => {
+    if (pauseReads || depositOpen || quoteLoading || quote || quoteError || sameAsset || !isValidAmountString(amount)) return;
+    const timer = setTimeout(() => { fetchQuote(quoteMode); }, 650);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fromId, toId, amount, quoteNonce]);
+  }, [pauseReads, depositOpen, quoteLoading, quote, quoteError, quoteMode, sameAsset, amount, quoteNonce, fetchQuote]);
 
   /* ---------- orders ---------- */
   const updateOrder = useCallback((localId, patch) => {
-    setOrders((prev) => prev.map((o) => (o.localId === localId ? { ...o, ...patch } : o)));
-  }, []);
+    const previous = ordersRef.current;
+    const record = previous.find(o => o.localId === localId);
+    return !!record && saveOrders(previous.map(o => o === record ? { ...o, ...patch } : o), record.orderId);
+  }, [saveOrders]);
 
   const buildLocalOrder = useCallback((resp, q) => {
-    const fromA = assetById(resp.from ?? fromId);
-    const toA = assetById(resp.to ?? toId);
+    const fromA = assetById(resp.from);
+    const toA = assetById(resp.to);
     return {
       localId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       orderId: resp.id,
-      quoteId: resp.quote_id ?? q?.id ?? null,
-      fromId: resp.from ?? fromId,
-      toId: resp.to ?? toId,
+      quoteId: resp.quote_id,
+      vaultId: resp.vault_id,
+      format: resp.format,
+      trackingOnly: !q,
+      fromId: resp.from,
+      toId: resp.to,
       fromKind: fromA?.kind ?? null,
       toKind: toA?.kind ?? null,
-      amountIn: resp.amount_in ?? amount,
+      amountIn: resp.amount_in,
       amountOut: resp.amount_out ?? null,
       estimatedOut: q?.estimated_amount_out ?? null,
       hopCount: (q?.route ?? []).filter((s) => s.type === 'venue').length,
-      status: resp.status ?? 'awaiting_deposit',
+      status: resp.status,
       depositAddress: resp.deposit_address,
-      depositDeadline: resp.deposit_deadline ?? null,
+      depositDeadline: resp.deposit_deadline,
       depositTx: resp.deposit_tx ?? null,
       payoutTx: resp.payout_tx ?? null,
       toAddress: resp.to_address ?? null,
       refundAddress: resp.refund_address ?? null,
-      createdAt: Date.now(),
+      createdAt: Date.parse(resp.created_at),
       xpAwardedDelivered: false,
     };
-  }, [assetById, fromId, toId, amount]);
+  }, [assetById]);
 
   const applyOrderResponse = useCallback((localRecord, resp) => {
     const prevStatus = localRecord.status;
     const patch = {
-      status: resp.status ?? localRecord.status,
+      status: resp.status,
+      checkFailed: false,
+      // Older records used the browser clock and had no vault ID.
+      vaultId: resp.vault_id,
+      format: resp.format,
+      createdAt: Date.parse(resp.created_at),
       amountOut: resp.amount_out ?? localRecord.amountOut,
       payoutTx: resp.payout_tx ?? localRecord.payoutTx,
-      depositTx: resp.deposit_tx ?? localRecord.depositTx,
+      ...(resp.deposit_tx && { depositTx: resp.deposit_tx }),
       refundAddress: resp.refund_address ?? localRecord.refundAddress,
-      integratorFee: resp.integrator_fee ?? localRecord.integratorFee,
     };
-    if (resp.status === 'delivered' && prevStatus !== 'delivered' && !localRecord.xpAwardedDelivered) {
-      patch.xpAwardedDelivered = true;
+    const delivered = resp.status === 'delivered' && prevStatus !== 'delivered' && !localRecord.trackingOnly && !localRecord.xpAwardedDelivered;
+    if (delivered) patch.xpAwardedDelivered = true;
+    if (!updateOrder(localRecord.localId, patch)) return null;
+    if (delivered) {
       const xp = deliveredXpFor({ ...localRecord, ...patch });
       awardXp(xp, 'awardedOrderIds', `delivered:${localRecord.orderId}`);
       fireConfetti();
@@ -351,96 +505,145 @@ export default function App() {
     } else if ((resp.status === 'frozen' || resp.status === 'underfunded') && prevStatus !== resp.status) {
       addToast({ type: 'error', message: `${resp.status === 'frozen' ? 'Order frozen' : 'Order underfunded'} — contact Rift support from rift.trade with your order id.` });
     }
-    setOrders((prev) => prev.map((o) => (o.localId === localRecord.localId ? { ...o, ...patch } : o)));
-  }, [awardXp, addToast]);
+    return { ...localRecord, ...patch };
+  }, [awardXp, addToast, updateOrder]);
 
+  const polls = useRef(new Map());
   const pollOrder = useCallback(async (orderId) => {
+    const signal = swapReads.current;
     const record = ordersRef.current.find((o) => o.orderId === orderId);
-    if (!record) return;
+    if (historyError || !record || !signal || isTerminalStatus(record.status)) return;
+    const token = Symbol();
+    polls.current.set(orderId, token);
     try {
-      const resp = await getOrder(orderId);
-      applyOrderResponse(record, resp);
+      const resp = await getOrder(orderId, signal);
+      if (signal.aborted || polls.current.get(orderId) !== token) return;
+      const latest = ordersRef.current.find(o => o.localId === record.localId);
+      if (!latest || !matchesOrder(latest, resp)) throw new Error('Order mismatch');
+      return applyOrderResponse(latest, resp);
     } catch {
-      // transient poll errors are silent; the loop retries with backoff spacing
+      if (!signal.aborted && polls.current.get(orderId) === token) updateOrder(record.localId, { checkFailed: true });
+    } finally {
+      if (polls.current.get(orderId) === token) polls.current.delete(orderId);
     }
-  }, [applyOrderResponse]);
+  }, [historyError, applyOrderResponse, updateOrder]);
 
   // Central polling loop: every 9s, sequential (rift.js spacing protects rate limits).
   useEffect(() => {
-    let cancelled = false;
+    if (pauseReads) return;
+    let cancelled = false, timer;
     const tick = async () => {
       const active = ordersRef.current.filter((o) => !isTerminalStatus(o.status));
       for (const o of active) {
         if (cancelled) return;
-        await pollOrder(o.orderId);
+        if (!polls.current.has(o.orderId)) await pollOrder(o.orderId);
       }
+      if (!cancelled) timer = setTimeout(tick, 9000);
     };
-    const initial = setTimeout(tick, 3000);
-    const interval = setInterval(tick, 9000);
-    return () => { cancelled = true; clearTimeout(initial); clearInterval(interval); };
-  }, [pollOrder]);
+    timer = setTimeout(tick, 3000);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [pollOrder, pauseReads]);
 
-  const handleCreateOrder = useCallback(async ({ to_address, refund_address }) => {
-    if (!quote?.id) return;
+  const optimalQuoteCurrent = () => !paused && !quoteLoading && quote?.quote_mode === 'optimal' &&
+    matchesQuote(quote, { from: fromId, to: toId, amount_in: amount.trim(), quote_mode: 'optimal' }, Date.now());
+  const handleCreateOrder = async addresses => {
+    if (historyError || submitting.current || depositBusy || !reviewedId || reviewedId !== quote?.id) return;
+    if (!optimalQuoteCurrent()) {
+      setReviewedId(null);
+      setQuote(null);
+      setQuoteError(friendlyError({ status: 410 }));
+      return;
+    }
+    submitting.current = true;
     setCreatingOrder(true);
     setReviewError(null);
     try {
-      const resp = await createOrder({ quote_id: quote.id, to_address, ...(refund_address ? { refund_address } : {}) });
-      const local = buildLocalOrder(resp, quote);
-      setOrders((prev) => [local, ...prev].slice(0, 50));
-      awardXp(XP_AWARDS.orderCreated, 'awardedOrderIds', `created:${resp.id}`);
+      const revision = walletRevision.current;
+      // Verify the snapshot when the rate-limited request leaves the queue, not just at the tap.
+      const resp = await createOrder(quote, reviewedId, addresses, () =>
+        revision === walletRevision.current && history.isCurrent());
+      const existing = ordersRef.current.find(o => o.orderId.toLowerCase() === resp.id.toLowerCase() ||
+        o.quoteId?.toLowerCase() === reviewedId.toLowerCase());
+      if (existing && !matchesOrder(existing, resp)) {
+        updateOrder(existing.localId, { checkFailed: true });
+        throw new Error('This quote is tied to different order details. Check your history before continuing.');
+      }
+      const local = existing ?? buildLocalOrder(resp, quote);
+      const saved = existing ? applyOrderResponse(existing, resp) : saveOrders(addToHistory(ordersRef.current, local), resp.id);
+      if (!saved) {
+        setReviewedId(null);
+        setQuote(null);
+        return;
+      }
+      if (!existing) awardXp(XP_AWARDS.orderCreated, 'awardedOrderIds', `created:${resp.id}`);
       setDetailLocalId(local.localId);
       setDepositOpen(true);
-      setReviewOpen(false);
-      addToast({ type: 'success', message: 'Order created! Send the deposit to start the quest.' });
-      setTimeout(() => {
-        document.getElementById('deposit-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 250);
+      setReviewedId(null);
+      setQuote(null);
+      addToast({ type: 'success', message: existing ? 'Opened your existing order.' : 'Order created. No funds moved.' });
     } catch (e) {
+      if (!verifyHistory()) return;
       const friendly = friendlyError(e);
       setReviewError(friendly);
-      if (e.status === 410) setQuote(null);
+      if (e.status === 410 || e.status === 409) {
+        setReviewedId(null);
+        setQuote(null);
+        setQuoteError(friendly);
+      }
     } finally {
+      submitting.current = false;
       setCreatingOrder(false);
     }
-  }, [quote, buildLocalOrder, awardXp, addToast]);
+  };
 
-  const handleDepositSent = useCallback((localId, txHash, txUrl) => {
-    updateOrder(localId, { depositTx: txHash, depositTxUrl: txUrl ?? null });
+  const handleDepositSent = useCallback((localId, txHash) => {
+    updateOrder(localId, { submittedTx: txHash });
     const record = ordersRef.current.find((o) => o.localId === localId);
     if (record) setTimeout(() => pollOrder(record.orderId), 4000);
   }, [updateOrder, pollOrder]);
 
-  const handleAttachTx = useCallback(async (order, tx) => {
-    try {
-      const result = await findOrdersByDeposit(tx);
-      const found = result?.orders ?? [];
-      if (!found.length) {
-        addToast({ type: 'info', message: 'Rift hasn\u2019t seen that transaction paying a deposit address yet — keep the tx handy, Swapper will keep looking when you poll. (A BTC fee-bump replaces the txid; attach the new one if that happens.)' });
-        updateOrder(order.localId, { depositTx: tx, depositTxUrl: explorerTxUrl(order.fromId.split('.')[0], tx) });
-        return true;
-      }
-      const match = found.find((o) => o.id === order.orderId) ?? found[0];
-      if (match.id === order.orderId) {
-        updateOrder(order.localId, { depositTx: tx, depositTxUrl: explorerTxUrl(order.fromId.split('.')[0], tx) });
-        addToast({ type: 'success', message: 'Deposit transaction attached — tracking your order.' });
-        pollOrder(order.orderId);
-      } else {
-        // A known deposit tx for a different order: track that one locally too.
-        const local = buildLocalOrder(match, null);
-        setOrders((prev) => [local, ...prev].slice(0, 50));
-        setDetailLocalId(local.localId);
-        setDepositOpen(true);
-        addToast({ type: 'success', message: 'Found the order funded by that transaction — now tracking it.' });
-        pollOrder(match.id);
-      }
-      return true;
-    } catch (e) {
-      const f = friendlyError(e);
-      addToast({ type: 'error', message: `${f.title}: ${f.message}` });
-      return false;
+  async function lookupOrders(reference, cancel) {
+    const reads = swapReads.current;
+    if (!reads || !reference) throw new Error('Return to Swap and check the reference.');
+    const signal = cancel && typeof AbortSignal.any === 'function' ? AbortSignal.any([reads, cancel]) : reads;
+    const rows = reference.type === 'order' ? [await getOrder(reference.value, signal)] :
+      (await findOrdersByDeposit(reference.value, signal))?.orders;
+    signal.throwIfAborted();
+    cancel?.throwIfAborted();
+    return recoveredOrders(reference, rows);
+  }
+
+  function trackOrder(match) {
+    const existing = ordersRef.current.find(o => o.orderId.toLowerCase() === match.id.toLowerCase() ||
+      o.quoteId?.toLowerCase() === match.quote_id.toLowerCase());
+    if (historyError || !swapReads.current || depositBusy || (existing && !matchesOrder(existing, match))) {
+      throw new Error('This result is no longer current. Check your history or look it up again.');
     }
-  }, [buildLocalOrder, updateOrder, pollOrder, addToast]);
+    const local = existing ?? buildLocalOrder(match, null);
+    if (existing) {
+      polls.current.delete(existing.orderId);
+      if (!applyOrderResponse(existing, match)) return;
+    } else if (!saveOrders(addToHistory(ordersRef.current, local), local.orderId)) return;
+    openDeposit(local.localId);
+  }
+
+  async function handleAttachTx(order, tx) {
+    const chain = parseAssetId(order.fromId).chain;
+    tx = transactionId(chain, tx);
+    if (!tx) throw new Error(`Check the ${CHAIN_META[chain].name} transaction reference.`);
+    await beginDepositLookup(order, tx);
+    const found = await lookupOrders({ type: 'deposit', value: tx });
+    if (!found.length) throw new Error('Not seen by Rift yet. Keep the transaction ID and check again. Do not pay twice.');
+    const latest = ordersRef.current.find(o => o.localId === order.localId);
+    const match = found.find(o => o.id === order.orderId);
+    if (!latest || !match || !matchesOrder(latest, match)) {
+      throw new Error('This transaction does not match this order. Check the order ID or use Recover a swap.');
+    }
+    polls.current.delete(order.orderId);
+    applyOrderResponse(latest, match);
+    addToast({ type: 'success', message: 'Rift matched this deposit. Tracking your order.' });
+    return true;
+  }
 
   /* ---------- derived UI state ---------- */
   const activeOrder = orders.find((o) => !isTerminalStatus(o.status)) ?? null;
@@ -451,12 +654,22 @@ export default function App() {
 
   const uncertainChainHint = (chain) => destinationHint(chain);
 
+  function openDeposit(localId) {
+    if (depositBusy) return;
+    setDetailLocalId(localId);
+    setDepositOpen(true);
+  }
+
+  useEffect(() => {
+    if (depositOpen) document.getElementById('deposit-panel')?.focus();
+  }, [depositOpen, detailLocalId]);
+
   const handleSelectAsset = (target, asset) => {
     if (target === 'from') {
-      if (asset.id.toLowerCase() === toId.toLowerCase()) setToId(fromId);
+      if (sameAssetId(asset.id, toId)) setToId(fromId);
       setFromId(asset.id);
     } else {
-      if (asset.id.toLowerCase() === fromId.toLowerCase()) setFromId(toId);
+      if (sameAssetId(asset.id, fromId)) setFromId(toId);
       setToId(asset.id);
     }
     setQuote(null);
@@ -476,6 +689,16 @@ export default function App() {
     return '';
   };
 
+  function applyDraft({ from, to, amount: value }) {
+    quoteSeq.current++;
+    setQuote(null);
+    setFromId(from);
+    setToId(to);
+    setAmount(value);
+    setQuoteNonce(n => n + 1);
+    window.location.hash = 'swap';
+  }
+
   return (
     <div className="app-shell">
       {/* ---------- header ---------- */}
@@ -484,9 +707,18 @@ export default function App() {
           <div className="logo-sticker">SWAPPER</div>
           <div className="logo-sub">Swap anything.<br />Anywhere.</div>
         </div>
-        <XpHud xp={game.xp} stats={stats} />
+        <a className="swappy-link" ref={swappyLink} href={showSwappy ? '#swap' : '#swappy'}>
+          {!showSwappy && <img alt="" width="48" height="40" src="/swappyhello.png" />}
+          {showSwappy ? <>&larr; Back to swap</> : <>Ask Swappy &#8599;</>}
+        </a>
+        {!showSwappy && <XpHud xp={game.xp} stats={stats} />}
       </header>
 
+      {showSwappy ? <React.Suspense fallback={<div className="panel" role="status">Opening Swappy...</div>}>
+        {activeOrder && <p className="swappy-paused" role="status">Order tracking is paused here. <a href="#swap">Return to Swap to resume tracking</a></p>}
+        <Swappy onReview={applyDraft} quote={quoteLoading ? null : quote} from={fromAsset} to={toAsset}
+          now={now} portfolio={portfolio} />
+      </React.Suspense> : <>
       {/* ---------- marquee ---------- */}
       <div className="marquee" aria-hidden="true">
         <div className="marquee-track">
@@ -531,7 +763,7 @@ export default function App() {
           {/* FROM */}
           <div className="asset-field-label">
             <span><span className="sticker sticker-orange">YOU SEND</span></span>
-            {balance?.value && balance.assetId === fromId ? (
+            {!hideBalances && balance?.value && balance.assetId === fromId ? (
               <span className="balance-chip">
                 {balance.loading ? '…' : `${formatAmountDisplay(balance.value, 6)} ${fromAsset?.ticker} available`}
               </span>
@@ -549,12 +781,13 @@ export default function App() {
               <input
                 className="amount-input"
                 value={amount}
-                onChange={(e) => setAmount(sanitizeAmountInput(e.target.value))}
+                onChange={(e) => setAmount(e.target.value.trim())}
+                maxLength={100}
                 placeholder="0.0"
                 inputMode="decimal"
                 aria-label={`Amount of ${fromAsset?.ticker} to send`}
               />
-              {balance?.value && balance.assetId === fromId ? (
+              {!hideBalances && balance?.value && balance.assetId === fromId ? (
                 <button type="button" className="max-btn" onClick={maxAmount}>MAX</button>
               ) : null}
             </div>
@@ -611,7 +844,7 @@ export default function App() {
                 </>
               ) : (
                 <>
-                  <span><strong>Send from an EVM wallet on {CHAIN_META[fromAsset.chain]?.name}.</strong> Connect once — deposits sign in-app.</span>
+                  <span><strong>Send from an EVM wallet on {CHAIN_META[fromAsset.chain]?.name}.</strong> Connecting does not approve a deposit.</span>
                   <button type="button" className="btn-brutal btn-small btn-primary" onClick={() => handleConnectEvm(fromAsset.chain)}>Connect EVM wallet</button>
                 </>
               )
@@ -626,9 +859,14 @@ export default function App() {
               )
             ) : (
               <span>
-                <strong>{CHAIN_META[fromAsset.chain]?.name} deposits are guided:</strong> Swapper shows a deposit address + QR and tracks the order — you send from your own {fromAsset.chain === 'bitcoin' ? 'Bitcoin' : 'Hyperliquid'} wallet.
+                <strong>{CHAIN_META[fromAsset.chain]?.name} deposits are guided:</strong> use the order address in your own wallet. Swapper tracks delivery.
               </span>
             )}
+            {(evmWallet || solanaWallet || hideBalances) && <button type="button" className="btn-brutal btn-small"
+              disabled={depositBusy} onClick={() => {
+                writeJSON(STORAGE_KEYS.hideBalances, !hideBalances);
+                setHideBalances(!hideBalances);
+              }}>{hideBalances ? 'Show balances' : 'Hide balances'}</button>}
           </div>
 
           <QuoteCard
@@ -640,11 +878,18 @@ export default function App() {
             amount={amount}
             quoteMode={quoteMode}
             now={now}
-            onReview={() => { setReviewError(null); setReviewOpen(true); }}
+            busy={depositBusy || (!!historyError && quoteMode === 'optimal')}
+            onReview={() => {
+              if (optimalQuoteCurrent() && !depositBusy && !historyError) {
+                setReviewError(null);
+                setReviewedId(quote.id);
+              }
+            }}
             onRequoteOptimal={() => fetchQuote('optimal')}
             onRetry={() => setQuoteNonce((n) => n + 1)}
           />
 
+          {historyError && <p className="safety-note" role="alert">{historyError}</p>}
           <div className="safety-note">
             <span aria-hidden="true">★</span>
             <span>
@@ -660,22 +905,28 @@ export default function App() {
             order={detailOrder}
             fromAsset={detailOrder ? assetById(detailOrder.fromId) : null}
             toAsset={detailOrder ? assetById(detailOrder.toId) : null}
-            onOpenDeposit={(localId) => { setDetailLocalId(localId); setDepositOpen(true); }}
+            onOpenDeposit={openDeposit}
           />
 
           <AnimatePresence>
-            {depositOpen && detailOrder ? (
+            {depositOpen && detailOrder && detailFromAsset && !historyError ? (
               <DepositPanel
                 key={detailOrder.localId}
                 order={detailOrder}
+                now={now}
+                busy={depositBusy}
+                setBusy={setDepositBusy}
                 fromAsset={detailFromAsset}
+                toAsset={assetById(detailOrder.toId)}
                 evmWallet={evmWallet}
                 solanaWallet={solanaWallet}
+                hideBalances={hideBalances}
                 onConnectEvm={handleConnectEvm}
                 onConnectSolana={handleConnectSolana}
                 onDepositSent={handleDepositSent}
                 onAttachTx={handleAttachTx}
                 onPollNow={pollOrder}
+                verifyHistory={verifyHistory}
                 onToast={addToast}
                 onClose={() => setDepositOpen(false)}
               />
@@ -685,12 +936,16 @@ export default function App() {
           <HistoryList
             orders={orders}
             assetsById={assetById}
-            onOpen={(localId) => { setDetailLocalId(localId); setDepositOpen(true); }}
+            onOpen={openDeposit}
+            busy={depositBusy || creatingOrder || !!historyError}
+            onLookup={lookupOrders}
+            onTrack={trackOrder}
           />
 
           <Achievements stats={stats} />
         </div>
       </main>
+      </>}
 
       <footer className="app-footer">
         <p className="footer-sticker-line">Swapper ★ Built on Rift — 0 added fees ★ Your keys, your coins</p>
@@ -702,8 +957,7 @@ export default function App() {
       </footer>
 
       {/* ---------- modals ---------- */}
-      <AnimatePresence>
-        {pickerTarget ? (
+      {pickerTarget && !showSwappy && (
           <AssetPicker
             key={`picker-${pickerTarget}`}
             title={pickerTarget === 'from' ? 'You send — pick a fighter' : 'You receive — pick a prize'}
@@ -711,25 +965,24 @@ export default function App() {
             selectedId={pickerTarget === 'from' ? fromId : toId}
             onSelect={(asset) => handleSelectAsset(pickerTarget, asset)}
             onClose={() => setPickerTarget(null)}
-            onAddCustom={(asset) => setCustomAssets((prev) => [...prev.filter((a) => a.id.toLowerCase() !== asset.id.toLowerCase()), asset])}
+            onAddCustom={(asset) => setCustomAssets((prev) => [...prev.filter((a) => !sameAssetId(a.id, asset.id)), asset])}
           />
-        ) : null}
-        {reviewOpen && quote ? (
-          <ReviewModal
-            key={`review-${quote.id}`}
-            quote={quote}
-            fromAsset={fromAsset}
-            toAsset={toAsset}
-            amount={amount}
-            defaultToAddress={defaultDestination()}
-            defaultRefundAddress={defaultRefund()}
-            onClose={() => setReviewOpen(false)}
-            onConfirm={handleCreateOrder}
-            creating={creatingOrder}
-            error={reviewError}
-          />
-        ) : null}
-      </AnimatePresence>
+      )}
+      {reviewing && !showSwappy ? (
+        <ReviewModal
+          key={reviewedId}
+          quote={quote}
+          fromAsset={fromAsset}
+          toAsset={toAsset}
+          now={now}
+          defaultToAddress={defaultDestination()}
+          defaultRefundAddress={defaultRefund()}
+          onClose={() => setReviewedId(null)}
+          onConfirm={handleCreateOrder}
+          creating={creatingOrder}
+          error={reviewError}
+        />
+      ) : null}
 
       {/* ---------- toasts ---------- */}
       <div className="toast-stack" aria-live="polite">

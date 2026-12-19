@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { duration, scale } from './market.js';
+import { interpret } from './swappy.js';
+import { backtest, paperLedger, paperTotal, recordFill, trendRun } from './lab.js';
+
+const now = Date.UTC(2026, 0, 2);
+const series = Array.from({ length: 17 }, (_, i) => ({ time: now - duration('month') * (16 - i) / 16, value: 50n * scale }));
+const rule = { fast: 2, slow: 12, allocation: 50 };
+const fill = { symbol: 'SOL', dollars: '100', time: now, value: String(scale * 50n) };
+
+test('backtesting charges each entry and waits for an actual price at each scheduled date', () => {
+  const flat = backtest(series, '100', 'month', now);
+  assert.equal(flat.once.end, 9950n);
+  assert.deepEqual(flat.split.entries, [0, 4, 8, 12]);
+  assert.equal(flat.split.drawdown, '-2.00%');
+  const dip = series.map((p, i) => i >= 5 && i <= 7 ? { ...p, value: p.value / 2n } : p).filter((_, i) => i !== 4);
+  const replay = backtest(dip, '100', 'month', now);
+  assert.equal(replay.split.end, 12250n);
+  assert.equal(replay.once.drawdown, '-50.25%');
+  for (const samples of [series.slice(4), series.toReversed(), [...series, series.at(-1)], series.filter((_, i) => i < 3 || i > 8)]) {
+    assert.throws(() => backtest(samples, '100', 'month', now));
+  }
+  assert.throws(() => backtest(series, '100', 'month', now + 172800000));
+});
+
+test('SMA signals wait until the next sample, retain cash, charge both sides and never use a future price', () => {
+  const points = series.map((p, i) => ({ ...p, value: (i === 11 ? 60n : i === 12 ? 40n : 50n) * scale }));
+  const result = trendRun(backtest(points, '100', 'month', now), rule);
+  assert.deepEqual(result.entries, [12]);
+  assert.deepEqual(result.exits, [13]);
+  assert.equal(result.curve[11].value, 10000n);
+  assert.equal(result.curve[12].value, 9950n);
+  assert.equal(result.end, 11138n);
+  assert.equal(result.exposure, '6.25%');
+  assert.equal(result.drawdown, '-0.50%');
+  const flat = backtest(series, '100', 'month', now);
+  assert.equal(trendRun(flat, rule).end, 10000n);
+  assert.equal(trendRun(flat, { ...rule, slow: 20 }), null);
+  assert.equal(trendRun(flat, { ...rule, allocation: 125 }), null);
+});
+
+test('simulation requests never prepare orders or assume unknown strategy inputs', () => {
+  const query = interpret('Backtest moving average $100 of SOL this week');
+  assert.deepEqual(query, { page: 'lab', symbol: 'SOL', period: 'week', size: '100', mode: 'trend' });
+  assert.equal(interpret('Backtest SMA on ETH').mode, 'trend');
+  for (const prompt of ['Backtest SMA of XYZ', 'Backtest SOL and buy BTC', 'Paper sell SOL', 'Backtest SMA 10x ETH']) {
+    assert.throws(() => interpret(prompt));
+  }
+});
+
+test('the paper desk replays only validated fills and prices every open position at the same instant', () => {
+  const buy = recordFill([], fill, null, now);
+  const first = paperLedger(buy);
+  assert.equal(first.positions.SOL, 1990000000000n);
+  assert.equal(first.equity[0].value, 999950n);
+  assert.equal(paperTotal(first, {}, now), null);
+  const mark = { checked: now, values: { SOL: scale * 60n, BTC: scale * 100n } };
+  const more = recordFill(buy, { ...fill, symbol: 'BTC', value: String(mark.values.BTC) }, mark, now);
+  assert.equal(paperLedger(more).equity[1].value, 1001890n);
+  const missing = recordFill(buy, { ...fill, symbol: 'BTC' }, null, now);
+  assert.equal(paperLedger(missing).equity[1].value, null);
+  assert.equal(paperTotal(first, mark, now + 61000), null);
+  assert.equal(paperLedger(recordFill(buy, { ...fill, dollars: null }, null, now)).cash, 999900n);
+  assert.throws(() => recordFill([], fill, null, now + 61000));
+  assert.throws(() => recordFill([], fill, null, now - 1));
+  assert.throws(() => recordFill([], { ...fill, dollars: null }, null, now));
+  assert.throws(() => paperLedger([{ ...fill, symbol: 'X' }]));
+  assert.throws(() => paperLedger([{ ...fill, marks: { BTC: '0' } }]));
+  assert.throws(() => paperLedger([{ ...fill, marks: { NEW: '10' } }]));
+  assert.throws(() => paperLedger(Array(11).fill({ ...fill, dollars: '1000' })));
+});

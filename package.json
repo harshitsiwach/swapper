@@ -9,15 +9,19 @@
     "preview": "vite preview",
     "cap:sync": "npm run build && cap sync ios",
     "cap:open": "cap open ios",
-    "test": "node --test src/lib/amount.test.js src/lib/assets.test.js src/lib/game.test.js"
+    "test": "node --test src/lib/*.test.js",
+    "test:swappy": "node tools/swappy-smoke.cjs"
   },
   "dependencies": {
     "@capacitor/core": "^9.2.0",
     "@capacitor/ios": "^9.2.0",
+    "@scure/base": "1.2.6",
     "@solana/spl-token": "^0.4.14",
     "@solana/web3.js": "^1.98.4",
     "@walletconnect/ethereum-provider": "^2.26.1",
     "@web3icons/react": "^4.1.28",
+    "@xmldom/xmldom": "^0.9.12",
+    "buffer": "^6.0.3",
     "canvas-confetti": "^1.9.4",
     "framer-motion": "^12.23.0",
     "qrcode.react": "^4.2.0",
@@ -28,6 +32,7 @@
   "devDependencies": {
     "@capacitor/cli": "^9.2.0",
     "@vitejs/plugin-react": "^5.0.0",
+    "playwright": "1.66.1",
     "vite": "^7.1.0"
   }
 }

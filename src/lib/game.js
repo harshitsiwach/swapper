@@ -86,7 +86,7 @@ export function evaluateAchievements(stats) {
 }
 
 export function computeStats(orders, xp) {
-  const delivered = (orders ?? []).filter((o) => o.status === 'delivered');
+  const delivered = (orders ?? []).filter((o) => !o.trackingOnly && o.status === 'delivered');
   const chainsUsed = new Set();
   const kindsUsed = new Set();
   let crossChainCount = 0;

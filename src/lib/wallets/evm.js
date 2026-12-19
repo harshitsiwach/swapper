@@ -1,17 +1,15 @@
 import {
-  createWalletClient, custom, parseUnits, formatUnits, erc20Abi, getAddress,
+  createWalletClient, custom, encodeFunctionData, formatUnits, erc20Abi, getAddress, toHex,
 } from 'viem';
-import { getEvmChain, getPublicClient, explorerTxUrl, EVM_CHAINS } from '../chains.js';
-import { isNativeAsset } from '../assets.js';
+import { getEvmChain, getPublicClient, EVM_CHAINS } from '../chains.js';
+import { depositModeFor, isNativeAsset, sameAssetId } from '../assets.js';
 import { decimalToBaseUnits } from '../amount.js';
+import { withTimeout } from '../payment.js';
+import { canReadAccount, readPermissions, requestDepositAccess } from './access.js';
 
 export function getInjectedProvider() {
   if (typeof window === 'undefined') return null;
   return window.ethereum ?? null;
-}
-
-export function hasInjectedWallet() {
-  return Boolean(getInjectedProvider());
 }
 
 /* ---------- WalletConnect (mobile / no injected wallet) ----------
@@ -20,7 +18,7 @@ export function hasInjectedWallet() {
    (MetaMask, Rabby, Rainbow…) and signs on their phone.
    Requires VITE_WALLETCONNECT_PROJECT_ID (free at cloud.walletconnect.com).
    The provider is imported dynamically so desktop users don't pay for it. */
-const WC_PROJECT_ID = import.meta.env.VITE_WALLETCONNECT_PROJECT_ID ?? '';
+const WC_PROJECT_ID = import.meta.env?.VITE_WALLETCONNECT_PROJECT_ID ?? '';
 let wcProvider = null;
 let wcProviderPromise = null;
 let wcChangeCallback = null;
@@ -31,6 +29,13 @@ export function walletConnectConfigured() {
 
 export function onWalletProviderChanged(callback) {
   wcChangeCallback = callback;
+  const injected = getInjectedProvider();
+  const events = ['accountsChanged', 'chainChanged', 'disconnect'];
+  for (const event of events) injected?.on?.(event, callback);
+  return () => {
+    wcChangeCallback = null;
+    for (const event of events) injected?.removeListener?.(event, callback);
+  };
 }
 
 function wcRpcMap() {
@@ -43,9 +48,8 @@ function wcRpcMap() {
 }
 
 function normalizeChainId(value) {
-  if (typeof value === 'number') return value;
-  if (typeof value === 'string') return parseInt(value, 16) || parseInt(value, 10);
-  return null;
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
 async function getWalletConnectProvider() {
@@ -57,6 +61,8 @@ async function getWalletConnectProvider() {
       const chains = Object.values(EVM_CHAINS).map((c) => c.id);
       wcProvider = await EthereumProvider.init({
         projectId: WC_PROJECT_ID,
+        ...readPermissions,
+        chains: [chains[0]],
         optionalChains: chains,
         rpcMap: wcRpcMap(),
         showQrModal: true,
@@ -68,13 +74,9 @@ async function getWalletConnectProvider() {
           icons: [`${window.location.origin}/icons/icon-192.png`],
         },
       });
-      wcProvider.on?.('accountsChanged', (accounts) => {
-        wcChangeCallback?.(accounts?.[0] ?? null, wcProvider?.chainId ?? null);
-      });
-      wcProvider.on?.('chainChanged', (chainId) => {
-        wcChangeCallback?.(wcProvider?.accounts?.[0] ?? null, normalizeChainId(chainId));
-      });
-      wcProvider.on?.('disconnect', () => wcChangeCallback?.(null, null));
+      for (const event of ['accountsChanged', 'chainChanged', 'disconnect']) {
+        wcProvider.on(event, () => wcChangeCallback?.());
+      }
       return wcProvider;
     })().catch((err) => {
       wcProviderPromise = null;
@@ -95,66 +97,65 @@ async function activeEvmProvider() {
 
 function walletClientFor(chain, provider) {
   if (!provider) throw new Error(NO_WALLET_MESSAGE);
-  return createWalletClient({ chain, transport: custom(provider) });
+  return createWalletClient({ chain, transport: custom(provider, { retryCount: 0 }) });
 }
 
-async function ensureChain(walletClient, chain, address) {
+async function ensureChain(walletClient, chain) {
+  if (await walletClient.getChainId() === chain.id) return;
   try {
     await walletClient.switchChain({ id: chain.id });
-  } catch {
-    // Chain not added to the wallet yet — add it, then switch.
+  } catch (error) {
+    if (error.code !== 4902 && error.cause?.code !== 4902) throw error;
     await walletClient.addChain({ chain });
     await walletClient.switchChain({ id: chain.id });
   }
-  return address;
+  if (await walletClient.getChainId() !== chain.id) throw new Error(`Switch your wallet to ${chain.name}.`);
 }
 
-/**
- * Connect the injected EVM wallet and switch it to the Rift source chain.
- * Returns { address, chainId }.
- */
+// Selecting an account does not authorize a transaction.
 export async function connectEvm(riftChain) {
   const chain = getEvmChain(riftChain);
   if (!chain) throw new Error(`Swapper doesn't know the EVM chain "${riftChain}" yet.`);
   const provider = await activeEvmProvider();
   if (!provider) throw new Error(NO_WALLET_MESSAGE);
-  const isWalletConnect = provider !== getInjectedProvider();
-  if (isWalletConnect && !provider.accounts?.length) {
-    // Opens the WalletConnect modal (QR on desktop, wallet deep links on mobile).
-    await provider.connect({ chains: [chain.id] });
-  }
   const walletClient = walletClientFor(chain, provider);
-  const [address] = provider.accounts?.length
-    ? [provider.accounts[0]]
-    : await walletClient.requestAddresses();
-  if (!address) throw new Error('Wallet returned no account.');
-  await ensureChain(walletClient, chain, address);
-  return { address: getAddress(address), chainId: chain.id };
+  if (provider === wcProvider) {
+    if (!provider.session) await provider.connect({ chains: [chain.id] });
+  } else {
+    await walletClient.requestAddresses();
+  }
+  await ensureChain(walletClient, chain);
+  const selected = await silentEvmWallet();
+  if (selected?.chainId !== chain.id) throw new Error(`Select an approved account on ${chain.name}.`);
+  return selected;
 }
 
-export async function silentEvmAddress() {
-  const injected = getInjectedProvider();
-  if (injected?.request) {
-    try {
-      const accounts = await injected.request({ method: 'eth_accounts' });
-      if (accounts?.[0]) return getAddress(accounts[0]);
-    } catch {
-      return null;
-    }
-    return null;
-  }
-  // No injection (e.g. iPhone): restore a previous WalletConnect session if any.
-  if (!WC_PROJECT_ID) return null;
+export async function silentEvmWallet() {
   try {
-    const provider = await getWalletConnectProvider();
-    return provider?.accounts?.[0] ? getAddress(provider.accounts[0]) : null;
+    const provider = await activeEvmProvider();
+    if (!provider || (provider === wcProvider && !provider.session)) return null;
+    const [account] = await provider.request({ method: 'eth_accounts' });
+    if (!account) return null;
+    const address = getAddress(account);
+    const chainId = normalizeChainId(await provider.request({ method: 'eth_chainId' }));
+    const walletConnect = provider === wcProvider;
+    if (!chainId || (walletConnect && !canReadAccount(provider, address, chainId))) return null;
+    return { address, chainId, walletConnect };
   } catch {
     return null;
   }
 }
 
+export async function allowEvmDeposit(asset, account, order, signal) {
+  const { tx } = await withTimeout(depositTransfer(asset, account, order), 15000);
+  return requestDepositAccess(wcProvider, order, tx, signal);
+}
+
+export const hasEvmAccess = (access, account, chainId, order) =>
+  access?.valid(wcProvider, account, chainId, order) === true;
+
 export async function resolveEvmDecimals(asset) {
-  if (asset.decimals !== null && asset.decimals !== undefined) return asset.decimals;
+  if (isNativeAsset(asset)) return getEvmChain(asset.chain)?.nativeCurrency.decimals ?? null;
   if (!asset.address) return null;
   const client = getPublicClient(asset.chain);
   if (!client) return null;
@@ -163,7 +164,10 @@ export async function resolveEvmDecimals(asset) {
     abi: erc20Abi,
     functionName: 'decimals',
   });
-  return Number(decimals);
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 77 || (asset.decimals != null && asset.decimals !== decimals)) {
+    throw new Error('The token decimals do not match the contract. Check the asset.');
+  }
+  return decimals;
 }
 
 /** Formatted balance string for an asset owned by `address` (EVM only). */
@@ -171,73 +175,91 @@ export async function fetchEvmBalance(riftChain, address, asset) {
   const client = getPublicClient(riftChain);
   const chain = getEvmChain(riftChain);
   if (!client || !chain || !address) return null;
-  const decimals = isNativeAsset(asset) ? 18 : await resolveEvmDecimals(asset);
-  if (isNativeAsset(asset) || !asset.address) {
-    const balance = await client.getBalance({ address });
-    return formatUnits(balance, (asset.decimals ?? 18));
+  if (asset.chain !== riftChain || await client.getChainId() !== chain.id) {
+    throw new Error('Cannot verify the balance network.');
   }
+  const decimals = await resolveEvmDecimals(asset);
+  if (isNativeAsset(asset)) {
+    const balance = await client.getBalance({ address });
+    return formatUnits(balance, decimals);
+  }
+  if (!asset.address || decimals == null) return null;
   const balance = await client.readContract({
     address: asset.address,
     abi: erc20Abi,
     functionName: 'balanceOf',
     args: [address],
   });
-  return formatUnits(balance, decimals ?? 18);
+  return formatUnits(balance, decimals);
 }
 
-/**
- * Send an EVM deposit: native transfer or ERC-20 transfer to the order's
- * deposit address. `onStep` receives human progress strings.
- * Returns { hash, explorerUrl, decimals }.
- */
-export async function sendEvmDeposit({ asset, depositAddress, amountIn, onStep }) {
+async function depositTransfer(asset, account, { fromId, depositAddress, amountIn }) {
   const chain = getEvmChain(asset.chain);
-  if (!chain) throw new Error(`Unknown EVM chain "${asset.chain}".`);
+  const from = getAddress(account);
+  if (!chain || !sameAssetId(asset.id, fromId) || depositModeFor(asset) !== 'evm' || getAddress(depositAddress) === from) {
+    throw new Error('Check the deposit address, source network and token contract.');
+  }
+  const native = isNativeAsset(asset);
+  const decimals = await resolveEvmDecimals(asset);
+  if (decimals == null) throw new Error('Cannot determine the token decimals.');
+  const units = decimalToBaseUnits(amountIn, decimals);
+  if (units <= 0n || units >= 1n << 256n) throw new Error('Check the transfer amount.');
+  const transfer = native ? { to: depositAddress, value: units } : {
+    to: asset.address, value: 0n,
+    data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [depositAddress, units] }),
+  };
+  const tx = { from, ...transfer, value: toHex(transfer.value), chainId: toHex(chain.id) };
+  return { chain, units, transfer, tx };
+}
+
+// No account request, network switch or signature during a deposit preview.
+export async function prepareEvmDeposit({ asset, account, order, access }) {
+  const { chain, units, transfer, tx } = await depositTransfer(asset, account, order);
+  const { from } = tx;
+  const client = getPublicClient(asset.chain);
   const provider = await activeEvmProvider();
   if (!provider) throw new Error(NO_WALLET_MESSAGE);
-  const walletClient = walletClientFor(chain, provider);
-  const [account] = provider.accounts?.length
-    ? [provider.accounts[0]]
-    : await walletClient.requestAddresses();
-  if (!account) throw new Error('Wallet returned no account.');
-  onStep?.(`Switching your wallet to ${chain.name}…`);
-  await ensureChain(walletClient, chain, account);
-
-  const decimals = isNativeAsset(asset)
-    ? (asset.decimals ?? 18)
-    : await resolveEvmDecimals(asset);
-  if (decimals === null || decimals === undefined) {
-    throw new Error('Could not determine token decimals on-chain. Try again, or add this token as a custom asset with its decimals.');
+  const checkWallet = async () => {
+    const [accounts, chainId] = await Promise.all([
+      provider.request({ method: 'eth_accounts' }), provider.request({ method: 'eth_chainId' }),
+    ]);
+    if (provider !== await activeEvmProvider() || !accounts?.[0] || getAddress(accounts[0]) !== from ||
+        normalizeChainId(chainId) !== chain.id) throw new Error(`Check your wallet account and switch to ${chain.name}.`);
+    if (provider === wcProvider ? !hasEvmAccess(access, from, chain.id, order) : access) {
+      throw new Error('Deposit permission changed. Review this account and network again.');
+    }
+  };
+  await checkWallet();
+  if (await client.getChainId() !== chain.id) {
+    throw new Error('Check the deposit address and network before continuing.');
   }
-  const value = decimalToBaseUnits(amountIn, decimals);
 
-  let hash;
-  if (isNativeAsset(asset) || !asset.address) {
-    onStep?.('Approve the transfer in your wallet…');
-    hash = await walletClient.sendTransaction({
-      account, to: depositAddress, value,
-    });
+  const [balance, gas, price, simulation] = await Promise.all([
+    client.getBalance({ address: from }), client.estimateGas({ account: from, ...transfer }), client.getGasPrice(),
+    client.call({ account: from, ...transfer }),
+  ]);
+  const empty = simulation.data === undefined || simulation.data === '0x';
+  if (isNativeAsset(asset)) {
+    if (!empty) throw new Error('Cannot simulate the native transfer.');
   } else {
-    onStep?.('Approve the token transfer in your wallet… (no approval step needed — Rift deposit addresses receive plain transfers)');
-    hash = await walletClient.writeContract({
-      account,
-      address: asset.address,
-      abi: erc20Abi,
-      functionName: 'transfer',
-      args: [depositAddress, value],
-      chain,
-    });
-  }
-
-  onStep?.('Waiting for confirmation…');
-  const client = getPublicClient(asset.chain);
-  if (client) {
-    try {
-      await client.waitForTransactionReceipt({ hash, timeout: 180_000 });
-    } catch {
-      // Tx is broadcast; Rift will still see it. Don't fail the flow.
+    const available = await client.readContract({ address: asset.address, abi: erc20Abi, functionName: 'balanceOf', args: [from] });
+    // Only the registered legacy Ethereum USDT contract has no boolean return.
+    if (available < units || (simulation.data !== toHex(1n, { size: 32 }) && !(empty && asset.id === 'ethereum.usdt'))) {
+      throw new Error(`Cannot simulate the ${asset.ticker} transfer. Check your token balance.`);
     }
   }
-  onStep?.('Deposit broadcast!');
-  return { hash, explorerUrl: explorerTxUrl(asset.chain, hash), decimals, fromAddress: account };
+  const fee = gas * price;
+  const { symbol, decimals: precision } = chain.nativeCurrency;
+  if (fee <= 0n || balance < transfer.value + fee) {
+    throw new Error(`Check that you have enough ${symbol} for the transfer and network fee.`);
+  }
+  return {
+    fee: `${formatUnits(fee, precision)} ${symbol}`,
+    submit: async askWallet => {
+      await withTimeout(checkWallet(), 15000);
+      // Never use the restored/read provider to dispatch a WalletConnect transfer.
+      return askWallet(() => access ? access.send(order, tx) :
+        provider.request({ method: 'eth_sendTransaction', params: [tx] }));
+    },
+  };
 }

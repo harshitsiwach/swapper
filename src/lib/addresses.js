@@ -1,9 +1,25 @@
-import { isAddress } from 'viem';
+import { bech32, bech32m, createBase58check } from '@scure/base';
+import { isAddress, sha256, zeroAddress } from 'viem';
 import { PublicKey } from '@solana/web3.js';
 import { CHAIN_META, ASSETS } from './assets.js';
 
-const BTC_RE = /^(bc1q[a-z0-9]{38,59}|bc1p[a-z0-9]{58,}|tb1q[a-z0-9]{38,59}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/i;
+const base58check = createBase58check(bytes => sha256(bytes, 'bytes'));
 const SOLANA_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+function isBitcoinAddress(address) {
+  try {
+    if (/^[13].{25,34}$/.test(address)) {
+      const bytes = base58check.decode(address);
+      return bytes.length === 21 && (bytes[0] === 0 || bytes[0] === 5);
+    }
+    if (!/^bc1[qp]/i.test(address)) return false;
+    const taproot = address[3].toLowerCase() === 'p';
+    const codec = taproot ? bech32m : bech32;
+    const { prefix, words } = codec.decode(address);
+    const size = codec.fromWords(words.slice(1)).length;
+    return prefix === 'bc' && (taproot ? words[0] === 1 && size === 32 : words[0] === 0 && (size === 20 || size === 32));
+  } catch { return false; }
+}
 
 function isSolanaWalletAddress(address) {
   if (typeof address !== 'string' || !SOLANA_RE.test(address)) return false;
@@ -31,8 +47,11 @@ export function isValidDestination(chainId, address) {
   const meta = CHAIN_META[String(chainId).toLowerCase()];
   if (!meta || !address) return false;
   const a = String(address).trim();
-  if (meta.type === 'evm' || meta.type === 'hyperliquid') return isAddress(a);
-  if (meta.type === 'bitcoin') return BTC_RE.test(a);
+  if (meta.type === 'evm' || meta.type === 'hyperliquid') {
+    return isAddress(a) && a !== zeroAddress && !ASSETS.some(asset =>
+      asset.chain === chainId.toLowerCase() && asset.address?.toLowerCase() === a.toLowerCase());
+  }
+  if (meta.type === 'bitcoin') return isBitcoinAddress(a);
   if (meta.type === 'solana') return isSolanaWalletAddress(a);
   return false;
 }

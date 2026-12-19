@@ -42,7 +42,7 @@ export const ASSETS = [
   A('ethereum', 'eth', 'ETH', 'Ether', 'native', 18),
   A('ethereum', 'usdc', 'USDC', 'USD Coin', 'stable', 6, '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48'),
   A('ethereum', 'usdt', 'USDT', 'Tether', 'stable', 6, '0xdAC17F958D2ee523a2206206994597C13D831ec7'),
-  A('ethereum', 'weth', 'WETH', 'Wrapped Ether', 'token', 18, '0xC02aaA39b223FE8D0A0e5c4FcAEd770f6A033c', 'ETH'),
+  A('ethereum', 'weth', 'WETH', 'Wrapped Ether', 'token', 18, '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2', 'ETH'),
   A('ethereum', 'steakhouseUSDCHighYield', 'bbqUSDC', 'Steakhouse USDC High Yield (Morpho)', 'vault', 18, '0xbeeff2C5bF38f90e3482a8b19F12E5a6D2FCa757', null),
   // Base
   A('base', 'eth', 'ETH', 'Ether', 'native', 18),
@@ -94,10 +94,21 @@ export const ASSETS = [
   A('solana', 'aapl', 'AAPL', 'Apple (Backpack tokenized)', 'stock', null, 'AAPLEDt8RpzPgXyhvFzkMBofvFSQw9gpeMCoUdPdLnB8', null),
 ];
 
+const registry = new Map(ASSETS.map(asset => [asset.id.toLowerCase(), asset]));
+
 export function getAssetById(id, list = ASSETS) {
-  if (!id) return null;
-  const lower = String(id).toLowerCase();
-  return list.find((a) => a.id.toLowerCase() === lower) ?? null;
+  if (typeof id !== 'string' || !id) return null;
+  if (list === ASSETS) {
+    const asset = registry.get(id.toLowerCase());
+    return asset && sameAssetId(asset.id, id) ? asset : null;
+  }
+  return list.find(a => sameAssetId(a.id, id)) ?? null;
+}
+
+export function sameAssetId(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.toLowerCase() !== b.toLowerCase()) return false;
+  // Registered symbols ignore case. A Base58 mint can identify a different token after lowercasing.
+  return !/^solana\..{32,}$/i.test(a) || a.slice(7) === b.slice(7);
 }
 
 export function parseAssetId(id) {
@@ -118,10 +129,12 @@ export function isNativeAsset(asset) {
 
 /** Can Swapper send this deposit in-app, given the source asset? */
 export function depositModeFor(asset) {
-  if (!asset) return 'guided';
+  // A pasted contract, a ticker or a cached custom record is not a verified Rift mapping.
+  const registered = asset && getAssetById(asset.id);
+  if (!registered || asset.custom || asset.chain !== registered.chain || asset.riftSymbol !== registered.riftSymbol ||
+      asset.address !== registered.address || asset.decimals !== registered.decimals) return 'guided';
   const type = chainTypeOf(asset.chain);
-  if (type === 'evm') return isNativeAsset(asset) || asset.address ? 'evm' : 'guided';
-  if (type === 'solana') return isNativeAsset(asset) || asset.address ? 'solana' : 'guided';
+  if ((type === 'evm' || type === 'solana') && (isNativeAsset(asset) || asset.address)) return type;
   return 'guided'; // bitcoin + hyperliquid: external wallet flow
 }
 

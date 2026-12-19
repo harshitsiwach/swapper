@@ -1,5 +1,4 @@
-import React, { useState } from 'react';
-import { motion } from 'framer-motion';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { formatAmountDisplay } from '../lib/amount.js';
 import { CHAIN_META } from '../lib/assets.js';
 import { isValidDestination, destinationHint } from '../lib/addresses.js';
@@ -12,20 +11,25 @@ import { TokenBadge, NetworkBadge } from './Icon.jsx';
  * in the DepositPanel, with its own confirmation copy.
  */
 export function ReviewModal({
-  quote, fromAsset, toAsset, amount, defaultToAddress, defaultRefundAddress,
+  quote, fromAsset, toAsset, now, defaultToAddress, defaultRefundAddress,
   onClose, onConfirm, creating, error,
 }) {
   const [toAddress, setToAddress] = useState(defaultToAddress ?? '');
   const [refundAddress, setRefundAddress] = useState(defaultRefundAddress ?? '');
-  const [touched, setTouched] = useState(false);
+  const dialog = useRef(null);
+  useLayoutEffect(() => {
+    const node = dialog.current;
+    node.showModal();
+    return () => node.close();
+  }, []);
 
   const toValid = isValidDestination(toAsset.chain, toAddress.trim());
   const refundTrimmed = refundAddress.trim();
   const refundValid = refundTrimmed === '' || isValidDestination(fromAsset.chain, refundTrimmed);
-  const canConfirm = toValid && refundValid && !creating;
+  const seconds = Math.ceil((Date.parse(quote.expires_at) - now) / 1000);
+  const canConfirm = toValid && refundValid && !creating && seconds > 0;
 
   const submit = () => {
-    setTouched(true);
     if (!canConfirm) return;
     onConfirm({
       to_address: toAddress.trim(),
@@ -34,42 +38,33 @@ export function ReviewModal({
   };
 
   return (
-    <motion.div className="modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
-      <motion.div
-        className="modal-card review-card"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Review swap"
-        initial={{ y: 40, scale: 0.95, opacity: 0 }}
-        animate={{ y: 0, scale: 1, opacity: 1 }}
-        exit={{ y: 40, opacity: 0 }}
-        transition={{ type: 'spring', stiffness: 260, damping: 26 }}
-        onClick={(e) => e.stopPropagation()}
-      >
+    <dialog ref={dialog} className="modal-card review-card" aria-label="Review swap"
+      onCancel={event => { event.preventDefault(); if (!creating) onClose(); }}>
         <div className="modal-head">
-          <h2>Confirm the quest</h2>
-          <button type="button" className="btn-brutal btn-icon" onClick={onClose} aria-label="Close review">✕</button>
+          <h2>Review swap</h2>
+          <button type="button" className="btn-brutal btn-icon" disabled={creating} onClick={onClose} aria-label="Close review">✕</button>
         </div>
 
         <div className="review-summary">
           <div className="review-side">
             <TokenBadge asset={fromAsset} size={46} />
             <div>
-              <strong>{formatAmountDisplay(quote.amount_in ?? amount, 8)} {fromAsset.ticker}</strong>
+              <strong>{formatAmountDisplay(quote.amount_in, 100)} {fromAsset.ticker}</strong>
               <span><NetworkBadge chain={fromAsset.chain} size={16} /> {CHAIN_META[fromAsset.chain]?.name} · you send</span>
             </div>
           </div>
-          <motion.span className="review-arrow" animate={{ x: [0, 6, 0] }} transition={{ repeat: Infinity, duration: 1.2 }}>
-            →
-          </motion.span>
+          <span className="review-arrow" aria-hidden="true">&rarr;</span>
           <div className="review-side">
             <TokenBadge asset={toAsset} size={46} />
             <div>
-              <strong>≈ {formatAmountDisplay(quote.estimated_amount_out, 8)} {toAsset.ticker}</strong>
+              <strong>≈ {formatAmountDisplay(quote.estimated_amount_out, 100)} {toAsset.ticker}</strong>
               <span><NetworkBadge chain={toAsset.chain} size={16} /> {CHAIN_META[toAsset.chain]?.name} · you receive</span>
             </div>
           </div>
         </div>
+        {seconds > 0 ? <p className="fine-print">Optimal quote / {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')} left.
+          Rift re-prices at execution. Your wallet pays gas separately.</p> :
+          <p role="alert" className="warning-text">Quote expired. Close review and get a fresh optimal quote.</p>}
 
         <label className="field-label" htmlFor="review-to">
           Destination address — on {CHAIN_META[toAsset.chain]?.name}
@@ -77,14 +72,17 @@ export function ReviewModal({
         </label>
         <input
           id="review-to"
-          className={`field-input ${touched && !toValid ? 'field-input-error' : ''}`}
+          className={`field-input ${toAddress && !toValid ? 'field-input-error' : ''}`}
+          disabled={creating}
+          aria-invalid={!!toAddress && !toValid}
+          autoCapitalize="off"
           value={toAddress}
           onChange={(e) => setToAddress(e.target.value)}
           placeholder={destinationHint(toAsset.chain)}
           autoComplete="off"
           spellCheck={false}
         />
-        {touched && !toValid ? <p className="field-error">That doesn&apos;t look like a valid {CHAIN_META[toAsset.chain]?.name} destination address.</p> : null}
+        {toAddress && !toValid ? <p className="field-error">Check the {CHAIN_META[toAsset.chain]?.name} destination address.</p> : null}
 
         <label className="field-label" htmlFor="review-refund">
           Refund address — on {CHAIN_META[fromAsset.chain]?.name} <span className="optional-tag">optional</span>
@@ -92,17 +90,20 @@ export function ReviewModal({
         </label>
         <input
           id="review-refund"
-          className={`field-input ${touched && !refundValid ? 'field-input-error' : ''}`}
+          className={`field-input ${!refundValid ? 'field-input-error' : ''}`}
+          disabled={creating}
+          aria-invalid={!refundValid}
+          autoCapitalize="off"
           value={refundAddress}
           onChange={(e) => setRefundAddress(e.target.value)}
           placeholder={destinationHint(fromAsset.chain)}
           autoComplete="off"
           spellCheck={false}
         />
-        {touched && !refundValid ? <p className="field-error">Refund addresses must be on {CHAIN_META[fromAsset.chain]?.name}.</p> : null}
+        {!refundValid ? <p className="field-error">Refund addresses must be on {CHAIN_META[fromAsset.chain]?.name}.</p> : null}
 
         {error ? (
-          <div className="quote-error review-error">
+          <div role="alert" className="quote-error review-error">
             <strong>{error.title}</strong>
             <p>{error.message}</p>
           </div>
@@ -114,18 +115,16 @@ export function ReviewModal({
         </p>
 
         <div className="modal-actions">
-          <button type="button" className="btn-brutal" onClick={onClose}>Not yet</button>
-          <motion.button
+          <button type="button" className="btn-brutal" disabled={creating} onClick={onClose}>Not yet</button>
+          <button
             type="button"
             className="btn-brutal btn-primary btn-grow"
             disabled={!canConfirm}
             onClick={submit}
-            whileTap={{ scale: 0.97 }}
           >
             {creating ? 'Creating order…' : 'Create order →'}
-          </motion.button>
+          </button>
         </div>
-      </motion.div>
-    </motion.div>
+    </dialog>
   );
 }
