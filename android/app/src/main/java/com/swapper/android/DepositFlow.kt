@@ -21,7 +21,7 @@ internal sealed class DepositStage(val id: String) {
 // is in memory; only OrderBook's payment reservation survives a restart.
 internal class DepositFlow(
     private val book: OrderBook,
-    val payer: (FeeChain) -> PaymentAccount?,
+    val payer: (TrackedOrder) -> PaymentAccount?,
     private val reads: (FeeChain) -> ChainRead = { it::rpc },
     private val now: () -> Instant = Instant::now
 ) {
@@ -42,18 +42,18 @@ internal class DepositFlow(
     suspend fun check(item: TrackedOrder) {
         if (stage != null && stage !is DepositStage.Notice) return
         val chain = item.from.chain
-        val account = payer(chain) ?: return
+        val account = payer(item) ?: return
         val checking = DepositStage.Checking(item.id)
         stage = checking
         try {
             val review = withTimeoutOrNull(45_000) {
                 val verified = book.beforePayment(item.id)
                 require(verified == item)
-                if (payer(chain) != account) throw DepositError("Wallet changed. Choose the sending account again.")
+                if (payer(item) != account) throw DepositError("Wallet changed. Choose the sending account again.")
                 withContext(Dispatchers.Default) { DepositReview.prepare(verified, account, reads(chain), now) }
             } ?: throw DepositError("Deposit check timed out. Check your connection and retry.")
             if (stage === checking) {
-                stage = if (review.valid(payer(chain), now()) && latest(item.id) == item) DepositStage.Ready(review)
+                stage = if (review.valid(payer(item), now()) && latest(item.id) == item) DepositStage.Ready(review)
                 else DepositStage.Notice(item.id, "The order or wallet changed. Check the deposit again.", true)
             }
         } catch (e: Exception) {
@@ -75,7 +75,7 @@ internal class DepositFlow(
     ) {
         if ((stage as? DepositStage.Ready)?.review !== review) return
         val id = review.item.id
-        fun valid() = review.valid(payer(review.account.chain), now())
+        fun valid() = review.valid(payer(review.item), now())
         if (!foreground() || !valid() || latest(id) != review.item) {
             stage = DepositStage.Notice(id, "The preview is no longer current. Check the deposit again.", true)
             return

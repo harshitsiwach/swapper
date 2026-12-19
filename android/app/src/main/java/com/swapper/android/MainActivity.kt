@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         model.expire()
-        model.evm.refresh()
+        if (!model.showingSwappy) model.evm.refresh()
     }
 }
 
@@ -146,7 +146,6 @@ private enum class Sheet { Send, Receive, Saved, Wallet, Gas }
 private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
     val focus = LocalFocusManager.current
     var modal by rememberSaveable { mutableStateOf<Sheet?>(null) }
-    var showingSwappy by remember { mutableStateOf(false) }
     val pair = model.pair
     val evm = model.evm
     val active = evm.session?.selected
@@ -163,11 +162,8 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
         OrderPanel(model, model.deposits, openWallet = { open(Sheet.Wallet) }) { review ->
             model.approveDeposit(review, sender, lifecycle)
         }
-    } else if (showingSwappy) {
-        SwappyPanel(model, close = { showingSwappy = false }) { draft ->
-            model.applyDraft(draft)
-            showingSwappy = false
-        }
+    } else if (model.showingSwappy) {
+        SwappyPanel(model, close = { model.closeSwappy() }, apply = model::closeSwappy)
         return
     } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         PaperBackground()
@@ -204,7 +200,7 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
                 }
                 Row(Modifier.sticker(Mint, 20).clickable(role = Role.Button) {
                     focus.clearFocus()
-                    showingSwappy = true
+                    model.openSwappy()
                 }
                     .padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {

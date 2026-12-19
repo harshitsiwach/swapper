@@ -42,13 +42,12 @@ internal object WalletBalances {
         null
     }
 
-    suspend fun read(scope: BalanceScope, question: SwappyQuestion): SwappyAnswer = coroutineScope {
+    suspend fun holdings(scope: BalanceScope, include: (Asset) -> Boolean): List<Holding> = coroutineScope {
         val owners = scope.owners(Instant.now())
         val selected = owners.mapValues { (chain, _) ->
-            Asset.entries.filter { it.network == chain.token.network && question.matches(it) }
+            Asset.entries.filter { it.network == chain.token.network && include(it) }
         }.filterValues { it.isNotEmpty() }
-        if (selected.isEmpty()) return@coroutineScope SwappyAnswer.noWallet
-        val rows = selected.map { (chain, assets) -> async {
+        selected.map { (chain, assets) -> async {
             val verified = available { chain.verifyNetwork() } != null
             assets.map { asset ->
                 val total = if (!verified) null else available {
@@ -60,8 +59,13 @@ internal object WalletBalances {
                 Holding(asset, total?.let { BigDecimal(it, asset.decimals).stripTrailingZeros() })
             }
         } }.awaitAll().flatten()
+    }
+
+    suspend fun read(scope: BalanceScope, question: SwappyQuestion): SwappyAnswer {
+        val rows = holdings(scope, question::matches)
+        if (rows.isEmpty()) return SwappyAnswer.noWallet
         val rates = if (rows.any { it.amount?.signum() == 1 }) available { MarketRates.fetch().rates } else null
-        SwappyAnswer.portfolio(question, rows, rates.orEmpty())
+        return SwappyAnswer.portfolio(question, rows, rates.orEmpty())
     }
 
     internal suspend fun units(chain: FeeChain, asset: Asset, owner: String, read: ChainRead = chain::rpc): BigInteger {

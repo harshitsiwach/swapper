@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
@@ -38,6 +39,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 private sealed interface Reply {
+    data object Memory : Reply
+    data object Brief : Reply
     data object About : Reply
     data object Voice : Reply
     data class Insight(val question: SwappyQuestion) : Reply
@@ -46,6 +49,7 @@ private sealed interface Reply {
     data class Pulse(val query: PulseQuery, val engine: String) : Reply
     data class Practice(val lesson: TradeLesson, val engine: String, val trade: PracticeTrade = PracticeTrade()) : Reply
     data class Lab(val query: LabQuery) : Reply
+    data class Research(val query: ResearchQuery) : Reply
     data class Boards(val board: MarketBoard?, val engine: String) : Reply
     data class Price(val preview: CoachAction.Price) : Reply
     data class Gas(val preview: CoachAction.Gas) : Reply
@@ -80,6 +84,9 @@ internal fun CoachButton(text: String, color: Color, modifier: Modifier, icon: I
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SwappyPanel(model: SwapModel, close: () -> Unit, apply: (SwapDraft) -> Unit) {
+    val context = LocalContext.current
+    val orders by model.book.orders.collectAsState()
+    var memory by remember(context) { mutableStateOf(SwappyMemory.read(context)) }
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val scroll = rememberScrollState()
@@ -115,10 +122,13 @@ internal fun SwappyPanel(model: SwapModel, close: () -> Unit, apply: (SwapDraft)
                 if (coach != null) {
                     val (action, engine) = Swappy.coach(coach, state)
                     when (action) {
+                        CoachAction.Memory -> reply = Reply.Memory
+                        CoachAction.Brief -> reply = Reply.Brief
                         is CoachAction.Pulse -> reply = Reply.Pulse(action.query, engine)
                         is CoachAction.Boards -> reply = Reply.Boards(action.board, engine)
                         is CoachAction.Practice -> reply = Reply.Practice(action.lesson, engine, action.trade)
                         is CoachAction.Lab -> reply = Reply.Lab(action.query)
+                        is CoachAction.Research -> reply = Reply.Research(action.query)
                         is CoachAction.Price -> reply = Reply.Price(action)
                         is CoachAction.Gas -> reply = Reply.Gas(action)
                         is CoachAction.Resize -> ready(action.draft, engine)
@@ -166,6 +176,10 @@ internal fun SwappyPanel(model: SwapModel, close: () -> Unit, apply: (SwapDraft)
                         Title("On device", 14)
                     }
                 }
+            }
+            if (orders.any { !it.order.status.terminal }) {
+                Text("Order checks are paused. Return to Swap to resume tracking.",
+                    Modifier.padding(top = 12.dp), color = Ink, fontSize = 14.sp)
             }
             Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1.25f)) {
@@ -225,6 +239,11 @@ internal fun SwappyPanel(model: SwapModel, close: () -> Unit, apply: (SwapDraft)
                 }
             }
             Spacer(Modifier.height(17.dp))
+            CoachButton("Daily brief", Gold, Modifier.fillMaxWidth(), Icons.Default.DateRange, !working) {
+                focus.clearFocus()
+                reply = Reply.Brief
+            }
+            Spacer(Modifier.height(13.dp))
             Row(Modifier.fillMaxWidth().sticker(Ink).clickable(enabled = !working, role = Role.Button) {
                 focus.clearFocus()
                 reply = Reply.Boards(null, "Local commands")
@@ -250,7 +269,7 @@ internal fun SwappyPanel(model: SwapModel, close: () -> Unit, apply: (SwapDraft)
                 }
                 CoachButton("Practice", Pink, Modifier.weight(1f), Icons.Default.PlayArrow, !working) {
                     focus.clearFocus()
-                    reply = Reply.Practice(TradeLesson.Costs, "Trade lab")
+                    reply = Reply.Practice(memory?.next ?: TradeLesson.Costs, "Trade lab")
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 13.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -273,6 +292,27 @@ internal fun SwappyPanel(model: SwapModel, close: () -> Unit, apply: (SwapDraft)
                 Text("SIM ONLY", Modifier.sticker(Lime, 9, 1).padding(6.dp), fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(20.dp).rotate(-45f))
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 13.dp).sticker(Color.White, 16)
+                .clickable(enabled = !working, role = Role.Button) {
+                    focus.clearFocus()
+                    reply = Reply.Research(ResearchQuery(memory?.favorites?.firstOrNull() ?: Asset.Bitcoin))
+                }.heightIn(min = 54.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Icon(Icons.Default.Search, null, Modifier.size(19.dp))
+                Title("Deep research", 18, Modifier.weight(1f))
+                Text("SOURCES", Modifier.sticker(Aqua, 9, 1).padding(6.dp), fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(20.dp).rotate(-45f))
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 13.dp).sticker(Mint, 16, 2)
+                .clickable(enabled = !working, role = Role.Button) { focus.clearFocus(); reply = Reply.Memory }
+                .heightIn(min = 50.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Lock, null, Modifier.size(18.dp))
+                Title("Swappy Memory", 16, Modifier.weight(1f))
+                Text(memory?.let { "${it.learned.size}/3 checks" } ?: "Off", fontSize = 13.sp)
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(17.dp))
             }
             Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Title("Quick picks", 22, Modifier.weight(1f))
@@ -301,11 +341,24 @@ internal fun SwappyPanel(model: SwapModel, close: () -> Unit, apply: (SwapDraft)
         }
     }
     val response = reply ?: return
+    if (response == Reply.Brief) {
+        BriefSheet(memory ?: SwappyMemory(), state, model, close = { reply = null }) {
+            reply = Reply.Boards(it, "Daily brief")
+        }
+        return
+    }
     if (response is Reply.Boards) {
         SwappyBoardSheet(response.board, response.engine, close = { reply = null }) { query ->
             topic = SwappyTopic.Market(query)
             fill(if (query.lens == PulseLens.Dip) "What was its range?" else "What was its biggest dip?")
         }
+        return
+    }
+    if (response is Reply.Research) {
+        ResearchSheet(response.query, close = { reply = null }, rememberQuery = {
+            topic = if (it.period == PulsePeriod.Day || it.period == PulsePeriod.Week)
+                SwappyTopic.Market(PulseQuery(listOf(it.asset), it.period)) else null
+        })
         return
     }
     if (response is Reply.Insight) {
@@ -318,12 +371,22 @@ internal fun SwappyPanel(model: SwapModel, close: () -> Unit, apply: (SwapDraft)
             Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)
                 .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 when (response) {
+                    Reply.Memory -> MemoryPanel(memory, { reply = null }) {
+                        SwappyMemory.save(context, it)
+                        memory = it
+                        reply = null
+                    }
                     Reply.Voice -> VoicePanel(replacing = input.isNotBlank(), use = ::fill) { reply = null }
-                    is Reply.Insight, is Reply.Boards -> Unit
+                    is Reply.Insight, is Reply.Boards, is Reply.Research, Reply.Brief -> Unit
                     is Reply.Pulse -> MarketPulsePanel(response.query, response.engine,
                         rememberQuery = { topic = if (it.assets.size <= 2) SwappyTopic.Market(it) else null },
                         alert = { reply = Reply.Price(CoachAction.Price(it)) }, followUp = ::fill, close = { reply = null })
-                    is Reply.Practice -> TradePracticePanel(response.lesson, response.engine, response.trade) { reply = null }
+                    is Reply.Practice -> TradePracticePanel(response.lesson, response.engine, response.trade, learned = { lesson ->
+                        SwappyMemory.read(context)?.completed(lesson)?.let {
+                            SwappyMemory.save(context, it)
+                            memory = it
+                        }
+                    }) { reply = null }
                     is Reply.Lab -> StrategyLabPanel(response.query) { reply = null }
                     is Reply.Price -> PricePanel(response.preview)
                     is Reply.Gas -> GasPanel(response.preview)
@@ -351,7 +414,7 @@ internal fun SwappyPanel(model: SwapModel, close: () -> Unit, apply: (SwapDraft)
                         Text("Try “How much SOL do I own?”, “Show my stablecoins”, “Largest network” or “Explain fees”. Answers use app data, not model guesses.")
                         Text("Ask about a market, then “Compare it with BTC” or “Alert me below $50”. Tap the topic to forget it. Closing Swappy clears context.")
                         Text("Try “What if SOL drops 10%?” in Practice. It uses sample prices. On supported devices, AI helps select chart metrics and lessons. Swapper calculates every figure.")
-                        Text("Try \"Backtest SOL this month\" or \"Paper trade BTC\" in Strategy Lab. Ask \"Where is my swap?\" for your last saved order status.")
+                        Text("Try \"Research SOL this month\" for a report with sources. \"Backtest SMA on BTC\" opens Strategy Lab. Ask \"Where is my swap?\" for your last saved order status.")
                         Text("For a swap, include an amount, token symbols and their networks. Voice input is optional and stays on device.")
                         Text("Tap “Get live quote” to send only the pair and amount to Rift. I can't access keys, sign or send payments.",
                             Modifier.fillMaxWidth().sticker(Mint).padding(16.dp))

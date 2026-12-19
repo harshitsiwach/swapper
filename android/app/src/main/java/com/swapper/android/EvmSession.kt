@@ -8,6 +8,8 @@ import java.time.Instant
 internal val evmNetworks = FeeChain.entries.filter { it.chainId != null }
 internal val FeeChain.caip get() = "eip155:${requireNotNull(chainId)}"
 internal const val SEND_TRANSACTION = "eth_sendTransaction"
+private val readMethods = listOf("eth_accounts", "eth_chainId")
+private val depositMethods = readMethods + SEND_TRANSACTION
 
 internal data class EvmAccount(val chain: FeeChain, val address: String, val canSend: Boolean = false) {
     val id get() = "${chain.caip}:${address.lowercase()}"
@@ -17,7 +19,8 @@ internal data class EvmSession(
     val topic: String,
     val expiry: Long,
     val accounts: List<EvmAccount>,
-    val selected: EvmAccount
+    val selected: EvmAccount,
+    val pairingTopic: String? = null
 ) {
     companion object {
         // Approval is per CAIP-10 account. Access to an address on Ethereum does not imply access on Base.
@@ -25,7 +28,15 @@ internal data class EvmSession(
             session: Sign.Model.Session, preferred: String?, now: Long = Instant.now().epochSecond,
             depositAccount: EvmAccount? = null
         ): EvmSession? {
-            if (session.expiry <= now || session.topic.isBlank()) return null
+            if (session.expiry <= now || session.topic.isBlank() || session.pairingTopic.isNullOrBlank()) return null
+            // An unsolicited signing method on a read session is not an upgrade.
+            val requested = if (depositAccount == null) readMethods else depositMethods
+            if (session.namespaces.values.any { it.methods.toSet() != requested.toSet() }) return null
+            if (depositAccount != null && session.namespaces.any { (name, scope) ->
+                    (name != "eip155" && name != depositAccount.chain.caip) ||
+                        (scope.chains != null && scope.chains != listOf(depositAccount.chain.caip)) ||
+                        scope.accounts.isEmpty() || scope.accounts.any { it.lowercase() != depositAccount.id }
+                }) return null
             val accounts = session.namespaces.flatMap { (name, namespace) ->
                 namespace.accounts.mapNotNull { value ->
                     val chain = evmNetworks.firstOrNull { value.startsWith("${it.caip}:") } ?: return@mapNotNull null
@@ -33,8 +44,6 @@ internal data class EvmSession(
                     if (namespace.chains?.contains(chain.caip) == false) return@mapNotNull null
                     val address = value.substringAfter("${chain.caip}:")
                     if (!AddressQR.evm(address)) return@mapNotNull null
-                    // Some peers offer more methods than we requested. Account
-                    // discovery must never inherit a transaction capability.
                     val canSend = depositAccount?.chain == chain && depositAccount.address.equals(address, true) &&
                         SEND_TRANSACTION in namespace.methods
                     EvmAccount(chain, address, canSend)
@@ -43,7 +52,7 @@ internal data class EvmSession(
                 .sortedBy { it.chain.ordinal }
             val selected = if (depositAccount != null) accounts.singleOrNull { it.canSend } ?: return null
                 else accounts.find { it.id == preferred } ?: accounts.firstOrNull() ?: return null
-            return EvmSession(session.topic, session.expiry, accounts, selected)
+            return EvmSession(session.topic, session.expiry, accounts, selected, session.pairingTopic)
         }
     }
 
@@ -71,15 +80,55 @@ internal data class EvmSession(
     }
 }
 
-internal data class EvmProposal(val pairingTopic: String, val deadline: Long, val depositAccount: EvmAccount? = null) {
+internal data class EvmProposal(
+    val pairingTopic: String, val deadline: Long, val read: EvmSession? = null, val order: TrackedOrder? = null,
+    private val existingTopics: Set<String> = emptySet()
+) {
+    init { require((order == null) == (read == null)) }
+
     val namespace = Sign.Model.Namespace.Proposal(
-        chains = depositAccount?.let { listOf(it.chain.caip) } ?: evmNetworks.map { it.caip },
-        methods = listOf("eth_accounts", "eth_chainId") + if (depositAccount == null) emptyList() else listOf(SEND_TRANSACTION),
+        chains = read?.let { listOf(it.selected.chain.caip) } ?: evmNetworks.map { it.caip },
+        methods = if (read == null) readMethods else depositMethods,
         events = listOf("accountsChanged", "chainChanged")
     )
 
     fun matches(session: Sign.Model.Session, now: Long): Boolean =
-        pairingTopic.isNotBlank() && session.pairingTopic == pairingTopic && now < deadline && now < session.expiry
+        pairingTopic.isNotBlank() && session.pairingTopic == pairingTopic && session.topic !in existingTopics &&
+            now < deadline && now < session.expiry
+
+    fun approve(current: EvmSession, grant: Sign.Model.Session, now: Instant): EvmDepositAccess? {
+        val seconds = now.epochSecond
+        if (read == null || current != read || read.expiry <= seconds || read.selected.canSend || order == null ||
+            read.selected.chain != order.from.chain || !order.canPay(now) || !matches(grant, seconds) ||
+            grant.topic == read.topic || pairingTopic == read.pairingTopic) return null
+        val signing = EvmSession.from(grant, null, seconds, read.selected) ?: return null
+        return EvmDepositAccess(order, read, signing, minOf(read.expiry, signing.expiry, seconds + 120))
+    }
+}
+
+// A CAIP-10 account is not a capability. The approval also pins the read session
+// and the whole verified invoice, and is consumed before calling SignClient.
+internal class EvmDepositAccess(
+    val order: TrackedOrder, private val read: EvmSession, private val signing: EvmSession, val expiry: Long
+) {
+    val topic get() = signing.topic
+    private var used = false
+
+    fun matches(current: EvmSession?, grant: Sign.Model.Session?, now: Long) =
+        now < expiry && current == read && grant != null && EvmSession.from(grant, null, now, read.selected) == signing
+
+    fun payer(current: EvmSession?, item: TrackedOrder, now: Instant): PaymentAccount? {
+        if (used || current != read || item != order || !item.canPay(now) || now.epochSecond >= expiry) return null
+        return signing.payer(item.from.chain, now.epochSecond)
+    }
+
+    fun consume(current: EvmSession?, transfer: EvmTransfer, now: Instant): Boolean {
+        if (payer(current, transfer.item, now) != transfer.account) return false
+        used = true
+        return true
+    }
+
+    fun selectionFor(event: Sign.Model.Event) = signing.selectionFor(event)
 }
 
 // Only the settled topic and Reown's matching request ID can complete a payment.
@@ -94,7 +143,7 @@ internal class EvmDepositRequest(tx: EvmTransfer) {
 
     fun published(request: Sign.Model.SentRequest): Boolean {
         if (result.isCompleted || requestId != null) return false
-        if (request.sessionTopic != parameters.sessionTopic || request.method != parameters.method ||
+        if (request.sessionTopic != parameters.sessionTopic || request.method != parameters.method || request.params != parameters.params ||
             request.chainId != parameters.chainId) {
             result.complete(WalletOutcome.Uncertain)
             return false

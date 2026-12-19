@@ -6,6 +6,8 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.math.BigInteger
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Base64
 
 class DepositTest {
@@ -170,6 +172,19 @@ class DepositTest {
     private var sourceUnits = "1250000"
     private var destinationAccount: Any = JSONObject.NULL
     private var solBalance = 1_500_000_000
+    private fun tokenRow(owner: String, units: Long, state: Byte = 1): JSONObject {
+        val bytes = ByteBuffer.allocate(165).order(ByteOrder.LITTLE_ENDIAN)
+            .put(requireNotNull(AddressQR.base58(mint))).put(requireNotNull(AddressQR.base58(owner)))
+            .putLong(units).put(108, state).array()
+        return JSONObject().put("owner", "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")
+            .put("lamports", 2_039_280)
+            .put("data", JSONArray().put(Base64.getEncoder().encodeToString(bytes)).put("base64"))
+    }
+
+    private fun tokenSimulation(after: Int, credit: Long = 1_250_000L) = JSONObject().put("err", JSONObject.NULL)
+        .put("accounts", JSONArray().put(JSONObject().put("lamports", after).put("owner", "1".repeat(32)))
+            .put(tokenRow(solana.address, 0)).put(tokenRow(receiver, credit)))
+
     private val solRead: ChainRead = { method, params ->
         when (method) {
             "getGenesisHash" -> genesis
@@ -187,6 +202,9 @@ class DepositTest {
             "simulateTransaction" -> {
                 assertFalse(params.getJSONObject(1).getBoolean("sigVerify"))
                 simulated = Base64.getDecoder().decode(params.getString(0))
+                val accounts = params.getJSONObject(1).getJSONObject("accounts").getJSONArray("addresses")
+                val expected = if (simulated.size == 385) listOf(solana.address, sourceATA, targetATA) else listOf(solana.address)
+                assertEquals(expected, List(accounts.length()) { accounts.getString(it) })
                 JSONObject().put("value", response)
             }
             else -> error(method)
@@ -217,7 +235,7 @@ class DepositTest {
     }
 
     @Test fun splCreatesTheDestinationAtaAndTransfersCheckedInOneApproval() = runBlocking {
-        response = JSONObject("""{"err":null,"accounts":[{"lamports":1497955720,"owner":"${"1".repeat(32)}"}]}""")
+        response = tokenSimulation(1_497_955_720)
         suspend fun check() = DepositReview.prepare(spl, solana, solRead) { f.now }
         val preview = check()
         assertEquals(BigInteger.valueOf(2_039_280), preview.cost.rent)
@@ -233,7 +251,8 @@ class DepositTest {
         solBalance = 2_044_279
         refused { check() }
         solBalance++
-        response = JSONObject("""{"err":null,"fee":5000,"preBalances":[2044280],"postBalances":[0]}""")
+        response = tokenSimulation(0).put("fee", 5000).put("preBalances", JSONArray("[2044280]"))
+            .put("postBalances", JSONArray("[0]"))
         assertEquals(preview.cost, check().cost)
         sourceUnits = "1249999"
         refused { check() }
@@ -244,19 +263,31 @@ class DepositTest {
 
     @Test fun splCannotPassOffUnexpectedDebitsAsRentOrFees() = runBlocking {
         suspend fun check() = DepositReview.prepare(spl, solana, solRead) { f.now }
-        response = JSONObject("""{"err":null,"fee":5000,"preBalances":[1500000000],"postBalances":[1497955719]}""")
+        response = tokenSimulation(1_497_955_719).put("fee", 5000).put("preBalances", JSONArray("[1500000000]"))
+            .put("postBalances", JSONArray("[1497955719]"))
         refused { check() }
-        response.put("fee", 5001)
+        response = tokenSimulation(1_497_955_720).put("fee", 5001)
         refused { check() }
         response = JSONObject("""{"err":null}""")
         refused { check() }
         destinationAccount = JSONObject("""{"owner":"TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
             "data":{"parsed":{"type":"account","info":{"state":"initialized","owner":"$receiver","mint":"$mint",
             "tokenAmount":{"amount":"23","decimals":6}}}}}""")
-        response = JSONObject("""{"err":null,"fee":5000,"preBalances":[1500000000],"postBalances":[1499995000]}""")
+        response = tokenSimulation(1_499_995_000, 1_250_023).put("fee", 5000).put("preBalances", JSONArray("[1500000000]"))
+            .put("postBalances", JSONArray("[1499995000]"))
         assertEquals(BigInteger.ZERO, check().cost.rent)
         response.put("postBalances", JSONArray("[1497955720]"))
         refused { check() }
+    }
+
+    @Test fun splSimulationRequiresExactDebitCreditOwnersAndAccountRent() = runBlocking {
+        for ((index, altered) in listOf(1 to tokenRow(solana.address, 1), 1 to tokenRow(receiver, 0),
+            2 to tokenRow(receiver, 1_249_999), 2 to tokenRow(receiver, 1_250_000, 2),
+            2 to tokenRow(solana.address, 1_250_000), 2 to tokenRow(receiver, 1_250_000).put("lamports", 1))) {
+            response = tokenSimulation(1_497_955_720)
+            response.getJSONArray("accounts").put(index, altered)
+            refused { DepositReview.prepare(spl, solana, solRead) { f.now } }
+        }
     }
 
     @Test fun approvalRequiresAnUnconsumedPreviewInTheForegroundWithTheOriginalAccount() = runBlocking {
@@ -292,6 +323,8 @@ class DepositTest {
         confirm(fresh)
         confirm(fresh)
         assertEquals(1, launches)
+        assertFalse(book.orders.value.single().canPay(f.time))
+        book.recheckUnpaid(book.orders.value.single())
         val paidElsewhere = preview()
         f.server = f.server.copy(status = OrderStatus.Funded)
         confirm(paidElsewhere)

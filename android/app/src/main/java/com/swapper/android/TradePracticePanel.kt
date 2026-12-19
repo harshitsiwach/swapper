@@ -22,7 +22,8 @@ import androidx.compose.ui.unit.sp
 import java.math.BigDecimal
 
 @Composable
-internal fun TradePracticePanel(start: TradeLesson, engine: String, initial: PracticeTrade, close: () -> Unit) {
+internal fun TradePracticePanel(start: TradeLesson, engine: String, initial: PracticeTrade,
+                               learned: (TradeLesson) -> Unit, close: () -> Unit) {
     var trade by remember(initial) { mutableStateOf(initial) }
     val lessons = remember(start) { listOf(start) + TradeLesson.entries.filterNot { it == start } }
     var step by remember { mutableIntStateOf(0) }
@@ -79,7 +80,10 @@ internal fun TradePracticePanel(start: TradeLesson, engine: String, initial: Pra
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             lesson.options.forEachIndexed { index, name ->
                 val fill = if (chosen != index) Color.White else if (index == lesson.correct) Lime else Pink
-                CoachButton(name, fill, Modifier.weight(1f).semantics { selected = chosen == index }) { chosen = index }
+                CoachButton(name, fill, Modifier.weight(1f).semantics { selected = chosen == index }) {
+                    chosen = index
+                    if (index == lesson.correct) learned(lesson)
+                }
             }
         }
         if (chosen != null) {

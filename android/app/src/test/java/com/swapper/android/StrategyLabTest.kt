@@ -68,6 +68,15 @@ class StrategyLabTest {
         assertNull(restored.trade(buy.copy(dollars = -100), now))
     }
 
+    @Test fun onlyMissingStorageOpensANewPaperPortfolio() {
+        assertEquals(PaperBook.start, PaperBook.restore(null)?.cash)
+        assertNull(PaperBook.restore(4))
+        assertNull(PaperBook.restore(""))
+        assertNull(PaperBook.restore("[] followed by corrupted data"))
+        val book = requireNotNull(PaperBook().trade(PaperFill(Asset.Sol, 100, series.last()), now))
+        assertNull(PaperBook.restore(book.encode().replace("\"marks\":{}", "\"marks\":{\"unknown\":\"100\"}")))
+    }
+
     @Test fun noPaperLeverageAndNoPartialPortfolioTotals() {
         val fill = PaperFill(Asset.Bitcoin, 1000, series.last())
         var book = requireNotNull(PaperBook().trade(fill.copy(asset = Asset.Sol), now))
@@ -77,5 +86,38 @@ class StrategyLabTest {
         val marks = book.positions.keys.associateWith { fill.price }
         assertEquals(999500.toBigInteger(), book.value(marks, now))
         assertNull(book.value(marks, now.plusSeconds(61)))
+    }
+
+    @Test fun movingAverageUsesOnlyEarlierSamplesAndChargesBothSides() {
+        val prices = series.mapIndexed { i, p -> p.copy(value = when (i) {
+            11 -> 60; 12 -> 40; else -> 50
+        }.toBigDecimal()) }
+        val rule = TrendRule(2, 12, 50)
+        val result = requireNotNull(Backtest.run(query, prices, now)?.trend(rule))
+        assertEquals(listOf(12), result.entries)
+        assertEquals(listOf(13), result.exits)
+        assertEquals(listOf(10000, 9950, 11138).map { it.toBigInteger() }, result.curve.subList(11, 14))
+        assertEquals(11138.toBigInteger(), result.end)
+        assertEquals("6.25%", result.exposure)
+        assertEquals("-0.50%", result.drawdown)
+        val flat = requireNotNull(Backtest.run(query, series, now))
+        assertEquals(10000.toBigInteger(), flat.trend(rule)?.end)
+        assertNull(flat.trend(TrendRule()))
+        assertNull(flat.trend(rule.copy(allocation = 125)))
+        assertEquals(CoachAction.Lab(query.copy(period = PulsePeriod.Week, moving = true)),
+            CoachRequest.parse("Backtest moving average $100 of SOL this week")?.action)
+        assertEquals(CoachAction.Lab(LabQuery(moving = true)), CoachRequest.parse("Backtest SMA on SOL")?.action)
+        assertTrue(CoachRequest.parse("Backtest SMA SOL and send ETH")?.action is CoachAction.Help)
+    }
+
+    @Test fun paperHistoryUsesOnlySimultaneousMarksAndSurvivesRestore() {
+        val first = requireNotNull(PaperBook().trade(PaperFill(Asset.Sol, 100, series.last()), now))
+        val second = PaperFill(Asset.Bitcoin, 100, series.last())
+        val partial = requireNotNull(first.trade(second, now, mapOf(Asset.Sol to series.first())))
+        assertNull(partial.equity[1])
+        val current = MarketPoint(now, 60.toBigDecimal())
+        val book = requireNotNull(first.trade(second, now, mapOf(Asset.Sol to current)))
+        assertEquals(listOf(999950, 1001890).map { it.toBigInteger() }, book.equity)
+        assertEquals(book.equity, requireNotNull(PaperBook.restore(book.encode())).equity)
     }
 }

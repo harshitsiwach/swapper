@@ -27,7 +27,14 @@ and health only.
 
 `BoardTest` and `MarketIntelTest` check commands, storage, pricing and feed
 failures locally. Run `BoardFlowTest` on the emulator for the editor, news
-retries and chart handoffs. It uses fixtures without a wallet or swap model.
+retries, chart handoffs and research export availability. It uses fixtures
+without a wallet or swap model. With only the test emulator connected,
+`./gradlew connectedDebugAndroidTest` runs both instrumentation suites.
+`assembleRelease` outputs an unsigned APK, not a Play-ready signed build.
+
+`IntentBenchmarkTest` uses the same 24 synthetic cases as iPhone and web.
+The `web` branch documents the offline DMind trial in
+`tools/intent-evaluation.md`. No experimental weights or actions ship here.
 
 ## Wallet connections
 
@@ -45,19 +52,20 @@ ID disables EVM pairing without disabling Solana or quotes.
   and BNB Chain (56). Only approved chain/address combinations are shown.
   Selecting an account is local to Swapper, not a wallet network switch.
 - For a payable EVM order, open **Wallets**, select an account on the sending
-  network and tap **Allow [network] requests**. This second Reown proposal
-  adds `eth_sendTransaction` for that network only. Swapper accepts only the
-  selected account. Declining leaves the read-only connection intact.
+  network and tap **Allow deposit access**. This second Reown proposal adds
+  `eth_sendTransaction` for that network only. Swapper accepts only the
+  selected account and limits access to that order for at most two minutes.
   Granting access doesn't request a transaction. Return to the order for a
-  separate transfer preview and approval.
+  separate transfer preview and approval. Even if the wallet declines, the
+  request consumes this permission and leaves the read connection intact.
 - Approve in the wallet, then return to Swapper. The `swapper-android://wallet`
   callback only brings the app forward. It does not contain an approval.
   The SDK must report a session matching the current proposal. Close or cancel
   to stop waiting; late approvals cannot restore a cancelled request. Pairing
   expires after at most two minutes. Never share a pairing QR or URL.
 - Swapper restores only read access and the selected account after a restart.
-  Changing the selection or choosing **Disable deposits** drops deposit
-  permission. **Disconnect EVM** removes the local selection and asks the
+  Changing accounts, networks or orders, closing the review or choosing
+  **Cancel deposit access** drops permission. **Disconnect EVM** removes the local selection and asks the
   wallet to disconnect. If offline, also revoke access in the wallet. Solana
   uses a separate in-memory Mobile Wallet Adapter connection.
 
@@ -109,9 +117,10 @@ Supported wallet requests:
   sender's associated token account, idempotent recipient account creation
   and `TransferChecked` in one transaction. Balance in other accounts is
   not available for this transfer. Swapper checks the simulated payer debit
-  against the SOL amount, message fee and any required account rent. Missing
-  or inconsistent results block approval. The returned signature must verify
-  against the reviewed message.
+  against the SOL amount, message fee and any required account rent. Both
+  SPL accounts must report the expected mint, owners and exact balance
+  changes. Missing or inconsistent results block approval. The returned
+  signature must verify against the reviewed message.
 - **Pay manually**: available for all registered sending assets, including
   Bitcoin. Verify in your external wallet; Swapper cannot check its balance,
   fee or network. Showing manual instructions after confirmation disables
@@ -119,15 +128,18 @@ Supported wallet requests:
 
 ### Recovery
 
-- A durable reservation precedes wallet handoff. A definitive refusal or
-  a local cancellation before dispatch permits a fresh check. An ambiguous
-  response, app interruption, timeout or submitted transaction keeps payment
-  locked across restarts. Check wallet activity, the explorer and Rift
-  support before taking further action. No broadcast is automatically retried.
+- A durable reservation precedes wallet handoff. Only a cancellation before
+  dispatch permits an immediate fresh check. A declined transfer, ambiguous
+  response, interruption or timeout keeps payment locked across restarts.
+  Check wallet history and pending approvals before using **Recheck unpaid
+  order**. A submitted transaction stays locked. No broadcast is automatically
+  retried.
 - Keep a private copy of the Rift order ID. **Recover a swap** accepts it,
   an EVM deposit hash, Bitcoin txid or case-sensitive Solana signature. Use
   the replacement txid after a Bitcoin fee bump. Empty results can mean the
-  deposit hasn't been seen yet. New matches are tracking-only, never payable.
+  deposit hasn't been seen yet. One transaction may fund several orders.
+  Check the pair, date and full recipient before choosing **Track this swap**.
+  Only that match is saved. New matches are tracking-only, never payable.
 - Order details and transaction IDs are stored in app-private preferences,
   excluded from backups. Reconnecting a wallet doesn't restore deleted data.
   Automatic polling stops at delivery, refund, expiry, freeze or underfunding.
@@ -144,6 +156,9 @@ Supported wallet requests:
   then tap **Edit request** to make changes or **Get live quote** to continue.
   Only the pair and amount go to Rift, not the sentence. No order or payment
   tools are exposed. The app does not save or log prompts.
+  Swappy pauses pending quotes and foreground order checks. Going back resumes
+  tracking and any interrupted estimate. Accepting a draft requests only the
+  new amount and pair. Pausing checks does not stop an active order.
 - **Voice input** is optional. Tap the microphone, then **Start listening**
   on an Android 12+ device with local English recognition. Review the text,
   tap **Use transcript** (or **Replace request**) and correct any numbers,
@@ -163,12 +178,12 @@ Supported wallet requests:
 - `Where is my swap?` explains the newest saved order. It uses the local
   status, not a model prediction, and never sends addresses to the model.
 - Gemini Nano uses ML Kit's on-device structured output (experimental, KSP).
-  Devices with AICore, a ready model and structured output support can also
-  interpret questions such as `How much SOL would I get for 100 USDC on Base?`.
-  A download is optional and user-initiated. Simple commands work without
-  a model. The emulator is not evidence of on-device AI availability. Unknown
-  assets, ambiguous chains, unsupported precision and payment requests fail
-  closed. No dollar conversions or addresses in swap requests.
+  A download is optional and user-initiated. Local commands work without
+  a model, including `How much SOL would I get for 100 USDC on Base?`.
+  State the amount to **send**. `Swap SOL for 0.01 BTC`, incomplete network
+  names, ambiguous assets and unsupported precision are rejected before
+  extraction. No dollar conversions or addresses in swap requests.
+  The emulator is not evidence of on-device AI availability.
 - **Review best route** compares successful, distinct live candidates for
   the same input. Estimates include route costs. The best-rate gap is versus
   the next estimate, not a guaranteed saving. Price impact compares output
@@ -227,6 +242,27 @@ memory for up to five minutes. Retry failed or partial cards independently.
 These are keyless preview feeds. Check provider limits and licensing before
 commercial distribution; never embed paid API secrets in the app.
 
+## Daily brief and research
+
+- **Swappy Memory** is off by default. Enable it to save selected markets,
+  briefing style and completed practice checks in private preferences.
+  Cancel saves nothing. **Turn off and erase memory** removes this record,
+  not separately saved boards, paper trades or reminders.
+- `Show my morning briefing` opens 24-hour market moves, news and Bitcoin
+  sentiment. Guided mode adds a lesson. The optional local model can choose
+  a lesson from public pattern flags, not draft figures or transactions.
+  **Check balances** is optional. The price effect on today's holdings is
+  not actual P&L. Hide balances blocks this read.
+- The optional **9 AM reminder** uses WorkManager and local notification
+  permission. Android may delay or skip it. The worker sends no financial
+  data and does not query a wallet, order or price provider.
+- `Research SOL this week` opens a read-only report. Select a distinct
+  comparison and 1D, 1W, 1M or 1Y. **Save report (.txt)** opens the system
+  file picker with `Swappy-SOL-1W.txt` for this example. Saving or cancelling
+  returns to the report. The file includes the displayed snapshot, public
+  citations, check times, limits and missing sources, never prompts, wallet
+  details or orders. Retrying a publisher preserves healthy source timestamps.
+
 ## Practice and markets
 
 Open **Ask Swappy** on Swap. The following examples work without a model.
@@ -243,11 +279,18 @@ Open **Ask Swappy** on Swap. The following examples work without a model.
   its scheduled time. Returns and peak-to-trough drawdowns include idle cash
   and $0.50 per buy, but not exit costs or slippage. Gaps or stale data can
   prevent a comparison. This is a simulation, not a forecast.
+- `Backtest SMA on SOL this month` compares a moving-average rule against
+  buying once. Choose fast (2/5/10) and slow (12/20/50) sample counts and
+  25%, 50% or 100% of cash per entry. Only earlier samples drive the next
+  fill. Each simulated buy or sale costs $0.50. Compare drawdown, fees and
+  time invested. Open holdings are valued without a final sale.
 - **Paper trade** starts with $10,000 in virtual cash. `Paper trade BTC` or
   `Paper buy $100 of ETH` opens a preview. Confirm a buy or sell all of one
   holding using a fresh reference price and a $0.50 fee. Missing prices hide
-  the total. Trades persist in a separate local ledger. Resetting it has no
-  effect on orders or wallets. Neither Lab mode requests a Rift quote,
+  the total. Performance history values holdings only at each fill's own
+  observation time; missing prices leave gaps. The local ledger is separate
+  from Swappy Memory. Resetting it has no effect on orders or wallets.
+  No Lab mode requests a Rift quote,
   creates an order, connects a wallet or signs a transaction.
 - **Market pulse** shows BTC, ETH, SOL, BNB, USDC and USDT over 1D or 1W.
   Try `Compare BTC and SOL this week`, then `Which had the biggest dip?`.

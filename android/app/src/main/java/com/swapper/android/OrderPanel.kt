@@ -50,6 +50,7 @@ private const val storageWarning = "Couldn't read the order history. Don't send 
 
 @Composable
 internal fun WatchOrders(model: SwapModel) {
+    if (model.showingSwappy || model.reviewing) return
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val orders by model.book.orders.collectAsState()
     val active = orders.filterNot { it.order.status.terminal }.map { it.id }
@@ -226,35 +227,51 @@ private fun RecoverOrder(model: SwapModel) {
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var matches by remember(input) { mutableStateOf(emptyList<RiftOrder>()) }
     val reference = OrderReference.parse(input)
+    fun submit(selected: RiftOrder? = null) {
+        if (reference == null || busy || (selected != null && selected !in matches)) return
+        busy = true
+        focus.clearFocus()
+        message = null
+        matches = emptyList()
+        scope.launch {
+            try {
+                if (selected == null) {
+                    val found = model.book.lookup(reference)
+                    ensureActive()
+                    matches = found
+                    if (found.isEmpty()) message = "Not seen yet. Check the network and retry later. Don't send again."
+                } else {
+                    val tracked = model.book.recover(reference, selected)
+                    ensureActive()
+                    model.openOrders(tracked.id)
+                }
+            } catch (e: Exception) {
+                ensureActive()
+                message = e.orderMessage()
+            } finally { busy = false }
+        }
+    }
     Column(Modifier.fillMaxWidth().sticker(Color.White, 22, 4).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Title("Recover a swap", 22)
-        Text("Look up a Rift order ID or deposit transaction. New matches are saved for tracking only.")
+        Text("Look up a Rift order ID or deposit transaction. New swaps are for tracking only.")
         OutlinedTextField(input, { input = it.take(128); message = null }, Modifier.fillMaxWidth(),
             enabled = !busy, label = { Text("Order ID or deposit transaction") }, maxLines = 5,
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii))
         if (input.isNotEmpty() && reference == null) Text("Use a UUID, EVM hash, Bitcoin txid or exact Solana signature.", color = Red)
         message?.let { Text(it, color = Muted) }
-        if (busy) Busy("Looking up your swap...")
-        else Action("Look up with Rift", Aqua, enabled = reference != null) {
-            if (reference == null || busy) return@Action
-            busy = true
-            focus.clearFocus()
-            message = null
-            scope.launch {
-                try {
-                    val matches = model.book.recover(reference)
-                    ensureActive()
-                    when (matches.size) {
-                        0 -> message = "Not seen yet. Check the network and retry later. Don't send again."
-                        1 -> model.openOrders(matches.single().id)
-                        else -> message = "${matches.size} matching orders are in your history."
-                    }
-                } catch (e: Exception) {
-                    ensureActive()
-                    message = e.orderMessage()
-                } finally { busy = false }
-            }
+        if (busy) Busy("Checking your swap...")
+        else Action("Look up with Rift", Aqua, enabled = reference != null) { submit() }
+        if (matches.isNotEmpty()) Text("Check the pair, date and full recipient. Track only the order you recognize.")
+        matches.forEach { order ->
+            val (from, to) = order.pair
+            HorizontalDivider()
+            Title("${order.amount} ${from.ticker} to ${to.ticker}", 19)
+            Text("${from.network} to ${to.network} / ${orderTime.format(order.created)}", fontSize = 14.sp)
+            OrderField("Recipient on ${to.network}", order.recipient)
+            OrderField("Rift order ID", order.id)
+            Action("Track this swap", Mint) { submit(order) }
         }
     }
 }
@@ -266,6 +283,9 @@ private fun OrderDetail(
     val scope = rememberCoroutineScope()
     val order = item.order
     DisposableEffect(item.id) { onDispose { flow.dismiss(item.id) } }
+    LaunchedEffect(item) {
+        if (item.state != PaymentState.WalletPending && !item.canPay(Instant.now())) model.evm.endReview()
+    }
     var checking by remember { mutableStateOf(false) }
     val now by produceState(Instant.now()) {
         while (true) { value = Instant.now(); delay(1_000) }
@@ -314,6 +334,9 @@ private fun OrderDetail(
         if (item.submittedTx != null && order.status == OrderStatus.Awaiting && order.depositTx == null) {
             TransactionCheck(item, flow)
         }
+        if (item.canRecheck(now) && stage !is DepositStage.Waiting) {
+            UnpaidCheck(item, model.book) { flow.dismiss(item.id) }
+        }
         if ((item.canPay(now) || item.awaiting(now) && item.state == PaymentState.External) &&
             (stage == null || stage is DepositStage.Notice)) {
             ExternalDeposit(item, model.book, issue == null)
@@ -334,6 +357,52 @@ private fun OrderDetail(
         Text("Keep a private copy of your ID. Reconnecting a wallet won't restore local orders.", color = Muted, fontSize = 14.sp)
     }
     SupportLink()
+}
+
+@Composable
+private fun UnpaidCheck(item: TrackedOrder, book: OrderBook, cleared: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var confirm by remember(item) { mutableStateOf(false) }
+    var busy by remember(item) { mutableStateOf(false) }
+    var issue by remember(item) { mutableStateOf<String?>(null) }
+    if (busy) Busy("Rechecking this order with Rift...")
+    else TextButton(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth()) {
+        Title("Did the request fail?", 17)
+    }
+    issue?.let { Text(it, color = Red) }
+    if (confirm) {
+        var checked by remember { mutableStateOf(false) }
+        AlertDialog(onDismissRequest = { confirm = false }, containerColor = Paper,
+            title = { Title("Check your wallet first", 22) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Rift can take time to detect payments. Check your wallet history and outstanding approvals. A second deposit can also be spent.")
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .toggleable(checked, role = Role.Checkbox, onValueChange = { checked = it }),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Checkbox(checked, onCheckedChange = null)
+                        Text("I verified no funds were sent and no payment or approval is pending.")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = checked, onClick = {
+                    confirm = false
+                    issue = null
+                    busy = true
+                    scope.launch {
+                        try {
+                            book.recheckUnpaid(item)
+                            cleared()
+                        } catch (e: Exception) {
+                            ensureActive()
+                            issue = e.orderMessage()
+                        } finally { busy = false }
+                    }
+                }) { Text("Recheck unpaid order") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Keep tracking") } })
+    }
 }
 
 @Composable

@@ -16,8 +16,25 @@ import java.util.Base64
 
 internal class SolanaTransfer private constructor(
     private val payer: SolanaPublicKey, private val message: LegacyMessage,
-    private val nativeAmount: BigInteger, private val rent: BigInteger
+    private val nativeAmount: BigInteger, private val rent: BigInteger, private val tokens: TokenChanges? = null
 ) : Transfer {
+    private class TokenChanges(
+        val source: SolanaPublicKey, val destination: SolanaPublicKey, val mint: SolanaPublicKey,
+        val recipient: SolanaPublicKey, val remaining: BigInteger, val received: BigInteger
+    ) {
+        // Classic SPL account layout: mint, owner, little-endian u64 amount and state at byte 108.
+        fun verify(row: JSONObject, owner: SolanaPublicKey, expected: BigInteger) {
+            require(row.get("owner") == TOKEN)
+            val data = row.getJSONArray("data")
+            require(data.length() == 2 && data.get(1) == "base64")
+            val bytes = Base64.getDecoder().decode(data.getString(0))
+            require(bytes.size == 165 && bytes[108] == 1.toByte() &&
+                bytes.copyOfRange(0, 32).contentEquals(mint.bytes) &&
+                bytes.copyOfRange(32, 64).contentEquals(owner.bytes) &&
+                BigInteger(1, bytes.copyOfRange(64, 72).reversedArray()) == expected)
+        }
+    }
+
     // Keep a single immutable message across simulation and wallet handoff.
     private val unsigned = Transaction(listOf(ByteArray(64)), message).serialize()
     fun bytes() = unsigned.copyOf()
@@ -31,8 +48,10 @@ internal class SolanaTransfer private constructor(
     }
 
     suspend fun simulate(balance: BigInteger, read: ChainRead): NetworkCost {
+        val addresses = JSONArray().put(payer.base58())
+        if (tokens != null) addresses.put(tokens.source.base58()).put(tokens.destination.base58())
         val options = commitment().put("encoding", "base64").put("sigVerify", false)
-            .put("accounts", JSONObject().put("encoding", "base64").put("addresses", JSONArray().put(payer.base58())))
+            .put("accounts", JSONObject().put("encoding", "base64").put("addresses", addresses))
         val encoded = Base64.getEncoder().encodeToString(unsigned)
         val result = (read("simulateTransaction", JSONArray().put(encoded).put(options)) as JSONObject).getJSONObject("value")
         if (!result.has("err") || !result.isNull("err")) {
@@ -46,16 +65,27 @@ internal class SolanaTransfer private constructor(
         if (balance < expected) throw DepositError("Not enough SOL for the transfer, fees and account rent.")
         // Older RPCs only return the requested post-simulation account. Never
         // infer account rent from an unexplained debit to the fee payer.
-        val after = if (result.has("preBalances") || result.has("postBalances")) {
+        val after = balance - expected
+        val balances = result.has("preBalances") || result.has("postBalances")
+        if (balances) {
             require(lamports(result.getJSONArray("preBalances").get(0)) == balance)
-            lamports(result.getJSONArray("postBalances").get(0))
-        } else {
-            val post = result.optJSONArray("accounts")?.takeIf { it.length() == 1 }?.optJSONObject(0)
-                ?: throw DepositError("The simulation didn't report the sending balance. Check the deposit again.")
-            require(post.get("owner") == SystemProgram.PROGRAM_ID.base58())
-            lamports(post.get("lamports"))
+            require(lamports(result.getJSONArray("postBalances").get(0)) == after)
         }
-        if (balance - after != expected) throw DepositError("The simulated SOL debit differs from the amount, fee and rent. Don't send.")
+        val accounts = result.optJSONArray("accounts")
+        if (accounts == null && (!balances || tokens != null)) {
+            throw DepositError("The simulation didn't report the requested accounts. Check the deposit again.")
+        }
+        if (accounts != null) {
+            require(accounts.length() == addresses.length())
+            val post = requireNotNull(accounts.optJSONObject(0))
+            require(post.get("owner") == SystemProgram.PROGRAM_ID.base58() && lamports(post.get("lamports")) == after)
+            if (tokens != null) {
+                tokens.verify(requireNotNull(accounts.optJSONObject(1)), payer, tokens.remaining)
+                val target = requireNotNull(accounts.optJSONObject(2))
+                tokens.verify(target, tokens.recipient, tokens.received)
+                if (rent.signum() > 0) require(lamports(target.get("lamports")) == rent)
+            }
+        }
         return cost
     }
 
@@ -118,7 +148,8 @@ internal class SolanaTransfer private constructor(
             val available = tokenBalance(source, account.address)
                 ?: throw DepositError("No ${asset.ticker} in the sending wallet's associated account.")
             if (available < units) throw DepositError("Not enough ${asset.ticker} in the associated account.")
-            val rent = if (tokenBalance(destination, item.order.deposit) != null) BigInteger.ZERO else {
+            val previous = tokenBalance(destination, item.order.deposit)
+            val rent = if (previous != null) BigInteger.ZERO else {
                 // Both registered mints use classic 165-byte SPL token accounts.
                 val params = JSONArray().put(165).put(commitment())
                 lamports(read("getMinimumBalanceForRentExemption", params)).also { require(it.signum() > 0) }
@@ -133,7 +164,8 @@ internal class SolanaTransfer private constructor(
                 .put(12).putLong(units.toLong()).put(asset.decimals.toByte()).array()
             val transfer = Instruction(6u, byteArrayOf(1, 4, 2, 0), data)
             val message = LegacyMessage(1u, 0u, 5u, keys, blockhash(), listOf(create, transfer))
-            return SolanaTransfer(payer, message, BigInteger.ZERO, rent)
+            val changes = TokenChanges(source, destination, mint, recipient, available - units, (previous ?: BigInteger.ZERO) + units)
+            return SolanaTransfer(payer, message, BigInteger.ZERO, rent, changes)
         }
     }
 }

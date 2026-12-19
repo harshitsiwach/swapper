@@ -98,6 +98,7 @@ internal fun WalletPanel(model: SwapModel, sender: ActivityResultSender) {
         val orders by model.book.orders.collectAsState()
         val order = orders.firstOrNull { it.id == model.selectedOrder && it.canPay(Instant.now()) &&
             it.from.chain == session.selected.chain && !model.hideBalances }
+        val authorised = order != null && evm.payer(order) != null
         Column(Modifier.fillMaxWidth().sticker(Mint).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Image(painterResource(evm.provider.icon), null, Modifier.size(32.dp))
@@ -111,7 +112,7 @@ internal fun WalletPanel(model: SwapModel, sender: ActivityResultSender) {
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Image(painterResource(account.chain.token.badge), null, Modifier.size(24.dp))
                     Column(Modifier.weight(1f)) {
-                        Title(account.chain.token.network + if (evm.allowsDeposits(account)) " (deposits)" else " (read only)", 16)
+                        Title(account.chain.token.network + if (selected && authorised) " (one deposit)" else " (read only)", 16)
                         Text(account.address.take(6) + "..." + account.address.takeLast(4), fontFamily = FontFamily.Monospace)
                     }
                     if (selected) Icon(Icons.Default.CheckCircle, "Selected account")
@@ -122,12 +123,12 @@ internal fun WalletPanel(model: SwapModel, sender: ActivityResultSender) {
             if (evm.unsupportedNetwork) {
                 Text("Switch to ${session.selected.chain.token.network} in your wallet or reconnect to enable deposit requests.")
             } else evm.message?.let { Text(it, color = Muted) }
-            if (evm.allowsDeposits(session.selected)) {
-                Text("Deposit requests enabled for this account. Return to Orders to check the transfer. You still approve each payment in your wallet.")
-                TextButton(onClick = evm::disableDeposits) { Title("Disable deposits", 17) }
+            if (authorised) {
+                Text("One request allowed for this order. Return to Orders to review the transfer and fees before approving in your wallet.")
+                TextButton(onClick = evm::disableDeposits) { Title("Cancel deposit access", 17) }
             } else if (order != null && !evm.unsupportedNetwork) {
-                Text("Allow transaction requests for this ${order.from.network} account? This opens a separate connection and sends no funds.")
-                Action("Allow ${order.from.network} requests", Gold, enabled = evm.online && !model.connecting) {
+                Text("Allow one request for ${order.order.amount} ${order.from.ticker} on ${order.from.network}? This opens a separate connection and sends no funds.")
+                Action("Allow deposit access", Gold, enabled = evm.online && !model.connecting) {
                     evm.connect(evm.provider, order)
                 }
             }

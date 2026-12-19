@@ -209,7 +209,7 @@ private fun Credit(section: BoardSection, checked: Instant) {
 }
 
 @Composable
-private fun BrowserLink(url: String, modifier: Modifier, content: @Composable () -> Unit) {
+internal fun BrowserLink(url: String, modifier: Modifier, content: @Composable () -> Unit) {
     val browser = LocalUriHandler.current
     var failed by remember(url) { mutableStateOf(false) }
     Column(modifier.clickable(role = Role.Button, onClickLabel = "Open in browser") {

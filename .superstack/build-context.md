@@ -12,6 +12,20 @@
     "data_types": ["order-status", "reference-prices", "historical-prices", "market-volume", "search-trends", "bitcoin-sentiment", "chain-tvl", "news-headlines"],
     "storage": "custom",
     "backfill_implemented": false
+  },
+  "review": {
+    "scope": "Kotlin client and emulator fixtures, not live settlement",
+    "security_score": "B",
+    "quality_score": "B",
+    "ready_for_mainnet": false,
+    "findings": [
+      {
+        "severity": "high",
+        "category": "release",
+        "description": "The development wallet identity is unverified.",
+        "fix": "Set the wallet identity to an owned HTTPS origin, publish Digital Asset Links for the signed app and test MWA and Reown on hardware."
+      }
+    ]
   }
 }
 ```
@@ -76,3 +90,14 @@ DefiLlama, CoinDesk and Decrypt snapshots are read-only and cached in memory
 for at most five minutes. Re-fetch incomplete feeds; never route provider
 text, links or tickers to the model, asset registry or transaction code.
 No chain event ingestion or deployment is needed for these snapshots.
+
+Swappy Memory is opt-in. WorkManager reminders do not fetch a brief.
+Export only the displayed research snapshot with source times and missing
+sources. Moving-average fills use prior samples. Keep the 24 draft cases in
+sync with web and iPhone; DMind is not an app dependency.
+
+Order lookup is read-only until the user chooses one recipient and order.
+Reown deposit access is for one reviewed order only. A declined or
+interrupted transfer keeps its durable reservation until the user checks
+wallet activity and Rift confirms the same unpaid order. Manual instructions
+disable wallet dispatch. SPL simulation checks both token balances.

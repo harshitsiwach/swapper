@@ -50,9 +50,8 @@ internal class EvmWallet(private val app: Application) : SignClient.DappDelegate
     private var setup: Job? = null
     private var read: Job? = null
     private var sending: EvmDepositRequest? = null
-    // Restoring a wallet restores account access only. The separate deposit
-    // session belongs to one selected account and never survives process death.
-    private var depositSession by mutableStateOf<EvmSession?>(null)
+    // Only read access is restored. The invoice-specific session is never persisted.
+    private var depositSession by mutableStateOf<EvmDepositAccess?>(null)
     var unsupportedNetwork by mutableStateOf(false)
         private set
     private var attempt = 0
@@ -139,15 +138,23 @@ internal class EvmWallet(private val app: Application) : SignClient.DappDelegate
             }
             try {
                 // The first pairing subscription starts Reown's socket; waiting for it first deadlocks cold starts.
+                val existing = mutableSetOf<String>()
                 val pairing = withTimeoutOrNull(20_000) {
-                    withContext(Dispatchers.IO) { CoreClient.Pairing.create() }
+                    withContext(Dispatchers.IO) {
+                        if (order != null) SignClient.getListOfActiveSessions().mapTo(existing) { it.topic }
+                        CoreClient.Pairing.create()
+                    }
                 }
                 if (pairing == null) {
                     cancel("Couldn't reach WalletConnect. Check your connection and retry.")
                     return@launch
                 }
                 val deadline = minOf(pairing.expiry, now + 120)
-                val request = EvmProposal(pairing.topic, deadline, account)
+                if (current != session || order != null && (!online || unsupportedNetwork || !order.canPay(Instant.now()))) {
+                    cancel("Account or order changed. Check the deposit again.")
+                    return@launch
+                }
+                val request = EvmProposal(pairing.topic, deadline, current, order, existing)
                 proposal = request
                 if (account == null) prefs.edit {
                     putString("provider", wallet.name)
@@ -185,9 +192,9 @@ internal class EvmWallet(private val app: Application) : SignClient.DappDelegate
             val match = sessions.firstOrNull {
                 if (saved != null) it.topic == saved else proposal?.matches(it, now) == true
             }
-            val requested = proposal?.depositAccount
+            val requested = proposal?.takeIf { it.order != null }
             val grant = sessions.firstOrNull {
-                it.topic != match?.topic && (if (requested != null) proposal?.matches(it, now) == true
+                it.topic != match?.topic && (if (requested != null) requested.matches(it, now)
                     else it.topic == depositSession?.topic)
             }
             // A wallet can approve after a timeout or cancellation. Never adopt an unrelated settled session.
@@ -213,18 +220,17 @@ internal class EvmWallet(private val app: Application) : SignClient.DappDelegate
                 finishPairing(null)
                 return@launch
             }
-            val expected = requested ?: depositSession?.selected
-            if (expected == null) {
+            if (requested == null) {
+                // A refresh can only invalidate an existing approval, never mint a new one.
+                if (depositSession?.matches(verified, grant, now) == false) disableDeposits()
                 schedule()
                 return@launch
             }
-            val sameAccount = expected.id == verified.selected.id
-            if (requested != null && sameAccount && grant == null) return@launch
-            depositSession = grant?.takeIf { sameAccount }?.let { EvmSession.from(it, null, now, expected) }
+            if (requested.read == verified && grant == null) return@launch
+            depositSession = grant?.let { requested.approve(verified, it, Instant.now()) }
             if (depositSession == null) {
                 grant?.let { revoke(it.topic) }
-                sending?.result?.complete(WalletOutcome.Uncertain)
-                finishPairing("Deposit access wasn't confirmed for this account. Your wallet is still read only.")
+                finishPairing("Deposit access wasn't confirmed for this order and account. Your wallet is still read only.")
             } else finishPairing(null)
         }
     }
@@ -242,10 +248,13 @@ internal class EvmWallet(private val app: Application) : SignClient.DappDelegate
         }
     }
 
-    fun allowsDeposits(account: EvmAccount) =
-        depositSession?.selected?.id == account.id && depositSession?.payer(account.chain, now) != null
+    fun endReview() {
+        // Leaving the screen after dispatch can't cancel a transaction in the wallet.
+        if (sending == null) disableDeposits()
+    }
 
     fun disableDeposits() {
+        if (session != null && pending) cancel()
         val topic = depositSession?.topic ?: return
         depositSession = null
         sending?.result?.complete(WalletOutcome.Uncertain)
@@ -253,33 +262,37 @@ internal class EvmWallet(private val app: Application) : SignClient.DappDelegate
         schedule()
     }
 
-    fun payer(chain: FeeChain): PaymentAccount? {
-        val current = session ?: return null
-        if (!ready || !online || pending || unsupportedNetwork || current.expiry <= now ||
-            current.selected.id != depositSession?.selected?.id) return null
-        return depositSession?.payer(chain, now)
+    fun payer(item: TrackedOrder): PaymentAccount? {
+        if (!ready || !online || pending || unsupportedNetwork || sending != null) return null
+        return depositSession?.payer(session, item, Instant.now())
     }
 
-    suspend fun submit(tx: EvmTransfer, stillValid: () -> Boolean): WalletOutcome {
-        val account = tx.account
-        val topic = account.topic ?: return WalletOutcome.NotSent
-        if (payer(account.chain) != account || sending != null) return WalletOutcome.NotSent
-        val selected = session?.selected ?: return WalletOutcome.NotSent
-        val settled = try {
-            withContext(Dispatchers.IO) { SignClient.getActiveSessionByTopic(topic) }
+    suspend fun submit(tx: EvmTransfer, foreground: () -> Boolean, stillValid: () -> Boolean): WalletOutcome {
+        val access = depositSession ?: return WalletOutcome.NotSent
+        val original = session ?: return WalletOutcome.NotSent
+        if (payer(tx.item) != tx.account) return WalletOutcome.NotSent
+        val sessions = try {
+            withContext(Dispatchers.IO) { SignClient.getListOfActiveSessions() }
         } catch (_: Exception) {
             currentCoroutineContext().ensureActive()
             return WalletOutcome.NotSent
         }
-        val verified = settled?.let { EvmSession.from(it, null, now, selected) }
-        if (verified?.payer(account.chain, now) != account || payer(account.chain) != account ||
-            sending != null || !stillValid()) return WalletOutcome.NotSent
+        val verified = sessions.singleOrNull { it.topic == original.topic }?.let {
+            EvmSession.from(it, original.selected.id, now)
+        }
+        val grant = sessions.singleOrNull { it.topic == access.topic }
+        if (depositSession !== access || sending != null) return WalletOutcome.NotSent
+        if (storedTopic != original.topic || !access.matches(verified, grant, now) || payer(tx.item) != tx.account ||
+            !foreground() || !stillValid() || !access.consume(session, tx, Instant.now())) {
+            disableDeposits()
+            return WalletOutcome.NotSent
+        }
         val request = EvmDepositRequest(tx)
         sending = request
         return try {
             SignClient.request(request.parameters, onSuccess = { sent ->
                 scope.launch {
-                    if (sending === request && request.published(sent) && stillValid()) {
+                    if (sending === request && request.published(sent) && foreground()) {
                         // No transaction data in intents. Other wallets can be opened manually.
                         provider.appId?.let { id ->
                             runCatching { app.packageManager.getLaunchIntentForPackage(id)?.let(app::startActivity) }
@@ -290,6 +303,7 @@ internal class EvmWallet(private val app: Application) : SignClient.DappDelegate
             request.result.await()
         } finally {
             if (sending === request) sending = null
+            if (depositSession === access) disableDeposits()
         }
     }
 
@@ -386,7 +400,12 @@ internal class EvmWallet(private val app: Application) : SignClient.DappDelegate
     }
 
     override fun onSessionUpdate(updatedSession: Sign.Model.UpdatedSession) {
-        scope.launch { if (updatedSession.topic == storedTopic || updatedSession.topic == depositSession?.topic) refresh() }
+        scope.launch {
+            if (updatedSession.topic == storedTopic || updatedSession.topic == depositSession?.topic) {
+                disableDeposits()
+                refresh()
+            }
+        }
     }
 
     override fun onSessionExtend(session: Sign.Model.Session) {
@@ -424,6 +443,7 @@ internal class EvmWallet(private val app: Application) : SignClient.DappDelegate
         scope.launch {
             online = state.isAvailable
             if (online && pending) message = null
+            if (!online && depositSession != null) disableDeposits()
         }
     }
 

@@ -72,7 +72,10 @@ class MarketIntelTest {
         var deskAvailable = false
         val client = IntelClient(fetch = { url ->
             when (URI(url).host) {
-                "decrypt.co" -> "<rss><channel>$item</channel></rss>"
+                "decrypt.co" -> {
+                    check(!deskAvailable)
+                    "<rss><channel>$item</channel></rss>"
+                }
                 "www.coindesk.com" -> {
                     check(deskAvailable)
                     val story = item.replace("decrypt.co/12345", "www.coindesk.com/markets/2026/01/02").replace("Bitcoin & ETH", "Solana")
@@ -89,12 +92,18 @@ class MarketIntelTest {
         assertEquals(listOf(NewsSource.CoinDesk), news.missing)
         assertEquals(1, news.items.size)
         deskAvailable = true
+        time = time.plusSeconds(60)
         val recovered = client.load(BoardSection.News)?.content as IntelContent.News
         assertTrue(recovered.missing.isEmpty())
         assertEquals(2, recovered.items.size)
+        assertEquals(now, recovered.items.single { it.source == NewsSource.Decrypt }.checked)
+        assertEquals(time, recovered.items.single { it.source == NewsSource.CoinDesk }.checked)
         assertNull(client.load(BoardSection.Sentiment))
         client.load(BoardSection.Sentiment)
         time = time.plusSeconds(292)
+        val partial = client.load(BoardSection.News)?.content as IntelContent.News
+        assertEquals(listOf(NewsSource.Decrypt), partial.missing)
+        assertEquals(NewsSource.CoinDesk, partial.items.single().source)
         val cached = client.load(BoardSection.Sentiment)
         assertEquals(8_000L, cached?.millisToRefresh(time))
         assertEquals(2, calls)

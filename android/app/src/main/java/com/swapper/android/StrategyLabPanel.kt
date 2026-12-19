@@ -45,7 +45,8 @@ private val labTime = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.sy
 internal fun StrategyLabPanel(initial: LabQuery, close: () -> Unit) {
     var query by remember { mutableStateOf(initial) }
     var retry by remember { mutableIntStateOf(0) }
-    var expanded by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf(initial.moving) }
+    var rule by remember { mutableStateOf(TrendRule()) }
     var report by remember(query, retry) { mutableStateOf<Backtest?>(null) }
     var prices by remember(query.paper, retry) { mutableStateOf<Map<Asset, MarketPoint>>(emptyMap()) }
     var loading by remember(query, retry) { mutableStateOf(true) }
@@ -63,7 +64,7 @@ internal fun StrategyLabPanel(initial: LabQuery, close: () -> Unit) {
                         ensureActive()
                         prices = PulseQuery.supported.mapNotNull { asset -> snapshot.point(asset, now)?.let { asset to it } }.toMap()
                     } else {
-                        val points = PriceHistory.series(request.asset, request.period)
+                        val points = PriceHistory.series(request.asset, request.period).points
                         report = withContext(Dispatchers.Default) { Backtest.run(request, points, Instant.now()) }
                     }
                 } catch (_: Exception) {
@@ -86,29 +87,16 @@ internal fun StrategyLabPanel(initial: LabQuery, close: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("SIMULATION ONLY", Modifier.sticker(Pink, 12, 1).padding(horizontal = 10.dp, vertical = 3.dp),
                 fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            Title(if (query.paper) "Virtual portfolio" else "One buy or four?", 22)
+            Title(if (query.paper) "Virtual portfolio" else if (moving) "Moving average" else "One buy or four?", 22)
             Text("No wallet, quotes or real funds", fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
     }
-    CoachChoices(listOf("Backtest", "Paper trade"), if (query.paper) 1 else 0) { query = query.copy(paper = it == 1) }
+    CoachChoices(listOf("Backtest", "SMA", "Paper trade"), if (query.paper) 2 else if (moving) 1 else 0) {
+        query = query.copy(paper = it == 2)
+        moving = it == 1
+    }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box {
-            Row(Modifier.sticker(Color.White, 16, 2).clickable(role = Role.Button) { expanded = true }
-                .heightIn(min = 50.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Image(painterResource(query.asset.icon), null, Modifier.size(26.dp))
-                Title(query.asset.ticker, 17)
-                Icon(Icons.Default.ArrowDropDown, "Change market")
-            }
-            DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-                PulseQuery.supported.forEach { asset ->
-                    DropdownMenuItem(text = { Title(asset.ticker, 17) }, onClick = {
-                        expanded = false
-                        query = query.copy(asset = asset)
-                    })
-                }
-            }
-        }
+        CoachMarketPicker(query.asset) { query = query.copy(asset = it) }
         if (query.paper) {
             Spacer(Modifier.weight(1f))
             prices[query.asset]?.let { Text(it.price, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold) }
@@ -119,6 +107,7 @@ internal fun StrategyLabPanel(initial: LabQuery, close: () -> Unit) {
     CoachChoices(listOf("$100", "$500", "$1,000"), LabQuery.sizes.indexOf(query.dollars)) {
         query = query.copy(dollars = LabQuery.sizes[it])
     }
+    if (moving) RuleEditor(rule) { rule = it }
     if (loading) Busy(if (query.paper) "Checking Coinbase prices..." else "Replaying price history...")
     else if (if (query.paper) prices[query.asset] == null else report == null) {
         Text("Not enough recent Coinbase data. Try another market or refresh.", color = Red)
@@ -127,28 +116,89 @@ internal fun StrategyLabPanel(initial: LabQuery, close: () -> Unit) {
     if (query.paper) {
         PaperDesk(query, if (loading) emptyMap() else prices, choose = { query = query.copy(asset = it) }, refresh = { retry++ })
     } else if (!loading) report?.let { result ->
+        val other = remember(result, moving, rule) { if (moving) result.trend(rule) else result.split }
+        if (other == null) {
+            Text("Too few samples. Choose a shorter slow average or a different window.")
+            return@let
+        }
+        val label = if (moving) "SMA ${rule.fast}/${rule.slow}" else "Four buys"
         Column(Modifier.fillMaxWidth().sticker(Color.White, 22, 4).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 Score("Buy once", result.once, result.start, Gold, Modifier.weight(1f))
-                Score("Four buys", result.split, result.start, Aqua, Modifier.weight(1f))
+                Score(label, other, result.start, Aqua, Modifier.weight(1f))
             }
-            EquityChart(result)
+            EquityChart(result, other, !moving)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(labDate.format(result.points.first().time), fontSize = 12.sp, color = Muted)
                 Text(labDate.format(result.points.last().time), fontSize = 12.sp, color = Muted)
             }
-            Title("Worst dip from peak", 17)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Once: ${result.once.drawdown}", fontSize = 14.sp, fontFamily = FontFamily.Monospace)
-                Text("Four: ${result.split.drawdown}", fontSize = 14.sp, fontFamily = FontFamily.Monospace)
+            RiskRow("Risk & cost", "Once", label)
+            RiskRow("Worst dip", result.once.drawdown, other.drawdown)
+            RiskRow("Time invested", result.once.exposure, other.exposure)
+            RiskRow("Fees", result.once.fees, other.fees)
+            if (moving) Text("${other.entries.size} buys, ${other.exits.size} sales over ${result.points.size} samples",
+                fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+        Text(if (moving) result.trendLesson(other) else result.lesson,
+            Modifier.fillMaxWidth().sticker(Mint).padding(14.dp), fontWeight = FontWeight.Bold)
+        Text(if (moving) "No borrowing or shorting. Includes idle cash and $0.50 per trade. No slippage. Open positions are valued without a final sale."
+            else "Both start with $${query.dollars}. Buy once at the start, or split the budget equally across four dates. " +
+            "Dots mark the four buys. Includes unspent cash and $0.50 per buy. No exit costs or slippage.")
+        Text("Coinbase USD samples, not a forecast or a Rift quote. Try asking: \"Backtest SMA on ETH this week\".",
+            fontSize = 14.sp, color = Muted)
+    }
+}
+
+@Composable
+internal fun CoachMarketPicker(selected: Asset, excluding: Asset? = null, choose: (Asset) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Row(Modifier.sticker(Color.White, 16, 2).clickable(role = Role.Button) { expanded = true }
+            .heightIn(min = 50.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Image(painterResource(selected.icon), null, Modifier.size(26.dp))
+            Title(selected.ticker, 17)
+            Icon(Icons.Default.ArrowDropDown, if (excluding == null) "Change market" else "Compare against")
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            PulseQuery.supported.filterNot { it == excluding }.forEach { asset ->
+                DropdownMenuItem(text = { Title(asset.ticker, 17) }, onClick = {
+                    expanded = false
+                    choose(asset)
+                })
             }
         }
-        Text(result.lesson, Modifier.fillMaxWidth().sticker(Mint).padding(14.dp), fontWeight = FontWeight.Bold)
-        Text("Both start with $${query.dollars}. Buy once at the start, or split the budget equally across four dates. " +
-            "Dots mark the four buys. Includes unspent cash and $0.50 per buy. No exit costs or slippage.")
-        Text("Coinbase USD samples, not a forecast or a Rift quote. Try asking: \"Backtest $100 of ETH this week\".",
-            fontSize = 14.sp, color = Muted)
+    }
+}
+
+@Composable
+internal fun RuleEditor(rule: TrendRule, update: (TrendRule) -> Unit) {
+    Column(Modifier.fillMaxWidth().sticker(Mint, 18, 3).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        RulePicker("Fast samples", TrendRule.fastOptions, rule.fast) { update(rule.copy(fast = it)) }
+        RulePicker("Slow samples", TrendRule.slowOptions, rule.slow) { update(rule.copy(slow = it)) }
+        RulePicker("Cash per entry", TrendRule.allocations, rule.allocation, "%") { update(rule.copy(allocation = it)) }
+        Text("Buy when the fast average is above the slow one. Sell at or below it. Fill at the next sample. Averages count samples, not days.",
+            fontSize = 14.sp, lineHeight = 18.sp)
+    }
+}
+
+@Composable
+private fun RulePicker(label: String, options: List<Int>, selected: Int, suffix: String = "", set: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Title(label, 15, Modifier.weight(1f))
+        Box(Modifier.weight(1.65f)) {
+            CoachChoices(options.map { "$it$suffix" }, options.indexOf(selected)) { set(options[it]) }
+        }
+    }
+}
+
+@Composable
+private fun RiskRow(name: String, once: String, other: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Title(name, 14, Modifier.weight(1.4f))
+        Text(once, Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+        Text(other, Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = 13.sp)
     }
 }
 
@@ -162,9 +212,9 @@ private fun Score(name: String, run: LabRun, start: BigInteger, fill: Color, mod
 }
 
 @Composable
-private fun EquityChart(result: Backtest) {
+private fun EquityChart(result: Backtest, other: LabRun, showBuys: Boolean) {
     Canvas(Modifier.fillMaxWidth().height(122.dp)) {
-        val values = result.once.curve + result.split.curve + result.start
+        val values = result.once.curve + other.curve + result.start
         val high = values.max()
         val range = maxOf(BigInteger.ONE, high - values.min()).toDouble()
         val first = result.points.first().time.epochSecond
@@ -177,7 +227,7 @@ private fun EquityChart(result: Backtest) {
         }
         drawLine(Muted, point(0, result.start), point(result.points.lastIndex, result.start),
             strokeWidth = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 5.dp.toPx())))
-        for ((run, fill) in listOf(result.once to Gold, result.split to Aqua)) {
+        for ((run, fill) in listOf(result.once to Gold, other to Aqua)) {
             val path = Path()
             run.curve.forEachIndexed { i, value ->
                 val p = point(i, value)
@@ -185,7 +235,7 @@ private fun EquityChart(result: Backtest) {
             }
             drawPath(path, Ink, style = Stroke(4.5.dp.toPx(), join = StrokeJoin.Round))
             drawPath(path, fill, style = Stroke(2.2.dp.toPx(), join = StrokeJoin.Round))
-            if (run.entries.size > 1) run.entries.forEach { i ->
+            if (showBuys && run.entries.size > 1) run.entries.forEach { i ->
                 val p = point(i, run.curve[i])
                 drawCircle(Ink, 6.dp.toPx(), p)
                 drawCircle(fill, 4.dp.toPx(), p)
@@ -198,14 +248,15 @@ private fun EquityChart(result: Backtest) {
 private fun PaperDesk(query: LabQuery, prices: Map<Asset, MarketPoint>, choose: (Asset) -> Unit, refresh: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(PaperBook.KEY, 0) }
-    var book by remember { mutableStateOf(PaperBook.restore(prefs.getString(PaperBook.KEY, "[]") ?: "[]")) }
+    var stored by remember { mutableStateOf(prefs.all[PaperBook.KEY]) }
+    val current = remember(stored) { PaperBook.restore(stored) }
     var pending by remember { mutableStateOf<PaperFill?>(null) }
+    var showAll by remember { mutableStateOf(false) }
     var reset by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val now by produceState(Instant.now(), prices) {
         while (true) { value = Instant.now(); delay(5_000) }
     }
-    val current = book
     if (current == null) Text("Couldn't read this paper portfolio. Reset it to start again.", color = Red)
     else {
         Column(Modifier.fillMaxWidth().sticker(Mint, 22, 4).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -241,12 +292,20 @@ private fun PaperDesk(query: LabQuery, prices: Map<Asset, MarketPoint>, choose: 
         }
         message?.let { Text(it, fontWeight = FontWeight.Bold) }
         if (current.fills.isNotEmpty()) {
-            Title("Recent paper trades", 20)
-            current.fills.takeLast(5).asReversed().forEach { fill ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Title(fill.label, 16, Modifier.weight(1f))
-                    Text("@ ${fill.price.price}", fontFamily = FontFamily.Monospace, fontSize = 14.sp)
+            Title("Performance history", 20)
+            Text("Portfolio value after each trade and return since start. A missing price leaves a gap.", fontSize = 14.sp)
+            current.fills.indices.reversed().take(if (showAll) current.fills.size else 5).forEach { index ->
+                val fill = current.fills[index]
+                val equity = current.equity[index]
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Title("${fill.label} @ ${fill.price.price}", 16)
+                    Text(if (equity == null) "Value unavailable" else "${labMoney(equity)} / ${labChange(equity, PaperBook.start)}",
+                        fontFamily = FontFamily.Monospace, fontSize = 15.sp)
+                    Text("${labDate.format(fill.price.time)} ${labTime.format(fill.price.time)}", color = Muted, fontSize = 13.sp)
                 }
+            }
+            if (current.fills.size > 5) TextButton(onClick = { showAll = !showAll }) {
+                Text(if (showAll) "Show recent" else "Show all trades")
             }
         }
     }
@@ -258,11 +317,13 @@ private fun PaperDesk(query: LabQuery, prices: Map<Asset, MarketPoint>, choose: 
             text = { Text("${fill.label} at ${fill.price.price} per coin. Includes a $0.50 fee. Virtual funds only.") },
             confirmButton = {
                 TextButton(onClick = {
-                    val updated = book?.trade(fill, Instant.now())
+                    val updated = current?.trade(fill, Instant.now(), prices)
                     if (updated == null) message = "Not recorded. Refresh the price and check your virtual funds."
+                    else if (prefs.all[PaperBook.KEY] != stored) message = "The saved portfolio changed. Reopen Paper trade before recording a trade."
                     else {
-                        prefs.edit { putString(PaperBook.KEY, updated.encode()) }
-                        book = updated
+                        val encoded = updated.encode()
+                        prefs.edit { putString(PaperBook.KEY, encoded) }
+                        stored = encoded
                         message = "Paper trade recorded. No real funds moved."
                     }
                     pending = null
@@ -274,7 +335,7 @@ private fun PaperDesk(query: LabQuery, prices: Map<Asset, MarketPoint>, choose: 
         confirmButton = {
             TextButton(onClick = {
                 prefs.edit { remove(PaperBook.KEY) }
-                book = PaperBook()
+                stored = null
                 message = null
                 reset = false
             }) { Text("Reset virtual funds") }

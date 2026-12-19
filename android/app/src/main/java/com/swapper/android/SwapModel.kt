@@ -38,6 +38,8 @@ class SwapModel internal constructor(
     internal val lastChecks = mutableStateMapOf<String, Instant>()
     internal var viewingOrders by mutableStateOf(false)
         private set
+    internal var showingSwappy by mutableStateOf(false)
+        private set
     internal var selectedOrder by mutableStateOf<String?>(null)
         private set
     internal var creating by mutableStateOf(false)
@@ -50,6 +52,7 @@ class SwapModel internal constructor(
     internal val balanceScope get() = BalanceScope(evm.session, address)
 
     fun changeBalancePrivacy(hidden: Boolean) {
+        if (hidden) endDepositReview()
         hideBalances = hidden
         prefs.edit().putBoolean("hideBalances", hidden).apply()
     }
@@ -95,6 +98,23 @@ class SwapModel internal constructor(
         fetch()
     }
 
+    internal fun openSwappy() {
+        if (creating || reviewing || viewingOrders) return
+        showingSwappy = true
+        // Leave completed quotes (and their expiry timer) available for explanations.
+        if (loading) {
+            work?.cancel()
+            loading = false
+        }
+    }
+
+    internal fun closeSwappy(draft: SwapDraft? = null) {
+        if (!showingSwappy) return
+        showingSwappy = false
+        if (draft != null) applyDraft(draft)
+        else if (quote == null && error == null && amount != null) fetch()
+    }
+
     fun edit(text: String, typing: Boolean = true) {
         if (creating) return
         val previous = amount
@@ -104,7 +124,7 @@ class SwapModel internal constructor(
     }
 
     fun fetch(optimal: Boolean = false, debounce: Boolean = false) {
-        if (creating) return
+        if (creating || showingSwappy) return
         creationProblem = null
         work?.cancel()
         quote = null
@@ -155,17 +175,29 @@ class SwapModel internal constructor(
 
     internal fun openOrders(id: String? = null) {
         if (id != null && book.orders.value.none { it.id == id }) return
+        if (selectedOrder != id) endDepositReview()
         selectedOrder = id
         viewingOrders = true
     }
 
     internal fun closeOrders() {
+        endDepositReview()
         viewingOrders = false
         selectedOrder = null
     }
 
+    private fun endDepositReview() {
+        selectedOrder?.let { deposits.dismiss(it) }
+        evm.endReview()
+    }
+
+    override fun onCleared() {
+        endDepositReview()
+        super.onCleared()
+    }
+
     internal fun createOrder(review: OrderReview) {
-        if (creating) return
+        if (creating || showingSwappy) return
         if (!reviewing || loading || quote != review.quote || pair != review.quote.pair ||
             amount != review.quote.amount || review.quote.expires <= Instant.now()) {
             creationProblem = "Quote changed or expired. Review a new quote."
@@ -208,10 +240,10 @@ class SwapModel internal constructor(
     var connecting by mutableStateOf(false)
         private set
 
-    private fun payingAccount(chain: FeeChain): PaymentAccount? = when {
-        hideBalances || connecting -> null
-        chain == FeeChain.Solana -> address?.let { PaymentAccount(chain, it) }
-        else -> evm.payer(chain)
+    private fun payingAccount(item: TrackedOrder): PaymentAccount? = when {
+        !viewingOrders || selectedOrder != item.id || hideBalances || connecting -> null
+        item.from.chain == FeeChain.Solana -> address?.let { PaymentAccount(FeeChain.Solana, it) }
+        else -> evm.payer(item)
     }
 
     internal fun approveDeposit(review: DepositReview, sender: ActivityResultSender, lifecycle: Lifecycle) {
@@ -220,7 +252,7 @@ class SwapModel internal constructor(
         viewModelScope.launch {
             deposits.approve(review, ::foreground) { transfer, valid ->
                 when (transfer) {
-                    is EvmTransfer -> evm.submit(transfer) { foreground() && valid() }
+                    is EvmTransfer -> evm.submit(transfer, ::foreground, valid)
                     is SolanaTransfer -> adapter.submit(sender, transfer, valid)
                 }
             }
@@ -229,6 +261,7 @@ class SwapModel internal constructor(
 
     fun wallet(sender: ActivityResultSender) {
         if (connecting || deposits.stage is DepositStage.Waiting) return
+        endDepositReview()
         connecting = true
         walletMessage = null
         val disconnect = address != null

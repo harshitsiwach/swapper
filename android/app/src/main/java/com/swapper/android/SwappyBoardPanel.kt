@@ -39,18 +39,20 @@ internal fun SwappyBoardSheet(initial: MarketBoard?, engine: String, close: () -
     fun restore() = BoardLibrary.restore(prefs.getString(BoardLibrary.KEY, null))
     var library by remember { mutableStateOf(restore()) }
     var saved by remember { mutableStateOf(if (initial == null) library?.entries?.firstOrNull() else null) }
-    var board by remember { mutableStateOf(initial ?: saved?.board ?: MarketBoard()) }
+    val personal = remember { MarketBoard(SwappyMemory.read(context)?.favorites ?: MarketBoard().assets) }
+    var board by remember { mutableStateOf(initial ?: saved?.board ?: personal) }
     var engineName by remember { mutableStateOf(engine) }
     var editing by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var reset by remember { mutableStateOf(false) }
     var lab by remember { mutableStateOf<Asset?>(null) }
+    var research by remember { mutableStateOf<Asset?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
 
     fun show(entry: SavedBoard?, intelFirst: Boolean = false) {
         saved = entry
-        board = entry?.board ?: MarketBoard(intelFirst = intelFirst)
+        board = entry?.board ?: personal.copy(intelFirst = intelFirst)
         engineName = "Local commands"
         menu = false
     }
@@ -108,7 +110,8 @@ internal fun SwappyBoardSheet(initial: MarketBoard?, engine: String, close: () -
                 TextButton(onClick = { reset = true }) { Title("Reset saved boards", 16) }
             }
             if (board.intelFirst) BoardIntel(board, attempt)
-            BoardPrices(board, attempt, engineName, change = { board = it }, followUp = followUp, backtest = { lab = it })
+            BoardPrices(board, attempt, engineName, change = { board = it }, followUp = followUp,
+                backtest = { lab = it }, research = { research = it })
             if (!board.intelFirst) BoardIntel(board, attempt)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.Lock, null, Modifier.size(16.dp), tint = Muted)
@@ -121,7 +124,7 @@ internal fun SwappyBoardSheet(initial: MarketBoard?, engine: String, close: () -
     if (editing && current != null) {
         ModalBottomSheet(onDismissRequest = { editing = false }, containerColor = Paper,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-            BoardEditor(current, if (creating) null else saved, if (creating) MarketBoard() else board, cancel = { editing = false }) { entry, updated ->
+            BoardEditor(current, if (creating) null else saved, if (creating) personal else board, cancel = { editing = false }) { entry, updated ->
                 if (restore() != current) false else {
                     prefs.edit { putString(BoardLibrary.KEY, updated.encode()) }
                     library = updated
@@ -132,6 +135,7 @@ internal fun SwappyBoardSheet(initial: MarketBoard?, engine: String, close: () -
             }
         }
     }
+    research?.let { asset -> ResearchSheet(ResearchQuery(asset, board.period), close = { research = null }) }
     lab?.let { asset ->
         ModalBottomSheet(onDismissRequest = { lab = null }, containerColor = Paper,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -164,7 +168,7 @@ private fun BoardIntel(board: MarketBoard, attempt: Int) {
 @Composable
 internal fun BoardPrices(
     board: MarketBoard, attempt: Int, engine: String, change: (MarketBoard) -> Unit,
-    followUp: (PulseQuery) -> Unit, backtest: (Asset) -> Unit,
+    followUp: (PulseQuery) -> Unit, backtest: (Asset) -> Unit, research: (Asset) -> Unit,
     load: suspend (List<Asset>, PulsePeriod) -> PulseSnapshot = ::loadPulse
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -236,6 +240,7 @@ internal fun BoardPrices(
                             }
                             CoachButton("1W backtest", Pink, Modifier.weight(1f)) { backtest(asset) }
                         }
+                        CoachButton("Research ${asset.ticker}", Mint, Modifier.fillMaxWidth(), Icons.Default.Search) { research(asset) }
                     }
                 }
             }

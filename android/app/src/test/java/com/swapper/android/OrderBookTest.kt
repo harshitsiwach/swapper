@@ -19,7 +19,8 @@ internal class OrderFixture : OrderGateway {
         emptyList(), now.plusSeconds(600), true, id = "019a3c7e-5b1a-7c3e-9a51-6f3d2b8e4a10")
     val review = OrderReview(quote, recipient, owner)
     var server = RiftOrder("019a3c7e-6d2f-7b41-8c3e-2a9f4d5e6b70", quote.id, quote.pair, quote.amount,
-        deposit, recipient, owner, now, now.plusSeconds(604800), OrderStatus.Awaiting, null, null, null)
+        deposit, recipient, owner, now, now.plusSeconds(604800), OrderStatus.Awaiting, null, null, null,
+        "019a3c7e-6d2f-7b41-8c3e-2a9f4d5e6b71")
     var created = 0
     var polls = 0
     var matches = listOf<RiftOrder>()
@@ -81,6 +82,7 @@ class OrderBookTest {
         assertEquals(good, RiftOrder.decode(first))
         for ((field, value) in listOf("from" to "fake.eth", "format" to "raw", "status" to "rejected",
             "deposit_address" to "0x" + "0".repeat(40), "deposit_deadline" to f.now.toString(),
+            "integrator_fee_bps" to "5", "integrator_fee" to "1",
             "deposit_tx" to "not-a-hash", "amount_in" to "1e-5", "payout_tx" to f.tx)) {
             rejected { RiftOrder.decode(good.encode().put(field, value)) }
         }
@@ -99,6 +101,25 @@ class OrderBookTest {
         reopened.markSent(first.id)
         rejected { f.reopen().external(first.id) }
         assertEquals(1, reopened.orders.value.size)
+    }
+
+    @Test fun serverInvoicesRequireTheSameVaultAndACompleteSettlement() = runBlocking {
+        val invoice = f.server.encode()
+        val first = RiftOrder.decode(invoice)
+        val different = RiftOrder.decode(invoice.put("vault_id", f.quote.id))
+        assertFalse(first.acceptsUpdate(different))
+        rejected { RiftOrder.decode(invoice.put("vault_id", "broken")) }
+        invoice.remove("vault_id")
+        rejected { RiftOrder.decode(invoice) }
+        val legacy = TrackedOrder(first, PaymentState.Open, f.quote.output).encode().put("order", invoice)
+        val restored = TrackedOrder.restore(legacy)
+        assertFalse(restored.canPay(f.now))
+        assertTrue(restored.updated(first).canPay(f.now))
+        val paid = first.encode().put("status", "refunded").put("deposit_tx", f.tx)
+        rejected { RiftOrder.decode(paid) }
+        rejected { RiftOrder.decode(paid.put("amount_out", "0.049000000000000001")) }
+        assertEquals(Asset.Ether, RiftOrder.decode(paid.put("payout_tx", f.tx)).payoutAsset)
+        rejected { RiftOrder.decode(paid.put("status", "delivered")) }
     }
 
     @Test fun stalePollOrChangedDepositCannotUndoPaymentOrReopenATerminalOrder() = runBlocking {
@@ -123,15 +144,27 @@ class OrderBookTest {
 
     @Test fun recoveryRequiresTheExactReferenceAndNeverEnablesPayment() = runBlocking {
         val hash = requireNotNull(OrderReference.parse(f.tx.uppercase()))
-        assertTrue(book.recover(hash).isEmpty())
+        assertTrue(book.lookup(hash).isEmpty())
         f.matches = listOf(f.server)
-        rejected { book.recover(hash) }
+        rejected { book.lookup(hash) }
         val id = requireNotNull(OrderReference.parse(f.server.id))
-        assertFalse(book.recover(id).single().canPay(f.now))
+        val match = book.lookup(id).single()
+        assertTrue(f.reopen().orders.value.isEmpty())
+        rejected { book.recover(hash, match) }
+        assertFalse(book.recover(id, match).canPay(f.now))
         assertEquals(PaymentState.TrackingOnly, f.reopen().create(f.review).state)
         val funded = f.server.copy(depositTx = f.tx, status = OrderStatus.Funded)
-        f.matches = listOf(funded, funded.copy(id = f.server.quoteId, quoteId = f.server.id))
-        assertEquals(2, book.recover(hash).size)
+        f.matches = listOf(funded, funded)
+        rejected { book.lookup(hash) }
+        f.matches = listOf(funded, funded.copy(id = f.server.quoteId, quoteId = f.server.id, recipient = f.owner))
+        val options = book.lookup(hash)
+        assertEquals(2, options.size)
+        assertEquals(f.server, f.reopen().orders.value.single().order)
+        book.recover(hash, options.first())
+        assertEquals(funded, f.reopen().orders.value.single().order)
+        rejected { book.recover(id, match) }
+        book.recover(hash, options.last())
+        assertEquals(2, f.reopen().orders.value.size)
         assertTrue(f.reopen().orders.value.all { it.state == PaymentState.TrackingOnly })
         assertNull(OrderReference.parse("${f.server.id}/../order"))
         assertNull(OrderReference.parse("0x" + "0".repeat(64)))
@@ -148,9 +181,9 @@ class OrderBookTest {
         assertEquals(polls, f.polls)
         val reference = requireNotNull(OrderReference.parse(item.id))
         f.matches = listOf(f.server.copy(status = OrderStatus.Awaiting, depositTx = null))
-        rejected { book.recover(reference) }
-        f.matches = listOf(f.server.copy(status = OrderStatus.Refunded, settled = "0.003"))
-        val resolved = book.recover(reference).single()
+        rejected { book.recover(reference, book.lookup(reference).single()) }
+        f.matches = listOf(f.server.copy(status = OrderStatus.Refunded, settled = "0.003", payoutTx = f.tx))
+        val resolved = book.recover(reference, book.lookup(reference).single())
         assertEquals(OrderStatus.Refunded, resolved.order.status)
         assertEquals(Asset.Ether, resolved.order.payoutAsset)
         assertFalse(resolved.canPay(f.now))
@@ -180,6 +213,7 @@ class OrderBookTest {
         }
         launched.await()
         assertEquals(PaymentState.WalletPending, f.reopen().orders.value.single().state)
+        rejected { book.recheckUnpaid(book.orders.value.single()) }
         rejected { book.requestWallet(order, { true }) { error("duplicate dispatch") } }
         rejected { f.reopen().external(order.id) }
         f.server = f.server.copy(depositTx = f.tx, status = OrderStatus.Funded)
@@ -213,12 +247,55 @@ class OrderBookTest {
         rejected { unreadable.create(f.review) }
     }
 
-    @Test fun onlyDefinitiveRejectionReleasesWalletReservation() = runBlocking {
+    @Test fun onlyLocalCancellationReleasesTheReservationWithoutAnUnpaidCheck() = runBlocking {
         val order = book.create(f.review)
-        book.requestWallet(order, { true }) { WalletOutcome.Declined }
+        book.requestWallet(order, { true }) { WalletOutcome.NotSent }
         assertTrue(book.beforePayment(order.id).canPay(f.now))
-        assertEquals(WalletOutcome.Uncertain, book.requestWallet(order, { true }) { WalletOutcome.Submitted("invalid") })
+        assertEquals(WalletOutcome.Declined, book.requestWallet(order, { true }) { WalletOutcome.Declined })
+        val reopened = f.reopen()
+        rejected { reopened.beforePayment(order.id) }
+        rejected { reopened.external(order.id) }
+        reopened.recheckUnpaid(reopened.orders.value.single())
+        assertEquals(WalletOutcome.Uncertain, reopened.requestWallet(order, { true }) { WalletOutcome.Submitted("invalid") })
         assertFalse(f.reopen().orders.value.single().canPay(f.now))
+    }
+
+    @Test fun recheckRequiresTheSameUnpaidReservationAndCannotReenableAStoredSubmission() = runBlocking {
+        val order = book.create(f.review)
+        book.requestWallet(order, { true }) { WalletOutcome.Uncertain }
+        val reopened = f.reopen()
+        val pending = reopened.orders.value.single()
+        val original = f.server
+        for (changed in listOf(original.copy(deposit = f.owner), original.copy(vaultId = original.id),
+            original.copy(refund = null), original.copy(amount = "1"))) {
+            f.server = changed
+            rejected { reopened.recheckUnpaid(pending) }
+            assertEquals(pending, f.reopen().orders.value.single())
+        }
+        f.server = original
+        f.writable = false
+        rejected { reopened.recheckUnpaid(pending) }
+        f.writable = true
+        reopened.recheckUnpaid(pending)
+        assertEquals(order, f.reopen().orders.value.single())
+        reopened.requestWallet(order, { true }) { WalletOutcome.Uncertain }
+        rejected { reopened.recheckUnpaid(pending) }
+        reopened.recheckUnpaid(reopened.orders.value.single())
+        reopened.requestWallet(order, { true }) { WalletOutcome.Submitted(f.tx) }
+        rejected { reopened.recheckUnpaid(reopened.orders.value.single()) }
+        assertEquals(f.tx, f.reopen().orders.value.single().submittedTx)
+    }
+
+    @Test fun recheckedManualPaymentsStayManualAndRiftFundingAlwaysWins() = runBlocking {
+        val order = book.create(f.review)
+        book.external(order.id)
+        book.markSent(order.id)
+        book.recheckUnpaid(book.orders.value.single())
+        assertEquals(PaymentState.External, f.reopen().orders.value.single().state)
+        book.markSent(order.id)
+        f.server = f.server.copy(depositTx = f.tx, status = OrderStatus.Funded)
+        rejected { book.recheckUnpaid(book.orders.value.single()) }
+        assertEquals(f.server, f.reopen().orders.value.single().order)
     }
 
     @Test fun timeoutDoesNotPermitAnotherSendAfterRestart() = runBlocking {

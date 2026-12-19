@@ -66,7 +66,7 @@ private class PulseRatio(val n: BigDecimal, val d: BigDecimal) : Comparable<Puls
     }
 }
 
-internal class PulseReading private constructor(val asset: Asset, val points: List<MarketPoint>) {
+internal class PulseReading private constructor(val asset: Asset, val points: List<MarketPoint>, val historyChecked: Instant) {
     val first = points.first()
     val last = points.last()
     val low = points.minBy { it.value }
@@ -89,17 +89,21 @@ internal class PulseReading private constructor(val asset: Asset, val points: Li
         PulseLens.Dip -> dip
     }
     fun value(lens: PulseLens) = ratio(lens).percent(signed = lens == PulseLens.Move)
+    val recoveredDip get() = last.value >= first.value && dip >= PulseRatio(BigDecimal.ONE, BigDecimal("100"))
+    val wideRange get() = (high.value - low.value) * BigDecimal("20") >= first.value
 
     companion object {
-        fun create(asset: Asset, history: List<MarketPoint>, current: MarketPoint, period: PulsePeriod, now: Instant): PulseReading? {
+        fun create(asset: Asset, history: List<MarketPoint>, current: MarketPoint, period: PulsePeriod, now: Instant,
+                   historyChecked: Instant = now): PulseReading? {
             val start = history.firstOrNull() ?: return null
             val end = history.last()
-            if (current.time > now || current.time < now.minusSeconds(90) || current.time < end.time ||
+            if (historyChecked > now || historyChecked <= now.minusSeconds(300) ||
+                current.time > now || current.time < now.minusSeconds(90) || current.time < end.time ||
                 Duration.between(start.time, end.time).seconds < period.seconds * 9 / 10 ||
                 end.time < now.minusSeconds(period.seconds / 20) || start.time < now.minusSeconds(period.seconds + 300)) return null
             val points = history.filter { it.time < current.time } + current
             if (points.any { it.value.signum() <= 0 } || !points.zipWithNext().all { (a, b) -> a.time < b.time }) return null
-            return PulseReading(asset, points)
+            return PulseReading(asset, points, historyChecked)
         }
 
         fun boardBrief(board: MarketBoard, readings: List<PulseReading>): String {
@@ -116,7 +120,7 @@ internal class PulseReading private constructor(val asset: Asset, val points: Li
             val same = rows.count { it.value(board.lens) == result }
             val subject = if (same == 1) "${leader.asset.ticker} had" else "$same markets show"
             val rising = rows.count { it.last.value > it.first.value }
-            return "$subject the $label: $result. $rising of ${rows.size} markets rose."
+            return "$subject the $label: $result." + if (board.lens == PulseLens.Move) " $rising of ${rows.size} markets rose." else ""
         }
 
         fun summary(query: PulseQuery, readings: List<PulseReading>): String {
@@ -165,9 +169,10 @@ internal suspend fun loadPulse(assets: List<Asset>, period: PulsePeriod): PulseS
     val series = assets.map { asset -> async { asset to available { PriceHistory.series(asset, period) } } }.awaitAll()
     val rates = reference.await()
     val now = Instant.now()
-    val rows = series.mapNotNull { (asset, points) ->
+    val rows = series.mapNotNull { (asset, history) ->
+        if (history == null) return@mapNotNull null
         val current = rates?.point(asset, now) ?: return@mapNotNull null
-        PulseReading.create(asset, points.orEmpty(), current, period, now)
+        PulseReading.create(asset, history.points, current, period, now, history.checked)
     }
     PulseSnapshot(rows, rates?.checked)
 }

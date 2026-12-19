@@ -22,6 +22,8 @@ internal data class MarketRates(val checked: Instant, val rates: Map<String, Big
     }
 
     companion object {
+        const val endpoint = "https://api.coinbase.com/v2/exchange-rates?currency=USD"
+
         fun parse(data: JSONObject, started: Instant): MarketRates {
             val values = data.getJSONObject("rates")
             require(data.opt("currency") == "USD" && exactAmount(values.opt("USD") as? String ?: "", 18) == "1")
@@ -33,24 +35,26 @@ internal data class MarketRates(val checked: Instant, val rates: Map<String, Big
 
         suspend fun fetch(): MarketRates {
             val started = Instant.now()
-            return parse(readPublicJson("https://api.coinbase.com/v2/exchange-rates?currency=USD").getJSONObject("data"), started)
+            return parse(readPublicJson(endpoint).getJSONObject("data"), started)
         }
     }
 }
 
 internal object PriceHistory {
-    private data class Entry(val date: Instant, val points: List<MarketPoint>)
+    data class Entry(val checked: Instant, val points: List<MarketPoint>)
     private val cache = ConcurrentHashMap<Pair<Asset, PulsePeriod>, Entry>()
 
-    suspend fun series(asset: Asset, period: PulsePeriod): List<MarketPoint> = withContext(Dispatchers.Default) {
+    fun endpoint(asset: Asset, period: PulsePeriod) =
+        "https://api.coinbase.com/v2/prices/${asset.ticker}-USD/historic?period=${period.name.lowercase()}"
+
+    suspend fun series(asset: Asset, period: PulsePeriod): Entry = withContext(Dispatchers.Default) {
         require(asset in PulseQuery.supported)
         val now = Instant.now()
         val key = asset to period
-        cache[key]?.let { if (it.date <= now && it.date > now.minusSeconds(300)) return@withContext it.points }
-        val url = "https://api.coinbase.com/v2/prices/${asset.ticker}-USD/historic?period=${period.name.lowercase()}"
-        val data = readPublicJson(url).getJSONObject("data")
+        cache[key]?.let { if (it.checked <= now && it.checked > now.minusSeconds(300)) return@withContext it }
+        val data = readPublicJson(endpoint(asset, period)).getJSONObject("data")
         ensureActive()
-        parse(data, asset, period, now).also { cache[key] = Entry(now, it) }
+        Entry(now, parse(data, asset, period, now)).also { cache[key] = it }
     }
 
     fun parse(data: JSONObject, asset: Asset, period: PulsePeriod, now: Instant): List<MarketPoint> {

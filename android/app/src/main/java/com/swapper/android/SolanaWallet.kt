@@ -23,13 +23,10 @@ internal suspend fun MobileWalletAdapter.submit(
     if (blockchain != Solana.Mainnet || !valid()) return WalletOutcome.NotSent
     var dispatched = false
     fun failure(error: Exception): WalletOutcome {
+        if (!dispatched) return WalletOutcome.NotSent
         val code = generateSequence<Throwable>(error) { it.cause }
             .filterIsInstance<JsonRpc20Client.JsonRpc20RemoteException>().firstOrNull()?.code
-        return when {
-            code == ProtocolContract.ERROR_NOT_SIGNED -> WalletOutcome.Declined
-            !dispatched -> WalletOutcome.NotSent
-            else -> WalletOutcome.Uncertain
-        }
+        return if (code == ProtocolContract.ERROR_NOT_SIGNED) WalletOutcome.Declined else WalletOutcome.Uncertain
     }
     return try {
         val result = transact(sender) { authorization ->
@@ -46,7 +43,7 @@ internal suspend fun MobileWalletAdapter.submit(
         }
         when (result) {
             is TransactionResult.Success -> result.payload
-            is TransactionResult.NoWalletFound -> WalletOutcome.NotSent
+            is TransactionResult.NoWalletFound -> if (dispatched) WalletOutcome.Uncertain else WalletOutcome.NotSent
             is TransactionResult.Failure -> failure(result.e)
         }
     } catch (e: Exception) {

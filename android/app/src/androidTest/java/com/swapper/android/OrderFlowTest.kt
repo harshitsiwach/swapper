@@ -21,6 +21,8 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.time.Instant
 import java.util.Base64
 
@@ -35,8 +37,10 @@ class OrderFlowTest {
     private val quote = Quote(SwapPair(Asset.Ether, Asset.BaseUSD), "0.05", "102.123456", "1.25",
         emptyList(), now.plusSeconds(600), true, id = "019a3c7e-5b1a-7c3e-9a51-6f3d2b8e4a10")
     private var server = RiftOrder("019a3c7e-6d2f-7b41-8c3e-2a9f4d5e6b70", quote.id, quote.pair, quote.amount,
-        deposit, recipient, owner, now, now.plusSeconds(604800), OrderStatus.Awaiting, null, null, null)
+        deposit, recipient, owner, now, now.plusSeconds(604800), OrderStatus.Awaiting, null, null, null,
+        "019a3c7e-6d2f-7b41-8c3e-2a9f4d5e6b71")
     private var creates = 0
+    private var checks = 0
     private var handoffs = 0
     private var receiptChecks = 0
     private var result: WalletOutcome = WalletOutcome.Declined
@@ -49,6 +53,7 @@ class OrderFlowTest {
 
         override suspend fun get(id: String): RiftOrder {
             assertEquals(server.id, id)
+            checks++
             return server
         }
 
@@ -70,7 +75,7 @@ class OrderFlowTest {
             else -> error("Unexpected RPC: $method")
         }
     }
-    private val flow = DepositFlow(book, { PaymentAccount(it, owner, "test-only") }, { rpc })
+    private val flow = DepositFlow(book, { PaymentAccount(it.from.chain, owner, "test-only") }, { rpc })
 
     private fun launch(recover: Boolean = false) {
         val app = ApplicationProvider.getApplicationContext<SwapperApplication>()
@@ -139,6 +144,52 @@ class OrderFlowTest {
         assertEquals(0, handoffs)
     }
 
+    @Test fun swappyPausesQueuedQuotesAndSavedOrdersThenResumesOnlyTheSelectedAmount() {
+        val app = ApplicationProvider.getApplicationContext<SwapperApplication>()
+        val requests = mutableListOf<String>()
+        lateinit var model: SwapModel
+        ui.setContent {
+            model = viewModel {
+                SwapModel(app, book) { pair, input, optimal ->
+                    requests.add(input)
+                    quote.copy(pair = pair, amount = input, optimal = optimal)
+                }
+            }
+            WatchOrders(model)
+        }
+        ui.runOnIdle {
+            model.edit("0.15")
+            model.openSwappy()
+        }
+        runBlocking {
+            val reference = requireNotNull(OrderReference.parse(server.id))
+            book.recover(reference, book.lookup(reference).single())
+        }
+        ui.waitForIdle()
+        ui.runOnIdle {
+            assertFalse(model.loading)
+            assertEquals(listOf("0.05"), requests)
+            assertEquals(0, checks)
+            model.closeSwappy()
+        }
+        ui.waitUntil(5_000) { checks == 1 && model.quote?.amount == "0.15" }
+        ui.runOnIdle {
+            val current = model.quote
+            model.openSwappy()
+            assertSame(current, model.quote)
+            model.closeSwappy()
+            model.edit("0.25")
+            model.openSwappy()
+            model.closeSwappy(SwapDraft(quote.pair, "0.3"))
+        }
+        ui.waitForIdle()
+        ui.runOnIdle {
+            assertEquals(listOf("0.05", "0.15", "0.3"), requests)
+            assertEquals(0, creates)
+            assertEquals(0, handoffs)
+        }
+    }
+
     @Test fun editCancelsCreationAndOnlyTheReviewedQuoteCanCreate() {
         reviewOrder()
         ui.onNodeWithText("Edit").performClick()
@@ -166,7 +217,16 @@ class OrderFlowTest {
         await("Wallet declined the request. Check your wallet history before trying again.")
         assertEquals(1, handoffs)
         ui.onNodeWithText("Continue to wallet").assertDoesNotExist()
-        ui.onNodeWithText("Check deposit").assertIsEnabled()
+        ui.onNodeWithText("Check deposit").assertDoesNotExist()
+        ui.onNodeWithText("Pay manually").assertDoesNotExist()
+        tap("Did the request fail?")
+        ui.onNodeWithText("Recheck unpaid order").assertIsNotEnabled()
+        ui.onNode(isToggleable()).performScrollTo().assertIsOff().performClick()
+        val before = checks
+        ui.onNodeWithText("Recheck unpaid order").performClick()
+        await("Check deposit")
+        assertTrue(checks > before)
+        assertEquals(1, handoffs)
     }
 
     @Test fun submissionLocksPaymentAndOnlyRiftCanConfirmDelivery() {
@@ -204,6 +264,16 @@ class OrderFlowTest {
         ui.onNodeWithText("Pay manually").assertDoesNotExist()
         ui.onNodeWithText(deposit).assertDoesNotExist()
         assertEquals(PaymentState.WalletPending, book.orders.value.single().state)
+        tap("Did the request fail?")
+        ui.onNodeWithText("Recheck unpaid order").assertIsNotEnabled()
+        ui.onNodeWithText("Keep tracking").performClick()
+        ui.onNodeWithText("Check deposit").assertDoesNotExist()
+        tap("Did the request fail?")
+        ui.onNode(isToggleable()).performScrollTo().assertIsOff().performClick()
+        ui.onNodeWithText("Recheck unpaid order").performClick()
+        await("Check deposit")
+        assertEquals(PaymentState.Open, book.orders.value.single().state)
+        assertEquals(1, handoffs)
     }
 
     @Test fun revealingManualInstructionsExcludesWalletDispatchAndCanBeMarkedSent() {
@@ -228,7 +298,13 @@ class OrderFlowTest {
         await("Look up with Rift")
         ui.onNode(hasSetTextAction()).performTextInput(server.id)
         tap("Look up with Rift")
+        await("Track this swap")
+        ui.onNodeWithText(recipient).assertExists()
+        ui.onNodeWithText(deposit).assertDoesNotExist()
+        assertTrue(book.orders.value.isEmpty())
+        tap("Track this swap")
         await("Recovered for tracking only. No payment actions.")
+        ui.onNodeWithText(deposit).assertDoesNotExist()
         ui.onNodeWithText("Pay manually").assertDoesNotExist()
         ui.onNodeWithText("Check deposit").assertDoesNotExist()
         assertEquals(0, creates)
@@ -239,6 +315,13 @@ class OrderFlowTest {
         val payer = PaymentAccount(FeeChain.Solana, "FVen3X669xLzsi6N2V91DoiyzHzg1uAgqiT8jZ9nS96Z")
         val target = "586Z7H2vpX9qNhN2T4e9Utugie3ogjbxzGaMtM3E6HR5"
         val block = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+        fun tokenAccount(owner: String, amount: Long): JSONObject {
+            val bytes = ByteBuffer.allocate(165).order(ByteOrder.LITTLE_ENDIAN)
+                .put(requireNotNull(AddressQR.base58("Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB")))
+                .put(requireNotNull(AddressQR.base58(owner))).putLong(amount).put(108, 1).array()
+            return JSONObject().put("owner", "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA")
+                .put("lamports", 2_039_280).put("data", JSONArray().put(Base64.getEncoder().encodeToString(bytes)).put("base64"))
+        }
         for (asset in listOf(Asset.Sol, Asset.SolTether)) {
             val order = server.copy(pair = SwapPair(asset, Asset.BaseUSD), deposit = target, refund = payer.address)
             val saved = JSONArray().put(TrackedOrder(order, PaymentState.Open, quote.output).encode())
@@ -260,10 +343,16 @@ class OrderFlowTest {
                     }
                     "simulateTransaction" -> {
                         unsigned = Base64.getDecoder().decode(params.getString(0))
-                        assertEquals(payer.address, params.getJSONObject(1).getJSONObject("accounts")
-                            .getJSONArray("addresses").getString(0))
+                        val addresses = params.getJSONObject(1).getJSONObject("accounts").getJSONArray("addresses")
+                        assertEquals(payer.address, addresses.getString(0))
                         val after = if (asset == Asset.Sol) 949_995_000 else 997_955_720
-                        JSONObject("""{"value":{"err":null,"accounts":[{"lamports":$after,"owner":"${"1".repeat(32)}"}]}}""")
+                        val accounts = JSONArray().put(JSONObject().put("lamports", after).put("owner", "1".repeat(32)))
+                        if (asset == Asset.SolTether) {
+                            assertEquals("D2iy7FM23h5qpEqFd9kTiJdyH1e14ogNMWM9ccKpchCc", addresses.getString(1))
+                            assertEquals("5sxX9QfsBHgsyb6ZubGRRgjmNUYAzen7eM9GT8YdbrVh", addresses.getString(2))
+                            accounts.put(tokenAccount(payer.address, 0)).put(tokenAccount(target, 50_000))
+                        }
+                        JSONObject().put("value", JSONObject().put("err", JSONObject.NULL).put("accounts", accounts))
                     }
                     "getFeeForMessage" -> {
                         assertArrayEquals(unsigned.copyOfRange(65, unsigned.size), Base64.getDecoder().decode(params.getString(0)))

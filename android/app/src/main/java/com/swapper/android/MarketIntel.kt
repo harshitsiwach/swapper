@@ -65,6 +65,8 @@ internal data class SearchTrend(val id: String, val rank: Int, val name: String,
 }
 
 internal object IntelFigures {
+    const val volumeURL = "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=bitcoin,ethereum,solana,binancecoin,usd-coin,tether"
+    const val chainsURL = "https://api.llama.fi/v2/chains"
     val networks = listOf("Ethereum", "Solana", "BSC", "Base", "Arbitrum", "Bitcoin")
     private val coins = mapOf("bitcoin" to "BTC", "ethereum" to "ETH", "solana" to "SOL", "binancecoin" to "BNB",
         "usd-coin" to "USDC", "tether" to "USDT")
@@ -132,6 +134,7 @@ internal class IntelClient(
     private val now: () -> Instant = Instant::now
 ) {
     private val cache = ConcurrentHashMap<BoardSection, IntelSample>()
+    private var headlines = emptyMap<NewsSource, List<MarketHeadline>>()
     private val locks = BoardSection.entries.associateWith { Mutex() }
 
     suspend fun load(section: BoardSection): IntelSample? = locks.getValue(section).withLock {
@@ -139,6 +142,7 @@ internal class IntelClient(
         cache[section]?.let { if (it.checked <= time && it.checked > time.minus(IntelSample.lifetime)) return@withLock it }
         cache.remove(section)
         val content = available { withContext(Dispatchers.Default) { read(section) } } ?: return@withLock null
+        if (content is IntelContent.News) return@withLock IntelSample(content, headlines.values.flatten().minOf { it.checked })
         IntelSample(content, now()).also { if (it.isComplete(section)) cache[section] = it }
     }
 
@@ -147,18 +151,23 @@ internal class IntelClient(
         BoardSection.Trending -> IntelContent.Trends(SearchTrend.parse(fetch("https://api.coingecko.com/api/v3/search/trending")))
         BoardSection.Volume, BoardSection.Ecosystem -> {
             // The public request is identical for every board. Filter selections on device.
-            val url = if (section == BoardSection.Volume)
-                "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=bitcoin,ethereum,solana,binancecoin,usd-coin,tether"
-                else "https://api.llama.fi/v2/chains"
+            val url = if (section == BoardSection.Volume) IntelFigures.volumeURL else IntelFigures.chainsURL
             IntelContent.Amounts(IntelFigures.parse(fetch(url), section == BoardSection.Volume, now()))
         }
         BoardSection.News -> coroutineScope {
+            // Only refetch missing or expired publishers under the news section lock.
+            val start = now()
             val results = NewsSource.entries.map { source ->
-                async { source to available { source.headlines(fetch(source.feed), now()) } }
+                async {
+                    headlines[source]?.takeIf { items -> items.any { it.fresh(start) } }
+                        ?: available { source.headlines(fetch(source.feed), now()) }.orEmpty()
+                }
             }.awaitAll()
-            val missing = results.filter { it.second == null }.map { it.first }
-            require(missing.size < results.size)
-            IntelContent.News(MarketHeadline.latest(results.flatMap { it.second.orEmpty() }), missing)
+            val end = now()
+            val stories = results.flatten().filter { it.fresh(end) }
+            headlines = stories.groupBy { it.source }
+            require(stories.isNotEmpty())
+            IntelContent.News(MarketHeadline.latest(stories), NewsSource.entries.filterNot { it in headlines })
         }
     }
 

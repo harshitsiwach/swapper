@@ -16,7 +16,7 @@ internal sealed interface Transfer
 // No arbitrary calldata or allowances. Only the registered gas coin or
 // transfer(address,uint256) on a known contract can reach the wallet.
 internal class EvmTransfer private constructor(
-    val account: PaymentAccount, val target: String, val quantity: BigInteger, private val data: String
+    val item: TrackedOrder, val account: PaymentAccount, val target: String, val quantity: BigInteger, private val data: String
 ) : Transfer {
     val value = if (data == "0x") quantity else BigInteger.ZERO
 
@@ -31,9 +31,9 @@ internal class EvmTransfer private constructor(
             val deposit = item.order.deposit
             require(AddressQR.evm(account.address) && AddressQR.evm(deposit) && !deposit.equals(account.address, true))
             val units = item.baseUnits(256)
-            if (asset == account.chain.token) return EvmTransfer(account, deposit, units, "0x")
+            if (asset == account.chain.token) return EvmTransfer(item, account, deposit, units, "0x")
             val transfer = "0xa9059cbb" + deposit.drop(2).lowercase().padStart(64, '0') + units.toString(16).padStart(64, '0')
-            return EvmTransfer(account, WalletBalances.token(asset), units, transfer)
+            return EvmTransfer(item, account, WalletBalances.token(asset), units, transfer)
         }
     }
 }

@@ -39,41 +39,34 @@ internal class SwappyRequest(input: String) {
         const val example = "Swap 100 USDC on Base to SOL on Solana"
         private const val unclear = "Try: $example. Use a token amount, not a dollar value."
         private const val unsupported = "Use supported tokens and networks only. Swappy cannot create orders, sign or send funds."
-        private val commands = Regex("""(please )?((swap|trade|convert|exchange|quote) )?[0-9.]+ [a-z0-9]+( (on|from) [a-z0-9]+)? (to|into|for) [a-z0-9]+( on [a-z0-9]+)?""")
-        private val filler = setOf("please", "swap", "trade", "convert", "exchange", "quote", "turn", "change",
-            "on", "from", "my", "of", "how", "much", "would", "will", "could", "i",
-            "get", "receive", "can", "you", "me", "if", "want", "the", "network")
+        private const val payment = "(?<raw>[0-9.]+) (?<source>[a-z][a-z0-9.]*)(?: (?:on|from) (?<sourceChain>[a-z0-9]+))?"
+        private const val receipt = "(?<target>[a-z][a-z0-9.]*)(?: on (?<targetChain>[a-z0-9]+))?"
+        private const val pair = "$payment (?:to|into|for) $receipt"
+        private val command = Regex("(?:please )?(?:(?:swap|trade|convert|exchange|quote|turn|change) (?:my )?)?$pair(?: please)?")
+        private val receiveQuestion = Regex("how much $receipt(?: (?:would|will|could|can) i (?:get|receive))? (?:for|using|with) $payment")
+        private val conversational = Regex("(?:can|could|would|will) you (?:please )?(?:swap|trade|convert|exchange|quote|turn|change) (?:my )?$pair")
     }
 
     init {
         if (input.length > 180) throw DraftError(unclear)
-        val words = input.lowercase().replace("bnb chain", "bsc").trim().trimEnd('?').split(Regex("\\s+"))
-        val split = words.indices.singleOrNull { words[it] in setOf("to", "into", "for", "with", "using") }
-            ?: throw DraftError(unclear)
-        val raw = words.singleOrNull { it.firstOrNull()?.isDigit() == true || it.startsWith('.') }
-            ?: throw DraftError(unclear)
-        val left = words.take(split)
-        val right = words.drop(split + 1)
-        val reverse = raw in right
-        if (reverse && words[split] !in setOf("for", "using", "with") ||
-            !reverse && words[split] in setOf("with", "using")) throw DraftError(unclear)
-        val from = resolve(if (reverse) right else left, raw)
-        val to = resolve(if (reverse) left else right, raw)
+        text = input.lowercase().trim().removeSuffix("?").replace(Regex("\\s+"), " ").replace("bnb chain", "bsc")
+        val local = command.matchEntire(text) ?: receiveQuestion.matchEntire(text)
+        simple = local != null
+        val fields = (local ?: conversational.matchEntire(text))?.groups
+            ?: throw DraftError("Put the amount before the token you want to send. Try: Swap 1 SOL for BTC.")
+        val raw = fields["raw"]?.value ?: throw DraftError(unclear)
+        val from = resolve(fields["source"]?.value, fields["sourceChain"]?.value)
+        val to = resolve(fields["target"]?.value, fields["targetChain"]?.value)
         if (from == to) throw DraftError("Choose a different receiving token or network.")
         val amount = exactAmount(raw, from.decimals)
             ?: throw DraftError("Use a positive amount with at most ${from.decimals} decimal places.")
         draft = SwapDraft(SwapPair(from, to), amount)
-        text = words.joinToString(" ")
-        simple = commands.matches(text)
     }
 
-    // No arbitrary prompt text: account for each word before invoking Nano.
-    private fun resolve(words: List<String>, raw: String): Asset {
-        val terms = words.filterNot { it in filler || it == raw }
+    // Match the two fields in order before invoking Nano. A network is never a ticker.
+    private fun resolve(symbol: String?, network: String?): Asset {
         val matches = Asset.entries.filter {
-            val ticker = it.ticker.lowercase()
-            val chain = it.id.substringBefore('.')
-            terms == listOf(ticker) || terms == listOf(ticker, chain) || terms == listOf(chain, ticker)
+            it.ticker.lowercase() == symbol && (network == null || network == it.id.substringBefore('.'))
         }
         if (matches.isEmpty()) throw DraftError(unsupported)
         return matches.singleOrNull() ?: throw DraftError("Which network for ${matches.first().ticker}? Add ‘on’ and the network after the token.")

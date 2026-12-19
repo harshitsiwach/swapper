@@ -56,12 +56,12 @@ internal fun WalletDeposit(
     val scope = rememberCoroutineScope()
     val asset = item.from
     val chain = asset.chain
-    val account = flow.payer(chain)
+    val account = flow.payer(item)
     val stage = flow.stage
     if (stage is DepositStage.Ready && stage.id == item.id) {
         val review = stage.review
         ReviewDeposit(review, now, review.item == item && review.valid(account, now),
-            cancel = { flow.dismiss(item.id) }, approve = { approve(review) })
+            cancel = { flow.dismiss(item.id); model.evm.endReview() }, approve = { approve(review) })
     }
     Column(Modifier.fillMaxWidth().sticker(Color.White, 22, 4).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -81,8 +81,7 @@ internal fun WalletDeposit(
                     wallet.selected.chain != chain -> "Select an approved ${asset.network} account in Wallets and use that network in your wallet."
                     !model.evm.online -> "WalletConnect is offline. Check your connection and reopen your wallet."
                     model.evm.unsupportedNetwork -> "Switch to ${asset.network} in your wallet or reconnect."
-                    !model.evm.allowsDeposits(wallet.selected) -> "This account is read only. Allow ${asset.network} requests in Wallets. Nothing is sent until you review and approve a transfer."
-                    else -> "Switch your wallet to ${asset.network} or reconnect to confirm this account."
+                    else -> "This account is read only. Allow a request for this order in Wallets. Nothing is sent until you review and approve the transfer."
                 })
                 Action(if (chain.chainId != null && wallet != null) "Open wallets" else "Choose wallet", Aqua, onClick = openWallet)
             }

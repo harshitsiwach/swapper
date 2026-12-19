@@ -2,9 +2,11 @@
 
 **Native Android preview:** open the [Android Studio project](android/README.md).
 It includes Rift quotes and orders, deposit review for EVM and Solana wallets,
-tracking and recovery, [Swappy Boards and market intelligence](android/README.md#swappy-boards)
+tracking and recovery, [Swappy Boards](android/README.md#swappy-boards),
+[memory, briefings and research](android/README.md#daily-brief-and-research)
 and a separate Strategy Lab. Execution has been tested with fixtures, not
-real funds. The web app is described below.
+real funds. Use the `web` branch for the current React app and `iphone` for
+the native SwiftUI project. The web files here are the older starting point.
 
 **Swap anything. Anywhere.** A colorful, maximal-brutalist, game-like
 cross-chain exchange front-end built on the [Rift Router API](https://www.rift.trade/docs):

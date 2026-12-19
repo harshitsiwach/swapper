@@ -20,7 +20,8 @@ class SmartSwapTest {
     private val quote = Rift.decode("""{
         "format":"formatted","id":"019a3c7e-5b1a-7c3e-9a51-6f3d2b8e4a10","from":"ethereum.eth","to":"base.usdc","amount_in":"1",
         "estimated_amount_out":"1995.000001","estimated_execution_cost":"0.50","expires_at":"${now.plusSeconds(600)}",
-        "route":[{"type":"venue","venue":"winner","from":"ethereum.eth","to":"base.usdc","amount_out":"1995.500001"}],
+        "route":[{"type":"venue","venue":"winner","from":"ethereum.eth","to":"base.usdc","amount_in":"1","amount_out":"1995.500001"},
+                 {"type":"delivery","amount_in":"1995.500001","execution_cost":"0.50","integrator_fee":"0","amount_out":"1995.000001"}],
         "quote_candidates":{"single_hop":{"candidates":[null,{"status":"failed"},${candidate("relay", "1995")},
         ${candidate("wrong", "2100", input = "2")},${candidate("duplicate", "2300", status = "failed")},
         ${candidate("bad", "2100.0000001")},${candidate("relay", "1995")}]},
@@ -136,6 +137,16 @@ class SmartSwapTest {
         assertThrows(DraftError::class.java) { request.validate(model.copy(destination = "unverified.sol")) }
     }
 
+    @Test fun receivingAmountCannotReverseASwapInstruction() {
+        for (input in listOf("Swap SOL for 0.01 BTC", "Trade BTC for 1 SOL", "Quote BTC for 1 SOL",
+            "Swap SOL with 0.01 BTC", "How much BTC would I swap for 1 SOL?")) {
+            assertThrows(input, DraftError::class.java) { SwappyRequest(input) }
+        }
+        val expected = SwapDraft(SwapPair(Asset.Sol, Asset.Bitcoin), "1")
+        assertEquals(expected, SwappyRequest("Trade 1 SOL for BTC").draft)
+        assertEquals(expected, SwappyRequest("How much BTC would I get for 1 SOL?").draft)
+    }
+
     @Test fun rejectsAmbiguousAssetsPrecisionAndPaymentInstructions() {
         for (bad in listOf("Swap 1 ETH to SOL", "Swap 1 ETH on Base to USDC", "Swap 1 FAKE to SOL",
             "Swap 0.0000001 USDC on Base to SOL", "Swap $100 ETH on Base to SOL",
@@ -144,5 +155,15 @@ class SmartSwapTest {
             "Create order for 1 SOL to BTC", "Swap 1 SOL to 2 BTC")) {
             assertThrows(bad, DraftError::class.java) { SwappyRequest(bad) }
         }
+    }
+
+    @Test fun draftNeedsAnExplicitSendAmountAndCompleteNetworkNames() {
+        for (input in listOf("Swap 1 SOL to BTC on", "Swap 1 SOL on get to BTC", "Swap 1 SOL on to BTC",
+            "Swap 1 Solana on SOL to BTC", "How much BTC on my would I get for 1 SOL?",
+            "Get 1 SOL for BTC", "I want 1 SOL for BTC", "Quote me 1 SOL to receive for BTC")) {
+            assertThrows(input, DraftError::class.java) { SwappyRequest(input) }
+        }
+        val draft = SwappyRequest("Swap 1 SOL from Solana to BTC on Bitcoin").fallback()
+        assertEquals(draft, SwappyRequest("How much BTC on Bitcoin can I receive using 1 SOL on Solana?").fallback())
     }
 }

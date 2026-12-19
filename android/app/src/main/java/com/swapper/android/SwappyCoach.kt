@@ -24,8 +24,11 @@ internal sealed interface SwappyTopic {
 }
 
 internal sealed interface CoachAction {
+    data object Memory : CoachAction
+    data object Brief : CoachAction
     data class Pulse(val query: PulseQuery) : CoachAction
     data class Boards(val board: MarketBoard?) : CoachAction
+    data class Research(val query: ResearchQuery) : CoachAction
     data class Practice(val lesson: TradeLesson, val trade: PracticeTrade = PracticeTrade()) : CoachAction
     data class Lab(val query: LabQuery) : CoachAction
     data class Price(val asset: Asset, val above: Boolean = true, val target: String = "") : CoachAction
@@ -62,6 +65,8 @@ internal class CoachRequest private constructor(val action: CoachAction, private
 
     companion object {
         private val spaces = Regex("\\s+")
+        private val researchIntent = Regex("""\b(?:research|report)\b""")
+        private val research = Regex("""(?:(?:show|give) (?:me )?|open |build |create )?(?:a )?(?:deep )?(?:research(?: report)?|report)(?: on| for| about)? ([a-z]+)(?: (?:this |over |last |for )?(day|24h|1d|week|7d|1w|month|30 days|30d|1m|year|1y))?\.?""")
         private val marketWords = """
             a about action against am an and are at been big biggest bigger bumpy by can change changed chart
             check compare compared cost could current daily day did dip dips do doing down drawdown drop dropped end
@@ -78,7 +83,7 @@ internal class CoachRequest private constructor(val action: CoachAction, private
             show source swap teach the to token trade trading understand wallet want what which who why work works
         """.trim().split(spaces).toSet()
         private val resize = Regex("""(?:make it|change (?:it|the amount) to|same pair for) ([0-9.]+)""")
-        private val replay = Regex("""backtest(?: dca)?(?: on)?(?: \$?(100|500|1000|1,000)(?: of| in)?)? ([a-z]+)(?: (?:this |over |for |last )?(week|7d|1w|month|30 days|1m|year|1y))?""")
+        private val replay = Regex("""backtest(?: dca| moving average| sma)?(?: on)?(?: \$?(100|500|1000|1,000)(?: of| in)?)? ([a-z]+)(?: (?:this |over |for |last )?(week|7d|1w|month|30 days|1m|year|1y))?""")
         private val paper = Regex("""paper (?:trade|buy)(?: \$?(100|500|1000|1,000)(?: of| in)?)? ([a-z]+)""")
         private val practiceAmount = Regex("(?:practice|simulate) (?:swapping )?([0-9]+) usdc(?: on base)?(?: (?:to|for) sol(?: on solana)?)?")
         private val whatIf = Regex("what (?:happens )?if (sol|solana|it) (rises|goes up|falls|drops|goes down) (?:by )?10 ?(?:%|percent)")
@@ -87,6 +92,15 @@ internal class CoachRequest private constructor(val action: CoachAction, private
         private val condition = Regex("""(?:(.+?) )?(?:(is|goes|gets|drops|falls|rises|moves) )?(?:at or )?(above|over|below|under) (\$?[0-9.,]+)(?: ([a-z/-]+))?""")
         private val gasSubject = Regex("gas on ([a-z]+)|([a-z]+) gas")
         private val priceNumber = Regex("""\$?(?:(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]{1,18})?|\.[0-9]{1,18})""")
+        private val briefing = Regex("(?:(?:show|give) (?:me )?|open )?(?:my |today's )?(?:morning |daily |market )?brief(?:ing)?")
+
+        fun briefingLesson(readings: List<PulseReading>): CoachRequest {
+            val recovered = readings.any { it.recoveredDip }
+            val swings = readings.any { it.wideRange }
+            val lens = if (recovered) PulseLens.Dip else if (swings) PulseLens.Range else PulseLens.Move
+            return CoachRequest(CoachAction.Pulse(PulseQuery(readings.map { it.asset }, lens = lens)),
+                "What should I learn about a chart? A dip recovered: $recovered. Wide price range: $swings.")
+        }
 
         fun parse(raw: String, topic: SwappyTopic? = null): CoachRequest? {
             if (raw.length > 180) return null
@@ -94,7 +108,22 @@ internal class CoachRequest private constructor(val action: CoachAction, private
                 .trim().trimEnd('?', '!').replace(spaces, " ")
                 .replace("24 hours", "24h").replace("7 days", "7d")
             if (text.isEmpty()) return null
+            if (briefing.matches(text)) return CoachRequest(CoachAction.Brief)
+            if (text in setOf("memory", "open memory", "swappy memory", "my preferences", "edit preferences",
+                    "show my memory", "forget my preferences")) return CoachRequest(CoachAction.Memory)
             val previous = (topic as? SwappyTopic.Market)?.query
+            if (researchIntent.containsMatchIn(text)) {
+                val fields = research.matchEntire(text)?.groupValues
+                val asset = fields?.get(1)?.let { if (it == "it") previous?.single else PulseQuery.asset(it) }
+                if (asset == null) return CoachRequest(CoachAction.Help("Research one market at a time. Try \"Research SOL this week\"."))
+                val period = when (fields[2]) {
+                    "day", "24h", "1d" -> PulsePeriod.Day
+                    "month", "30 days", "30d", "1m" -> PulsePeriod.Month
+                    "year", "1y" -> PulsePeriod.Year
+                    else -> PulsePeriod.Week
+                }
+                return CoachRequest(CoachAction.Research(ResearchQuery(asset, period)))
+            }
             BoardIntent.parse(text, previous)?.let { intent ->
                 return when (intent) {
                     BoardIntent.Open -> CoachRequest(CoachAction.Boards(null))
@@ -117,7 +146,8 @@ internal class CoachRequest private constructor(val action: CoachAction, private
                     else -> PulsePeriod.Month
                 }
                 val dollars = fields[1].replace(",", "").toIntOrNull() ?: 500
-                return CoachRequest(CoachAction.Lab(LabQuery(asset, dollars, period, isPaper)))
+                val moving = text.startsWith("backtest moving average ") || text.startsWith("backtest sma ")
+                return CoachRequest(CoachAction.Lab(LabQuery(asset, dollars, period, isPaper, moving)))
             }
             resize.matchEntire(text)?.let {
                 val draft = (topic as? SwappyTopic.Draft)?.draft

@@ -73,11 +73,12 @@ class BoardFlowTest {
         var calls = 0
         var topic: PulseQuery? = null
         var practice: Asset? = null
+        var research: Asset? = null
         ui.setContent {
             MaterialTheme {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     var board by remember { mutableStateOf(MarketBoard()) }
-                    BoardPrices(board, 0, "Local commands", { board = it }, { topic = it }, { practice = it }) { assets, period ->
+                    BoardPrices(board, 0, "Local commands", { board = it }, { topic = it }, { practice = it }, { research = it }) { assets, period ->
                         gate.await()
                         val first = MarketPoint(now.minusSeconds(period.seconds), BigDecimal.TEN)
                         val last = MarketPoint(now.minusSeconds(30), BigDecimal.TEN)
@@ -101,9 +102,11 @@ class BoardFlowTest {
         tap("Range")
         tap("SOL")
         tap("1W backtest")
+        tap("Research SOL")
         tap("Ask Swappy")
         ui.runOnIdle {
             assertEquals(Asset.Sol, practice)
+            assertEquals(Asset.Sol, research)
             assertEquals(PulseQuery(listOf(Asset.Sol), PulsePeriod.Week, PulseLens.Range), topic)
         }
         ui.onNodeWithText("Get live quote").assertDoesNotExist()
@@ -143,5 +146,44 @@ class BoardFlowTest {
         ui.onNodeWithText("Bitcoin update").assertExists()
         ui.onNodeWithText("Solana news").assertExists()
         ui.onNodeWithText("Retry missing data").assertDoesNotExist()
+    }
+
+    @Test fun researchRetriesWithoutOfferingEmptyOrMismatchedExports() {
+        val now = Instant.now()
+        val first = ResearchQuery(Asset.Sol)
+        val next = CompletableDeferred<Unit>()
+        var requests = 0
+        ui.setContent {
+            MaterialTheme {
+                ResearchSheet(first, close = {}) { query ->
+                    if (++requests == 1) return@ResearchSheet ResearchReport.build(
+                        query, PulseSnapshot(emptyList(), null), emptyMap(), now)
+                    if (query.period == PulsePeriod.Month) next.await()
+                    fun point(seconds: Long, price: Int) = MarketPoint(now.minusSeconds(seconds), price.toBigDecimal())
+                    val row = requireNotNull(PulseReading.create(query.asset,
+                        listOf(point(query.period.seconds, 100), point(1, 80)), point(0, 110), query.period, now))
+                    ResearchReport.build(query, PulseSnapshot(listOf(row), now), emptyMap(), now)
+                }
+            }
+        }
+        await("No recent SOL price")
+        ui.onNodeWithText("Save report (.txt)").assertDoesNotExist()
+        tap("Retry sources")
+        await("SOL over 1W")
+        ui.onNodeWithText("Unavailable: Coinbase BTC", substring = true).assertExists()
+        ui.onNodeWithText("[1] Coinbase").assertExists()
+        ui.onNodeWithText("Save report (.txt)").assertIsEnabled()
+        ui.onNodeWithContentDescription("Compare against").performClick()
+        ui.onNodeWithText("ETH").performClick()
+        await("Unavailable: Coinbase ETH")
+        tap("1M")
+        await("Checking public sources")
+        ui.onNodeWithText("SOL over 1W").assertDoesNotExist()
+        ui.onNodeWithText("Save report (.txt)").assertDoesNotExist()
+        next.complete(Unit)
+        await("SOL over 1M")
+        ui.onNodeWithText("Unavailable: Coinbase ETH", substring = true).assertExists()
+        ui.onNodeWithText("Get live quote").assertDoesNotExist()
+        ui.onNodeWithText("Create order").assertDoesNotExist()
     }
 }

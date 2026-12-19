@@ -89,11 +89,12 @@ internal enum class OrderStatus(val wire: String, val label: String, val guidanc
 internal data class RiftOrder(
     val id: String, val quoteId: String, val pair: SwapPair, val amount: String, val deposit: String,
     val recipient: String, val refund: String?, val created: Instant, val deadline: Instant, val status: OrderStatus,
-    val depositTx: String?, val payoutTx: String?, val settled: String?
+    val depositTx: String?, val payoutTx: String?, val settled: String?, val vaultId: String?
 ) {
     val payoutAsset get() = if (status == OrderStatus.Refunded) pair.from else pair.to
 
     fun acceptsUpdate(next: RiftOrder): Boolean {
+        if (next.vaultId == null || (vaultId != null && next.vaultId != vaultId)) return false
         if (id != next.id || quoteId != next.quoteId || pair != next.pair || amount != next.amount ||
             deposit != next.deposit || recipient != next.recipient || created != next.created || deadline != next.deadline) return false
         if (refund != next.refund && (refund != null || next.status == OrderStatus.Awaiting)) return false
@@ -108,26 +109,30 @@ internal data class RiftOrder(
         return (payoutTx == null || payoutTx == next.payoutTx) && (settled == null || settled == next.settled)
     }
 
-    fun encode(): JSONObject = JSONObject().put("format", "formatted").put("id", id).put("quote_id", quoteId)
+    fun encode(): JSONObject = JSONObject().put("format", "formatted").put("id", id).put("quote_id", quoteId).put("vault_id", vaultId)
         .put("from", pair.from.id).put("to", pair.to.id).put("amount_in", amount).put("deposit_address", deposit)
         .put("to_address", recipient).put("refund_address", refund).put("status", status.wire)
         .put("created_at", created.toString()).put("deposit_deadline", deadline.toString())
         .put("deposit_tx", depositTx).put("payout_tx", payoutTx).put("amount_out", settled)
 
     companion object {
-        fun decode(data: JSONObject): RiftOrder {
+        fun decode(data: JSONObject, stored: Boolean = false): RiftOrder {
             fun text(key: String) = data.get(key) as String
             fun optional(key: String) = if (data.isNull(key)) null else text(key)
             fun token(key: String) = Asset.entries.single { it.id == text(key).lowercase() }
             fun tx(key: String, asset: Asset) = optional(key)?.let { requireNotNull(OrderReference.forAsset(it, asset)) }
-            require(text("format") == "formatted")
+            require(text("format") == "formatted" && data.hasNoIntegratorFee())
             val pair = SwapPair(token("from"), token("to"))
             val id = requireNotNull(orderID(text("id")))
             val quoteId = requireNotNull(orderID(text("quote_id")))
+            // Older local rows acquire their vault ID on the first matching server refresh.
+            val legacy = stored && !data.has("vault_id")
+            val vault = if (legacy) null else requireNotNull(orderID(requireNotNull(data.opt("vault_id") as? String)))
             val amount = requireNotNull(exactAmount(text("amount_in"), pair.from.decimals))
             val deposit = pair.from.address(text("deposit_address"))
             val recipient = pair.to.address(text("to_address"))
             val refund = optional("refund_address")?.let { pair.from.address(it) }
+            require(deposit != recipient && deposit != refund)
             val created = Instant.parse(text("created_at"))
             val deadline = Instant.parse(text("deposit_deadline"))
             require(deadline > created)
@@ -135,9 +140,11 @@ internal data class RiftOrder(
             val payout = if (status == OrderStatus.Refunded) pair.from else pair.to
             val out = optional("amount_out")?.let { if (it == "0") it else requireNotNull(exactAmount(it, payout.decimals)) }
             val payoutTx = tx("payout_tx", payout)
-            require((out == null && payoutTx == null) || status in setOf(OrderStatus.Delivered, OrderStatus.Refunded))
+            if (status == OrderStatus.Delivered || status == OrderStatus.Refunded) {
+                require(legacy || (out != null && payoutTx != null))
+            } else require(out == null && payoutTx == null)
             return RiftOrder(id, quoteId, pair, amount, deposit, recipient, refund, created, deadline, status,
-                tx("deposit_tx", pair.from), payoutTx, out)
+                tx("deposit_tx", pair.from), payoutTx, out, vault)
         }
     }
 }
@@ -156,7 +163,10 @@ internal data class TrackedOrder(
     fun awaiting(now: Instant) = order.status == OrderStatus.Awaiting && order.depositTx == null &&
         order.deadline > now.plusSeconds(60) && order.created <= now.plusSeconds(60)
 
-    fun canPay(now: Instant) = awaiting(now) && state == PaymentState.Open && submittedTx == null && estimate != null
+    fun canPay(now: Instant) = awaiting(now) && order.vaultId != null && state == PaymentState.Open && submittedTx == null && estimate != null
+
+    fun canRecheck(now: Instant) = (state == PaymentState.WalletPending || state == PaymentState.Submitted) &&
+        submittedTx == null && estimate != null && order.vaultId != null && awaiting(now)
 
     fun progress(now: Instant): Pair<String, String> = when {
         order.status != OrderStatus.Awaiting -> order.status.label to order.status.guidance
@@ -184,7 +194,7 @@ internal data class TrackedOrder(
 
     companion object {
         fun restore(data: JSONObject): TrackedOrder {
-            val order = RiftOrder.decode(data.getJSONObject("order"))
+            val order = RiftOrder.decode(data.getJSONObject("order"), stored = true)
             val state = PaymentState.valueOf(data.get("state") as String)
             val estimate = if (data.isNull("estimate")) null
                 else requireNotNull(exactAmount(data.get("estimate") as String, order.pair.to.decimals))
