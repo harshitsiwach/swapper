@@ -2,7 +2,9 @@
 {
   "mobile": {
     "platform": "swift",
-    "wallet_method": "phantom-deeplink",
+    "wallet_method": "embedded",
+    "wallet_provider": "privy",
+    "wallet_fallbacks": ["phantom-deeplink", "solflare", "backpack", "coinbase", "reown-sign"],
     "scaffold_repo": "harshitsiwach/swapper",
     "physical_device_tested": false
   },
@@ -29,8 +31,13 @@
 }
 ```
 
-Solana uses Phantom, Solflare or Backpack. EVM uses Coinbase Wallet or Reown Sign, including Reown's
-browser-based social wallet. Keep the public project ID in local build settings.
+Privy uses email codes and the primary embedded Ethereum and Solana wallets.
+Use the public PRIVY_APP_ID and iOS PRIVY_CLIENT_ID in Local.xcconfig or CI;
+never use an app secret. Restore read access only. Check both wallet identities
+before sending a reviewed deposit. A late signature cannot authorize a broadcast.
+Solana fallbacks are Phantom, Solflare or Backpack. EVM fallbacks are Coinbase
+Wallet and Reown Sign, including Reown's browser-based social wallet. Keep
+the public Reown project ID in local build settings.
 Testing is simulator-only. Never create live orders or send deposits in tests.
 
 Portfolio reads registered Solana and EVM assets plus confirmed BTC at the

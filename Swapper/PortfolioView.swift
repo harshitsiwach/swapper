@@ -35,7 +35,7 @@ extension WalletStore {
     var portfolioScope: PortfolioScope {
         var all = evmAccounts
         if let bitcoin = bitcoinAccount { all.insert(bitcoin, at: 0) }
-        if let address = solana?.address, let sol = AssetRegistry.asset(id: "solana.sol") {
+        if let address = solanaAddress, let sol = AssetRegistry.asset(id: "solana.sol") {
             all.insert(WalletAccount(native: sol, address: address), at: 0)
         }
         return PortfolioScope(accounts: all, bitcoin: portfolioAddresses)
@@ -51,6 +51,8 @@ struct PortfolioView: View {
     @State private var detail: Asset?
     @State private var editWatchlist = false
     @State private var showBitcoin = false
+    @State private var checkedScope: PortfolioScope?
+    @AppStorage(Preferences.hideBalances) private var hidden = false
 
     var body: some View {
         let scope = wallets.portfolioScope
@@ -79,6 +81,18 @@ struct PortfolioView: View {
                         }
                         ActionButton(title: "Connect wallet", symbol: "wallet.pass.fill", action: connect)
                     }.padding(18).brutalCard(fill: Palette.mint, radius: 24, shadow: 5)
+                } else if hidden {
+                    Label("Wallet balances are hidden in Settings.", systemImage: "lock.fill")
+                        .font(.subheadline.bold())
+                    if wallets.bitcoinAccount != nil {
+                        Button("Manage Bitcoin addresses") { showBitcoin = true }.frame(minHeight: 44)
+                    }
+                } else if checkedScope != scope {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Check holdings").font(.display(22))
+                        Text("Public network providers will see your connected addresses. Balances refresh while this view is open.")
+                        ActionButton(title: "Check balances", symbol: "wallet.pass.fill") { checkedScope = scope }
+                    }.padding(16).brutalCard(fill: Palette.mint, shadow: 4)
                 } else {
                     HoldingsView(scope: scope, manageBitcoin: { showBitcoin = true }, swap: swap).id(scope)
                 }
@@ -86,6 +100,8 @@ struct PortfolioView: View {
             }
             .padding(20).frame(maxWidth: 580).frame(maxWidth: .infinity)
         }
+        .onChange(of: scope) { _, _ in checkedScope = nil }
+        .onChange(of: hidden) { _, _ in checkedScope = nil }
         .onChange(of: market.openedAlertID, initial: true) { _, id in
             if let id {
                 selectedMarket = market.alerts.first(where: { $0.id == id })?.pair ?? MarketPair.featured[0]

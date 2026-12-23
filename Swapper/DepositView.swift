@@ -120,10 +120,15 @@ struct DepositView: View {
                     .padding(20)
                     .alert("Confirm irreversible deposit", isPresented: $confirming, presenting: reviewed) { review in
                         Button("Cancel", role: .cancel) { discardReview() }
-                        Button("Continue to wallet") { send(review, asset: from) }
+                        if wallets.usesPrivy(from) {
+                            Button("Send with Privy", role: .destructive) { send(review, asset: from) }
+                        } else {
+                            Button("Continue to wallet") { send(review, asset: from) }
+                        }
                     } message: { review in
                         let note = from.chain == "solana" ? "Check all details in \(wallets.solana?.provider.rawValue ?? "your wallet")." : "Your wallet shows the final fee, including any extra network costs."
-                        Text("\(review.order.amountIn) \(from.ticker) on \(from.chainMeta.name)\n\(review.cost.summary)\nFrom: \(review.sender)\nTo: \(review.order.depositAddress)\n\(from.address.map { "Token: \($0)\n" } ?? "")\(note)")
+                        let warning = wallets.usesPrivy(from) ? "This sends funds now. There is no second wallet prompt. Actual network fees may vary." : note
+                        Text("\(review.order.amountIn) \(from.ticker) on \(from.chainMeta.name)\n\(review.cost.summary)\nFrom: \(review.sender)\nTo: \(review.order.depositAddress)\n\(from.address.map { "Token: \($0)\n" } ?? "")\(warning)")
                     }
                     .alert("Pay outside Swapper?", isPresented: $confirmManual) {
                         Button("Cancel", role: .cancel) {}
@@ -175,6 +180,10 @@ struct DepositView: View {
         }
         .tint(Palette.ink).interactiveDismissDisabled(busy)
         .onChange(of: hidden) { _, value in if value { discardReview() } }
+        .onChange(of: wallets.privyAccounts) { _, _ in discardReview() }
+        .onChange(of: scene) { _, value in
+            if value != .active && wallets.privyAccounts != nil { discardReview() }
+        }
         .onDisappear { discardReview() }
     }
 

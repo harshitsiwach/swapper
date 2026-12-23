@@ -20,6 +20,10 @@
 	<true/>
 	<key>PushServiceURL</key>
 	<string>$(PUSH_SERVICE_URL)</string>
+	<key>PrivyAppID</key>
+	<string>$(PRIVY_APP_ID)</string>
+	<key>PrivyClientID</key>
+	<string>$(PRIVY_CLIENT_ID)</string>
 	<key>WalletConnectProjectID</key>
 	<string>$(WALLETCONNECT_PROJECT_ID)</string>
 	<key>RiftAPIURL</key>

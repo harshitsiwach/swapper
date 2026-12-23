@@ -5,6 +5,10 @@ struct WalletView: View {
     @EnvironmentObject private var wallets: WalletStore
     @Environment(\.dismiss) private var dismiss
     @State private var selectedChain: String?
+    @State private var email = ""
+    @State private var code = ""
+    @State private var step = LoginStep.start
+    private enum LoginStep { case start, email, code }
     var preferred: Asset?
 
     var body: some View {
@@ -15,7 +19,9 @@ struct WalletView: View {
                         VStack(spacing: 16) {
                             ProgressView()
                             Text(progress).font(.display(21))
-                            if let uri = wallets.pairingURI {
+                            if wallets.checkingPrivy {
+                                Text("Connecting never sends a deposit.").font(.subheadline)
+                            } else if let uri = wallets.pairingURI {
                                 QRCodeView(value: uri)
                                 Text("Scan in WalletConnect on another device. Keep this code private.")
                             } else if wallets.signingIn != nil {
@@ -38,12 +44,13 @@ struct WalletView: View {
                             Label(error, systemImage: "exclamationmark.circle.fill")
                                 .foregroundStyle(Palette.danger).font(.subheadline.bold())
                         }
+                        if wallets.supportsPrivy { privyCard }
                         switch preferred?.chain {
                         case "bitcoin": bitcoin; solana; evm
                         case "solana": solana; bitcoin; evm
                         default: evm; solana; bitcoin
                         }
-                        Label("WalletConnect starts read only. Allow access for one order in swap details, then review the deposit in your wallet.",
+                        Label("Connecting never authorizes a deposit. Check the sending account, amount, address and fees in swap details.",
                               systemImage: "lock.shield.fill")
                             .font(.subheadline.weight(.medium)).foregroundStyle(Palette.muted)
                     }
@@ -58,8 +65,71 @@ struct WalletView: View {
         .tint(Palette.ink)
         .onAppear { wallets.error = nil }
         .interactiveDismissDisabled(wallets.busy)
-        .presentationDetents(wallets.supportsRelay || wallets.connected ? [.large] : [.fraction(0.68), .large])
+        .presentationDetents(wallets.supportsPrivy || wallets.supportsRelay || wallets.connected ? [.large] : [.fraction(0.68), .large])
         .presentationDragIndicator(.visible)
+    }
+
+    private var privyCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if wallets.privyAccounts != nil {
+                Label("Privy connected", systemImage: "checkmark.circle.fill").font(.display(20))
+                Text("Sign out to disconnect both accounts. Your orders stay on this iPhone.")
+                Button("Sign out of Privy") {
+                    Task { await wallets.performPrivy(.logout) }
+                }.buttonStyle(.brutal())
+            } else if !wallets.canOpenPrivy {
+                Text("Disconnect external EVM and Solana wallets first to use Privy.")
+            } else {
+                Text("One sign-in, two wallets").font(.display(21))
+                switch step {
+                case .start:
+                    Text("Use an email code to open or create your EVM and Solana wallets. This won't import funds from another wallet.")
+                    Button("Continue with Privy") {
+                        Task {
+                            if await wallets.performPrivy(.open), wallets.privyAccounts == nil { step = .email }
+                        }
+                    }.buttonStyle(.brutal(fill: Palette.yellow))
+                case .email:
+                    Text("Email address").font(.headline)
+                    TextField("you@example.com", text: $email)
+                        .keyboardType(.emailAddress).textContentType(.emailAddress)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().brutalField()
+                    let address = email.trimmingCharacters(in: .whitespacesAndNewlines)
+                    Button("Send email code") {
+                        Task {
+                            if await wallets.performPrivy(.send(address)) { email = address; step = .code }
+                        }
+                    }.buttonStyle(.brutal(fill: Palette.yellow))
+                        .disabled(!address.contains("@") || address.contains(where: \.isWhitespace) || address.count > 254)
+                case .code:
+                    Text("Enter the six-digit code sent to \(email).")
+                    SecureField("Email code", text: $code)
+                        .textContentType(.oneTimeCode).keyboardType(.numberPad).brutalField()
+                        .onChange(of: code) { _, value in code = String(value.filter { $0.isASCII && $0.isNumber }.prefix(6)) }
+                    Button("Verify and connect") {
+                        let entered = code
+                        code = ""
+                        Task {
+                            if await wallets.performPrivy(.verify(email, entered)) { email = ""; step = .start }
+                        }
+                    }.buttonStyle(.brutal(fill: Palette.yellow)).disabled(code.count != 6)
+                    Button("Resend code") {
+                        code = ""
+                        Task { await wallets.performPrivy(.send(email)) }
+                    }.frame(minHeight: 44)
+                }
+                if step != .start {
+                    Button("Back to wallets") {
+                        code = ""
+                        step = .start
+                        wallets.error = nil
+                    }.frame(minHeight: 44)
+                }
+            }
+        }
+        .font(.subheadline.weight(.semibold))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16).brutalCard(fill: Palette.mint, shadow: 4)
     }
 
     private var bitcoin: some View {
@@ -98,8 +168,9 @@ struct WalletView: View {
     private var solana: some View {
         VStack(alignment: .leading, spacing: 12) {
             Sticker(text: "SOLANA", fill: Palette.cyan)
-            if let session = wallets.solana, let sol = AssetRegistry.asset(id: "solana.sol") {
-                connected(session.provider.rawValue, account: WalletAccount(native: sol, address: session.address))
+            if let address = wallets.solanaAddress, let sol = AssetRegistry.asset(id: "solana.sol") {
+                connected(wallets.privyAccounts != nil ? "Privy" : wallets.solana?.provider.rawValue ?? "Solana",
+                          account: WalletAccount(native: sol, address: address))
             } else {
                 option(.phantom, icon: "WalletPhantom")
                 option(.solflare, icon: "WalletSolflare")
@@ -110,7 +181,9 @@ struct WalletView: View {
 
     @ViewBuilder private var evm: some View {
         if wallets.supportsRelay && wallets.evmName == nil {
-            quickStart
+            if wallets.supportsPrivy {
+                DisclosureGroup("Existing Reown Wallet") { quickStart }.font(.headline)
+            } else { quickStart }
         }
         VStack(alignment: .leading, spacing: 10) {
             Sticker(text: "ETHEREUM & EVM", fill: Palette.yellow)
@@ -201,11 +274,13 @@ struct WalletView: View {
             HStack {
                 CopyButton(value: account.address)
                 Spacer()
-                Button("Disconnect") {
-                    wallets.disconnect(chain: account.id)
-                    selectedChain = nil
+                if !wallets.usesPrivy(account.native) {
+                    Button("Disconnect") {
+                        wallets.disconnect(chain: account.id)
+                        selectedChain = nil
+                    }
+                        .font(.subheadline.bold()).foregroundStyle(Palette.danger).frame(minHeight: 44)
                 }
-                    .font(.subheadline.bold()).foregroundStyle(Palette.danger).frame(minHeight: 44)
             }
         }
         .padding(16).brutalCard(fill: Palette.mint, shadow: 4)

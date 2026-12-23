@@ -1,5 +1,5 @@
 {
-  "originHash" : "1255cbd4317205ed6b8f4bc64c970b8f4131389371fd958aeeb91eb79ca92759",
+  "originHash" : "718c4407db6820ef9cf8602f63c2a04c1b521459e2d757689a5128924d95fd68",
   "pins" : [
     {
       "identity" : "bigint",
@@ -17,6 +17,24 @@
       "state" : {
         "revision" : "e45a26384239e028ec87fbcc788f513b67e10d8f",
         "version" : "1.9.0"
+      }
+    },
+    {
+      "identity" : "factory",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/hmlongco/Factory",
+      "state" : {
+        "revision" : "aea67902eade2baa8d1ece9b9be067893005dd69",
+        "version" : "3.7.1"
+      }
+    },
+    {
+      "identity" : "privy-ios",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/privy-io/privy-ios",
+      "state" : {
+        "revision" : "9f6a4a2568ceddd41227ad8296b31568e5360b54",
+        "version" : "2.20.0"
       }
     },
     {

@@ -51,11 +51,18 @@ final class WalletStore: ObservableObject {
     @Published private(set) var discoveringBitcoin = false
     @Published private(set) var pairingURI: String?
     @Published private(set) var signingIn: WalletChoice?
+    @Published private(set) var privyAccounts: PrivyAccounts?
+    @Published private(set) var checkingPrivy = false
     @Published private(set) var progress: String?
     @Published private(set) var canCancel = false
     @Published var error: String?
 
     private let relay: WalletConnectBridge?
+    private let privy: PrivyWalletClient?
+    private let broadcast: (Data, String) async throws -> Void
+    private let preferences: UserDefaults
+    private let restoreKey = "swapper.wallet.privy"
+    private var privyRevision = 0
     private var previewID: UUID?
     private let coinbaseKey = "swapper.wallet.coinbase"
     private var coinbase: String? {
@@ -70,6 +77,9 @@ final class WalletStore: ObservableObject {
     private var timeout: Task<Void, Never>?
 
     var supportsRelay: Bool { relay != nil }
+    var supportsPrivy: Bool { privy != nil }
+    var canOpenPrivy: Bool { privy != nil && evmName == nil && solana == nil && privyAccounts == nil }
+    var solanaAddress: String? { privyAccounts?.solana ?? solana?.address }
     var busy: Bool { progress != nil }
     var connected: Bool { evmName != nil || solana != nil || bitcoinName != nil }
     var supportsDiscovery: Bool { relay?.supportsDiscovery == true }
@@ -97,32 +107,46 @@ final class WalletStore: ObservableObject {
         return WalletAccount(native: btc, address: address)
     }
     var evmAccounts: [WalletAccount] {
-        let coinbase = self.coinbase
+        let personal = privyAccounts?.ethereum ?? coinbase
         let session = relay?.session
         return AssetRegistry.all.compactMap { asset in
             guard asset.isNative, let network = EVMNetwork.all[asset.chain],
-                  let address = coinbase ?? session.flatMap({ WalletConnectBridge.address(network.id, in: $0) })
+                  let address = personal ?? session.flatMap({ WalletConnectBridge.address(network.id, in: $0) })
             else { return nil }
             return WalletAccount(native: asset, address: address)
         }
     }
 
     convenience init() {
-        self.init(relay: WalletConnectBridge())
+        self.init(relay: WalletConnectBridge(), privy: PrivyWallet.shared)
+        if canOpenPrivy, preferences.bool(forKey: restoreKey) {
+            Task { await self.performPrivy(.restore) }
+        }
     }
 
-    init(relay: WalletConnectBridge?) {
+    init(relay: WalletConnectBridge?, privy: PrivyWalletClient? = nil, preferences: UserDefaults = .standard,
+         broadcast: @escaping (Data, String) async throws -> Void = ChainRPC.broadcast) {
         self.relay = relay
+        self.privy = privy
+        self.broadcast = broadcast
+        self.preferences = preferences
         if !CoinbaseWalletSDK.isConfigured {
             CoinbaseWalletSDK.configure(callback: URL(string: "swapper-ios://coinbase/wsegue")!)
         }
         relay?.onChange = { [weak self] in self?.refresh() }
+        privy?.onChange = { [weak self] accounts in
+            guard let self, let existing = self.privyAccounts, accounts != existing else { return }
+            self.setPrivy(nil)
+            self.error = "Your Privy session changed. Reconnect before reviewing a deposit."
+        }
         refresh()
     }
 
     func refresh() {
         bitcoinName = bitcoinAccount == nil ? nil : relay?.bitcoinSession?.peer.name
-        if coinbase != nil {
+        if privyAccounts != nil {
+            evmName = "Privy"
+        } else if coinbase != nil {
             evmName = WalletChoice.coinbase.rawValue
         } else if let relay, let session = relay.session, !evmAccounts.isEmpty {
             evmName = relay.choice.isSocial ? "Reown Wallet" : session.peer.name
@@ -133,9 +157,86 @@ final class WalletStore: ObservableObject {
 
     func address(for asset: Asset) -> String? {
         if asset.id == "bitcoin.btc" { return relay?.bitcoinAddress }
-        if asset.chain == "solana" { return solana?.address }
+        if let privyAccounts, privy?.accounts != privyAccounts { return nil }
+        if asset.chain == "solana" { return solanaAddress }
         guard let network = EVMNetwork.all[asset.chain] else { return nil }
-        return coinbase ?? relay?.address(network.id)
+        return privyAccounts?.ethereum ?? coinbase ?? relay?.address(network.id)
+    }
+
+    func usesPrivy(_ asset: Asset) -> Bool {
+        privyAccounts != nil && (asset.chain == "solana" || EVMNetwork.all[asset.chain] != nil)
+    }
+
+    func interruptPrivyReview() {
+        guard privyAccounts != nil else { return }
+        privyRevision += 1
+        previewID = nil
+    }
+
+    private func setPrivy(_ accounts: PrivyAccounts?) {
+        privyRevision += 1
+        endDepositReview()
+        privyAccounts = accounts
+        preferences.set(accounts != nil, forKey: restoreKey)
+        refresh()
+    }
+
+    enum PrivyAction {
+        case restore, open, send(String), verify(String, String), logout
+    }
+
+    @discardableResult
+    func performPrivy(_ action: PrivyAction) async -> Bool {
+        guard !busy, let privy else { return false }
+        if case .logout = action { setPrivy(nil) }
+        else if !canOpenPrivy { return false }
+        checkingPrivy = true
+        progress = "Checking Privy wallets"
+        error = nil
+        defer { progress = nil; checkingPrivy = false }
+        var failure = "Couldn't verify Privy. Check your connection and try again."
+        do {
+            let pair: PrivyAccounts?
+            switch action {
+            case .logout:
+                progress = "Signing out of Privy"
+                failure = "Disconnected locally. Privy couldn't confirm sign-out. Reconnect and sign out before sharing this device."
+                try await waitForPrivy { try await privy.logout() }
+                return true
+            case .restore:
+                pair = try await waitForPrivy { try await privy.open(createMissing: false) }
+                if pair == nil { preferences.removeObject(forKey: restoreKey); return false }
+            case .open:
+                pair = try await waitForPrivy { try await privy.open(createMissing: true) }
+                if pair == nil { return true }
+            case .send(let email):
+                progress = "Requesting a code"
+                failure = "Couldn't send a code. Check your email address and try again in a moment."
+                try await waitForPrivy { try await privy.requestCode(email: email) }
+                return true
+            case .verify(let email, let code):
+                guard code.count == 6, code.allSatisfy({ $0.isASCII && $0.isNumber }) else { throw WalletError.invalid }
+                progress = "Verifying code and opening wallets"
+                failure = "Couldn't finish sign-in. Check the latest code or go back and reconnect to finish setup."
+                pair = try await waitForPrivy { try await privy.verify(email: email, code: code) }
+            }
+            guard let pair, canOpenPrivy, privy.accounts == pair else { throw WalletError.network }
+            setPrivy(pair)
+            return true
+        } catch WalletError.stopped { return false }
+        catch { self.error = failure; return false }
+    }
+
+    private func waitForPrivy<T>(_ operation: @escaping @MainActor () async throws -> T) async throws -> T {
+        var work: Task<Void, Never>?
+        defer { work?.cancel() }
+        return try await wait(seconds: 90) { id, finish in
+            work = Task {
+                guard self.outstanding == id, !Task.isCancelled else { return }
+                do { finish(.success(try await operation())) }
+                catch { finish(.failure(WalletError.uncertain)) }
+            }
+        }
     }
 
     func handle(_ url: URL) {
@@ -211,7 +312,8 @@ final class WalletStore: ObservableObject {
         guard !busy else { return }
         if choice.isBitcoin {
             guard bitcoinAccount == nil else { return }
-        } else if SolanaWallet(rawValue: choice.rawValue) != nil {
+        } else if privyAccounts != nil { return }
+        else if SolanaWallet(rawValue: choice.rawValue) != nil {
             guard solana == nil else { return }
         } else if evmName != nil { return }
         error = nil
@@ -258,6 +360,10 @@ final class WalletStore: ObservableObject {
 
     func disconnect(chain: String) {
         guard !busy else { return }
+        if chain != "bitcoin", privyAccounts != nil {
+            Task { await performPrivy(.logout) }
+            return
+        }
         endDepositReview()
         error = nil
         if chain == "bitcoin" {
@@ -280,7 +386,7 @@ final class WalletStore: ObservableObject {
     }
 
     private func usesRelay(_ asset: Asset) -> Bool {
-        asset.id == "bitcoin.btc" || (EVMNetwork.all[asset.chain] != nil && coinbase == nil)
+        asset.id == "bitcoin.btc" || (EVMNetwork.all[asset.chain] != nil && privyAccounts == nil && coinbase == nil)
     }
 
     func needsDepositAccess(_ order: LocalOrder, asset: Asset, sender: String) -> Bool {
@@ -313,8 +419,9 @@ final class WalletStore: ObservableObject {
               !needsDepositAccess(order, asset: asset, sender: sender) else { throw WalletError.network }
         previewID = nil
         let revision = relay?.revision
+        let session = privyRevision
         let review = try await ChainRPC.review(order, asset: asset, sender: sender, fetch: fetch)
-        guard !busy, revision == relay?.revision, let current = store.order(localId: order.id),
+        guard !busy, session == privyRevision, revision == relay?.revision, let current = store.order(localId: order.id),
               !needsDepositAccess(order, asset: asset, sender: sender) else { throw WalletError.network }
         try review.validate(current: current, account: address(for: asset))
         previewID = review.id
@@ -332,29 +439,50 @@ final class WalletStore: ObservableObject {
               !needsDepositAccess(current, asset: asset, sender: review.sender) else { throw WalletError.invalid }
         try review.validate(current: current, account: address(for: asset))
         let viaRelay = usesRelay(asset)
+        let embedded = usesPrivy(asset) ? privyAccounts : nil
+        let session = privyRevision
         let locked = try store.reservePayment(current)
         func stillLocked() -> Bool {
-            store.order(localId: id) == locked && self.address(for: asset) == review.sender &&
-                self.usesRelay(asset) == viaRelay && foreground()
+            guard store.order(localId: id) == locked, self.address(for: asset) == review.sender,
+                  self.usesRelay(asset) == viaRelay, self.privyRevision == session, foreground() else { return false }
+            // Chain selection can suspend after the payment was reserved.
+            return embedded == nil || (try? review.validate(current: current, account: review.sender)) != nil
         }
         do {
             guard stillLocked() else { throw WalletError.network }
             let hash: String
             switch review.transfer {
             case .solana(let transaction):
-                guard let solana, asset.chain == "solana" else { throw WalletError.network }
-                progress = "Approve in \(solana.provider.rawValue)"
-                let signed: Data = try await wait { id, finish in
-                    expectedSolana = solana.provider
-                    callback = { url in finish(Result { try solana.signed(url, id: id) }) }
-                    open(try solana.link(id: id, transaction: transaction.unsigned), onFailure: .uncertain, finish: finish)
-                }
+                guard asset.chain == "solana" else { throw WalletError.network }
+                let signed: Data
+                if let embedded, let privy {
+                    progress = "Signing with Privy"
+                    signed = try await waitForPrivy {
+                        guard stillLocked() else { throw WalletError.uncertain }
+                        return try await privy.sign(transaction, from: embedded)
+                    }
+                } else if let solana {
+                    progress = "Approve in \(solana.provider.rawValue)"
+                    signed = try await wait { id, finish in
+                        expectedSolana = solana.provider
+                        callback = { url in finish(Result { try solana.signed(url, id: id) }) }
+                        open(try solana.link(id: id, transaction: transaction.unsigned), onFailure: .uncertain, finish: finish)
+                    }
+                } else { throw WalletError.network }
                 hash = try transaction.verify(signed)
                 guard stillLocked() else { throw WalletError.uncertain }
                 try review.validate(current: current, account: address(for: asset))
                 progress = "Submitting to Solana"
-                do { try await ChainRPC.broadcast(signed, signature: hash) }
+                do { try await broadcast(signed, hash) }
                 catch { throw WalletError.uncertain }
+            case .evm(let transfer) where embedded != nil:
+                guard let privy, let embedded else { throw WalletError.network }
+                progress = "Submitting with Privy"
+                hash = try await waitForPrivy {
+                    guard stillLocked() else { throw WalletError.uncertain }
+                    return try await privy.send(transfer, from: embedded, valid: stillLocked)
+                }
+                guard privyRevision == session, privy.accounts == embedded else { throw WalletError.uncertain }
             case .bitcoin, .evm:
                 let bitcoin = asset.id == "bitcoin.btc"
                 let choice = bitcoin ? relay?.bitcoinChoice : relay?.choice

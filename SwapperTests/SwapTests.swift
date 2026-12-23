@@ -77,7 +77,216 @@ private final class DepositPeer {
     }
 }
 
+@MainActor
+private final class PrivyPeer: PrivyWalletClient {
+    private let signer = Curve25519.Signing.PrivateKey()
+    let pair: PrivyAccounts
+    var accounts: PrivyAccounts? { didSet { onChange?(accounts) } }
+    var onChange: ((PrivyAccounts?) -> Void)?
+    var opened = [Bool]()
+    var requests = 0
+    var onSend: ((EVMTransfer) throws -> String)?
+    var onSign: (() -> Void)?
+
+    init(_ address: String) throws {
+        pair = try XCTUnwrap(PrivyAccounts(owner: "fixture", ethereum: address,
+                                          solana: Base58.encode(signer.publicKey.rawRepresentation)))
+    }
+
+    func open(createMissing: Bool) async throws -> PrivyAccounts? {
+        opened.append(createMissing)
+        return accounts
+    }
+    func requestCode(email: String) async throws { XCTAssertEqual(email, "user@example.test") }
+    func verify(email: String, code: String) async throws -> PrivyAccounts {
+        guard code == "123456", email == "user@example.test" else { throw WalletError.invalid }
+        accounts = pair
+        return pair
+    }
+    func logout() async throws { accounts = nil }
+    func send(_ transfer: EVMTransfer, from: PrivyAccounts, valid: () -> Bool) async throws -> String {
+        XCTAssertEqual(from, pair)
+        XCTAssertTrue(valid())
+        requests += 1
+        return try XCTUnwrap(onSend)(transfer)
+    }
+    func sign(_ transfer: SolanaTransfer, from: PrivyAccounts) async throws -> Data {
+        XCTAssertEqual(from, pair)
+        requests += 1
+        let message = transfer.unsigned.dropFirst(65)
+        let signature = try signer.signature(for: message)
+        onSign?()
+        return Data([1]) + signature + message
+    }
+}
+
 final class SwapTests: XCTestCase {
+    @MainActor
+    func testPrivyLoginRestoresReadAccessOnlyAndLogoutClearsBothAccounts() async throws {
+        let f = try DepositPeer()
+        let client = try PrivyPeer(f.address)
+        let wallets = WalletStore(relay: nil, privy: client, preferences: f.defaults)
+        let email = "user@example.test"
+        await wallets.performPrivy(.open)
+        await wallets.performPrivy(.send(email))
+        await wallets.performPrivy(.verify(email, "654321"))
+        XCTAssertFalse(wallets.connected)
+        XCTAssertNotNil(wallets.error)
+        await wallets.performPrivy(.verify(email, "123456"))
+        XCTAssertEqual(wallets.privyAccounts, client.pair)
+        let restored = WalletStore(relay: nil, privy: client, preferences: f.defaults)
+        await restored.performPrivy(.restore)
+        XCTAssertEqual(client.opened, [true, false])
+        XCTAssertEqual(restored.address(for: try XCTUnwrap(AssetRegistry.asset(id: "base.eth"))), f.address)
+        XCTAssertEqual(restored.solanaAddress, client.pair.solana)
+        XCTAssertNil(restored.bitcoinAccount)
+        XCTAssertEqual(client.requests, 0)
+        await restored.performPrivy(.logout)
+        XCTAssertNil(restored.solanaAddress)
+        XCTAssertTrue(restored.evmAccounts.isEmpty)
+        XCTAssertFalse(restored.connected)
+    }
+
+    @MainActor
+    func testPrivyBindsPreviewToSessionAndReservesBeforeSendingExactEvmPayload() async throws {
+        let f = try DepositPeer()
+        let client = try PrivyPeer(f.address)
+        let wallets = WalletStore(relay: nil, privy: client, preferences: f.defaults)
+        let store = GameStore(defaults: f.defaults)
+        XCTAssertTrue(store.addOrder(f.order))
+        let asset = try XCTUnwrap(AssetRegistry.asset(id: f.order.fromId))
+        client.accounts = client.pair
+        await wallets.performPrivy(.open)
+        let stale = try await wallets.prepareDeposit(f.order, asset: asset, sender: f.address, store: store, fetch: f.read)
+        client.accounts = nil
+        client.accounts = client.pair
+        await wallets.performPrivy(.open)
+        do {
+            try await wallets.send(stale, asset: asset, store: store) { true }
+            XCTFail("A reconnect must not reactivate a preview")
+        } catch WalletError.invalid {}
+        XCTAssertTrue(store.activeOrder?.acceptsDeposit() == true)
+        let hash = "0x" + String(repeating: "c", count: 64)
+        client.onSend = { transfer in
+            XCTAssertTrue(GameStore(defaults: f.defaults).activeOrder?.walletPending == true)
+            let rpc = try PrivyWallet.request(for: transfer)
+            XCTAssertEqual(rpc.method, "eth_sendTransaction")
+            let data = Data(try XCTUnwrap(rpc.params.first).utf8)
+            XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: data),
+                           ["chainId": "0x1", "from": f.address, "to": f.order.depositAddress, "data": "0x", "value": "0x1"])
+            return hash
+        }
+        let review = try await wallets.prepareDeposit(f.order, asset: asset, sender: f.address, store: store, fetch: f.read)
+        XCTAssertEqual(client.requests, 0)
+        try await wallets.send(review, asset: asset, store: store) { true }
+        XCTAssertEqual(store.activeOrder?.submittedTx, hash)
+        XCTAssertNil(store.activeOrder?.depositTx)
+        do {
+            try await wallets.send(review, asset: asset, store: store) { true }
+            XCTFail("Reused a consumed Privy preview")
+        } catch WalletError.invalid {}
+        XCTAssertEqual(client.requests, 1)
+    }
+
+    @MainActor
+    func testPrivyWalletReplacementDuringSendLeavesTheOriginalOrderLocked() async throws {
+        let f = try DepositPeer()
+        let client = try PrivyPeer(f.address)
+        client.accounts = client.pair
+        let wallets = WalletStore(relay: nil, privy: client, preferences: f.defaults)
+        await wallets.performPrivy(.restore)
+        let store = GameStore(defaults: f.defaults)
+        XCTAssertTrue(store.addOrder(f.order))
+        let asset = try XCTUnwrap(AssetRegistry.asset(id: f.order.fromId))
+        let review = try await wallets.prepareDeposit(f.order, asset: asset, sender: f.address, store: store, fetch: f.read)
+        client.onSend = { [unowned client] _ in
+            client.accounts = PrivyAccounts(owner: client.pair.owner, ethereum: f.address, solana: client.pair.solana,
+                                           solanaID: "replacement")
+            return "0x" + String(repeating: "a", count: 64)
+        }
+        do {
+            try await wallets.send(review, asset: asset, store: store) { true }
+            XCTFail("An unverified session cannot complete the handoff")
+        } catch WalletError.uncertain {}
+        XCTAssertNil(wallets.privyAccounts)
+        let saved = GameStore(defaults: f.defaults).activeOrder
+        XCTAssertTrue(saved?.walletPending == true)
+        XCTAssertNil(saved?.submittedTx)
+        XCTAssertEqual(client.requests, 1)
+    }
+
+    @MainActor
+    func testPrivyDeclineStaysLockedAcrossRestart() async throws {
+        let f = try DepositPeer()
+        let client = try PrivyPeer(f.address)
+        client.accounts = client.pair
+        client.onSend = { _ in throw WalletError.rejected }
+        let wallets = WalletStore(relay: nil, privy: client, preferences: f.defaults)
+        await wallets.performPrivy(.restore)
+        let store = GameStore(defaults: f.defaults)
+        XCTAssertTrue(store.addOrder(f.order))
+        let asset = try XCTUnwrap(AssetRegistry.asset(id: f.order.fromId))
+        let review = try await wallets.prepareDeposit(f.order, asset: asset, sender: f.address, store: store, fetch: f.read)
+        do {
+            try await wallets.send(review, asset: asset, store: store) { true }
+            XCTFail("A refusal is not a submission")
+        } catch WalletError.uncertain {}
+        let restored = GameStore(defaults: f.defaults)
+        XCTAssertTrue(restored.activeOrder?.walletPending == true)
+        XCTAssertThrowsError(try restored.reservePayment(f.order))
+        XCTAssertEqual(client.requests, 1)
+    }
+
+    @MainActor
+    func testPrivySolanaChecksTheSignedMessageAndStopsAfterAnInterruption() async throws {
+        for interrupted in [true, false] {
+            let f = try DepositPeer()
+            let client = try PrivyPeer(f.address)
+            client.accounts = client.pair
+            let store = GameStore(defaults: f.defaults)
+            let asset = try XCTUnwrap(AssetRegistry.asset(id: "solana.sol"))
+            let order = LocalOrder(localId: "sol", orderId: UUID().uuidString, quoteId: UUID().uuidString,
+                                   fromId: asset.id, toId: "base.usdc", fromKind: nil, toKind: nil,
+                                   amountIn: "0.000000001", estimatedOut: "1", hopCount: 1, status: "awaiting_deposit",
+                                   depositAddress: "AudWhsmisRbaSm9SnDTa4VfyiPV9iEmBqw2MkDQRNG7E",
+                                   depositDeadline: f.order.depositDeadline, toAddress: f.address, createdAt: Date(),
+                                   vaultId: UUID().uuidString, riftCreatedAt: Date().ISO8601Format())
+            XCTAssertTrue(store.addOrder(order))
+            var broadcasts = 0
+            let wallets = WalletStore(relay: nil, privy: client, preferences: f.defaults) { bytes, signature in
+                XCTAssertTrue(store.activeOrder?.walletPending == true)
+                XCTAssertEqual(Base58.encode(bytes.subdata(in: 1..<65)), signature)
+                broadcasts += 1
+            }
+            await wallets.performPrivy(.restore)
+            client.onSign = { [weak wallets] in
+                XCTAssertTrue(store.activeOrder?.walletPending == true)
+                if interrupted { wallets?.interruptPrivyReview() }
+            }
+            let review = try await wallets.prepareDeposit(order, asset: asset, sender: client.pair.solana, store: store) { request in
+                let body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.httpBody!) as? [String: Any])
+                let result: Any
+                switch body["method"] as? String {
+                case "getGenesisHash": result = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+                case "getBalance": result = ["value": 10000]
+                case "getLatestBlockhash": result = ["value": ["blockhash": "11111111111111111111111111111111"]]
+                case "getFeeForMessage": result = ["value": 5000]
+                case "simulateTransaction":
+                    result = ["value": ["err": NSNull(), "preBalances": [10000], "postBalances": [4999]] as [String: Any]]
+                default: throw WalletError.invalid
+                }
+                return try JSONSerialization.data(withJSONObject: ["result": result])
+            }
+            do {
+                try await wallets.send(review, asset: asset, store: store) { true }
+                XCTAssertFalse(interrupted)
+            } catch WalletError.uncertain { XCTAssertTrue(interrupted) }
+            XCTAssertEqual(client.requests, 1)
+            XCTAssertEqual(broadcasts, interrupted ? 0 : 1)
+            XCTAssertEqual(store.activeOrder?.walletPending, interrupted)
+        }
+    }
+
     func testBundledArtworkCoversAssetsNetworksAndRouteVariants() throws {
         var names = Set(RouteVenue.catalog.values.map(\.icon))
         names.formUnion(["WalletSolflare", "WalletBackpack", "WalletBifrost"])

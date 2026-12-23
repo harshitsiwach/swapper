@@ -1,4 +1,6 @@
-// Public WalletConnect project identifier, not a secret. Override in Local.xcconfig.
+// Public client identifiers only. Override in Local.xcconfig or the CI build.
+PRIVY_APP_ID =
+PRIVY_CLIENT_ID =
 WALLETCONNECT_PROJECT_ID =
 RIFT_API_URL =
 PUSH_SERVICE_URL =

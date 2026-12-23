@@ -636,6 +636,13 @@ final class SwapUITests: XCTestCase {
         app.buttons["wallet-menu"].tap()
         XCTAssertTrue(app.navigationBars["Wallets"].waitForExistence(timeout: 4))
         capture("Wallets")
+        if app.buttons["Continue with Privy"].exists {
+            XCTAssertTrue(app.buttons["Continue with Privy"].isHittable)
+            XCTAssertFalse(app.buttons["Send with Privy"].exists)
+            if app.buttons["Existing Reown Wallet"].exists {
+                app.buttons["Existing Reown Wallet"].tap()
+            }
+        }
         if app.buttons["WalletConnect"].exists {
             for title in ["Continue with Apple", "Continue with Google", "Continue with email", "MetaMask", "Rainbow"] {
                 XCTAssertTrue(app.buttons[title].exists, "Missing option: \(title)")

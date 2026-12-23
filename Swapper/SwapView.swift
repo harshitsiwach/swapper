@@ -20,6 +20,7 @@ struct SwapView: View {
     @State private var balance: WalletBalance?
     @State private var balanceFailed = false
     @State private var reloadBalance = 0
+    @State private var balanceRequest: String?
 
     private enum Side: String, Identifiable {
         case send, receive
@@ -27,7 +28,8 @@ struct SwapView: View {
     }
 
     private var owner: String? { viewModel.fromAsset.flatMap { wallets.address(for: $0) } }
-    private var balanceKey: String { "\(owner ?? "")|\(viewModel.fromId)|\(reloadBalance)" }
+    private var balanceKey: String { "\(owner ?? "")|\(viewModel.fromId)" }
+    private var checkingBalance: Bool { !hidden && balanceRequest == balanceKey }
 
     var body: some View {
         ScrollView {
@@ -94,9 +96,11 @@ struct SwapView: View {
             }
             await viewModel.fetchQuote(mode: "fast")
         }
-        .task(id: viewModel.showingSwappy || hidden ? nil : balanceKey) {
-            if hidden { balance = nil }
-            else if !viewModel.showingSwappy { await loadBalance() }
+        .onChange(of: balanceKey) { _, _ in balanceRequest = nil }
+        .onChange(of: hidden) { _, value in if value { balanceRequest = nil } }
+        .task(id: !checkingBalance || viewModel.showingSwappy ? nil : reloadBalance) {
+            if checkingBalance && !viewModel.showingSwappy { await loadBalance() }
+            else { balance = nil }
         }
         .sheet(isPresented: $showingGas) { GasView() }
         .onChange(of: scenePhase) { _, phase in
@@ -149,10 +153,14 @@ struct SwapView: View {
                 Text("YOU SEND").font(.mono(13)).tracking(0.8)
                 Spacer()
                 if owner != nil && asset.walletSupported && !hidden {
-                    Button { reloadBalance += 1 } label: {
-                        Label(balance.map { Amounts.formatted($0.amount) } ?? (balanceFailed ? "Retry balance" : "Loading…"),
-                              systemImage: "wallet.pass").font(.mono(12)).lineLimit(1)
-                    }.accessibilityLabel("Refresh balance")
+                    Button {
+                        balanceRequest = balanceKey
+                        reloadBalance += 1
+                    } label: {
+                        let status = balance.map { Amounts.formatted($0.amount) } ?? (balanceFailed ? "Retry balance" : "Loading...")
+                        Label(checkingBalance ? status : "Check balance", systemImage: "wallet.pass")
+                            .font(.mono(12)).lineLimit(1).frame(minHeight: 44)
+                    }.accessibilityHint("Shares your address with a public network provider")
                 } else {
                     network(asset)
                 }
@@ -170,7 +178,7 @@ struct SwapView: View {
             }
             HStack(spacing: 9) {
                 let presets = asset.kind == .stable ? ["10", "50", "100", "500"] : ["0.01", "0.05", "0.1", "1"]
-                if let balance, balance.units > 0, !hidden {
+                if let balance, balance.units > 0, checkingBalance {
                     ForEach([25, 50, 75, asset.isNative ? 90 : 100], id: \.self) { percent in
                         let units = balance.units * BigUInt(percent) / 100
                         preset(percent == 100 ? "Max" : "\(percent)%", amount: Amounts.fromUnits(String(units), decimals: balance.decimals))
@@ -180,7 +188,7 @@ struct SwapView: View {
                     ForEach(presets, id: \.self) { preset($0, amount: $0) }
                 }
             }
-            if !hidden, let balance, viewModel.inputError == nil, (try? balance.check(viewModel.amount, native: asset.isNative)) == nil {
+            if checkingBalance, let balance, viewModel.inputError == nil, (try? balance.check(viewModel.amount, native: asset.isNative)) == nil {
                 Text("Not enough balance for this amount and fees.").font(.footnote.bold()).foregroundStyle(Palette.danger)
             }
             if owner != nil && !hidden { network(asset) }

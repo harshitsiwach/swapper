@@ -1,8 +1,8 @@
 # Swapper for iPhone
 
 Native SwiftUI client for the Rift Router API. This project is on the `iphone`
-branch; React/Vite is on `web` and Kotlin/Compose is on `android`. No WebView
-or JS build is needed for this app.
+branch; React/Vite is on `web` and Kotlin/Compose is on `android`. No JS
+build is needed for this app.
 
 ## Run
 
@@ -187,8 +187,38 @@ Tap **?** next to the wallet button to replay the guide from any tab.
 
 ## Wallets
 
+### Privy (email code)
+
+In [Privy app clients](https://docs.privy.io/basics/get-started/dashboard/app-clients),
+use the same app as web and Android. Check the app's email branding, enable
+email codes and user-owned Ethereum and Solana wallets, and add an iOS client.
+Register the signed bundle identifier (`com.swapper.ios`) and allowed URL
+scheme (`swapper-ios`). Match both to the actual build if you rename them.
+Use the **public** app ID and the **iOS client ID** in the ignored
+`Local.xcconfig` next to `Swapper.xcconfig`, or supply them as Xcode build settings:
+
+```xcconfig
+PRIVY_APP_ID = your_public_app_id
+PRIVY_CLIENT_ID = your_public_ios_client_id
+```
+
+Rebuild after changing them. Do not use a Privy app secret or another
+platform's client ID. Without both values the app still supports quotes and
+the existing wallet options. Test sign-in on a signed phone before release.
+
+**Continue with Privy** opens an existing session or requests an email code.
+The app connects both primary embedded wallets. A silent restore never
+creates more wallets. Disconnect external EVM and Solana wallets before
+switching; Bitcoin stays separate. **Sign out of Privy** disconnects both
+accounts without deleting local orders. Connecting never authorizes payment.
+**Send with Privy** can move funds immediately, without an external prompt.
+Changing accounts or leaving the app invalidates the review.
+
+### Supported connections
+
 | Wallet | Connection | Supported flow |
 | --- | --- | --- |
+| Privy | Native Swift SDK, email code | Embedded EVM and Solana wallets. Approve the reviewed deposit in Swapper. |
 | Phantom, Solflare, Backpack | Encrypted universal links, no API key | Mainnet SOL and registered SPL tokens. Approve `signTransaction` in the selected wallet. Swapper checks the signature and exact message before submitting to Solana. |
 | Bifrost Wallet, Bitcoin WalletConnect QR | Reown Sign, separate from EVM | One Bitcoin mainnet account. The wallet chooses inputs and signs and broadcasts only after a separate deposit approval. |
 | Coinbase Wallet | Coinbase Wallet Mobile SDK, no API key | Native assets and verified ERC-20 transfers on networks supported by the wallet. |
@@ -217,7 +247,7 @@ WALLETCONNECT_PROJECT_ID = your_project_id_here
 ```
 
 Rebuild after changing settings. Set the same build setting for CI and distribution.
-Without a validly formatted ID the app offers Coinbase, the Solana wallets and manual deposits.
+Omitting the Reown ID disables Reown pairing, not Privy, Coinbase, the Solana wallets or manual deposits.
 The app uses the signed application's default Keychain access group for Reown.
 The selected Solana wallet's channel state is stored in the device-only Keychain. Old Phantom sessions remain readable. All transfers are
 signed in a wallet, not with keys supplied to Swapper. Never enter a seed phrase,
@@ -274,7 +304,7 @@ amount available to the payment preflight.
 - Tap **Save** to keep the selected tokens, networks and direction on this phone. **Pairs** opens saved pairs and quick picks. No amount, address or quote is saved with a pair. Switching to a different sending asset clears the amount.
 - Tap the venue logos or **Route details** to see each step, delivery and execution cost. The optimal route may differ from the initial quote. Activity and swap details show the original quoted venues for new orders, not a claim about final execution. Older orders without that data still open normally.
 - Review swap obtains an optimal quote. Use an approved wallet address or enter a destination on the receiving chain. Refunds belong on the sending chain. Quotes are indicative and repriced at execution. The cost breakdown uses Rift's delivery step. Execution and any integrator fee are already deducted from the estimated receipt; Swapper requests no integrator fee.
-- Create order binds the reviewed quote to those addresses; it does **not** send funds. Verify the deposit amount, network, token and full address before confirming the separate wallet prompt. Wallet network fees and Solana account rent are extra.
+- Create order binds the reviewed quote to those addresses; it does **not** send funds. Verify the deposit amount, network, token and full address before the separate deposit approval. Wallet network fees and Solana account rent are extra.
 - Review deposit checks the sending balance and estimates network costs. EVM uses `eth_call`, `eth_estimateGas` and `eth_gasPrice`; extra L1 data fees on rollups and wallet adjustments may apply. Check the wallet's final total. Solana simulates the exact unsigned message, verifies SPL account owners, mint and balance changes, and checks the fee and any new account rent. Missing or failed simulation data blocks signing. After 45 seconds, an account change or a changed order, review again before sending.
 - **Send manually** confirms a permanent choice for this order before showing instructions. It disables in-app payment even after a restart. Do not use it if a transaction or approval might still be pending.
 - Activity stores orders locally and resumes sequential checks in the foreground. The order's deposit deadline, not the quote expiry, applies after creation. Swapper saves a payment lock before opening a wallet. After a declined or interrupted transfer, check wallet activity and pending approvals before selecting **My transfer failed or wasn't sent**. Swapper rechecks the unpaid order with Rift before allowing a fresh review. Never pay twice. For a Bitcoin replacement transaction use the new txid; Solana signatures are case-sensitive. Contact Rift for frozen or underfunded orders.
@@ -302,8 +332,8 @@ amount available to the payment preflight.
 - Tap a market or holding for token details, a chart, price alerts and the sending network for **Swap**. Swap always opens with a blank amount. For 1D, 1W, 1M and 1Y, drag or use the VoiceOver adjustable action to inspect actual samples. The daily change compares the earliest available day sample with the current reference, not the user's cost basis. Highs and lows are sampled, not exchange OHLC extrema.
 - Price charts use Coinbase's public [historical price response](https://api.coinbase.com/v2/prices/BTC-USD/historic?period=day), cached in memory for five minutes. Coinbase receives the market symbol and period, not balances or wallet addresses. This API can change or lack sufficient data; the chart shows a retry state rather than inventing prices. History never drives quotes, signing or alert triggers.
 - Connected Bitcoin, Solana and EVM accounts show registered balances on their authorized networks, not an exhaustive wallet index. Filter by network to change holdings, total and value history. **Filter > Hide under $1** changes the list, never the total. Unavailable balances and unpriced positions remain visible and are excluded from totals. The arrow button beside a holding opens Swap directly.
-- Portfolio checks balances on opening, on manual refresh, roughly every five minutes while active and on returning after a pause. History starts at the first complete check per network or account group. A missing balance or missing price for a nonzero holding skips that observation. Value changes include deposits, withdrawals and fees; **not profit or loss**. No retroactive positions are inferred from token prices.
-- **Settings > Save value history** controls recording. USD observations are kept in a protected, backup-excluded file on the phone, grouped by hashes of the network/account sets. The file contains no raw addresses. Older samples are downsampled and entries older than 365 days are pruned on recording. **Hide balances** masks the chart without stopping collection. **Clear value history** erases it and pauses recording without removing orders.
+- Choose **Check balance** on Swap or **Check balances** in Portfolio to share the connected addresses with public RPCs. Portfolio then refreshes manually, roughly every five minutes while active and on returning after a pause. Changing accounts requires a fresh check. History starts at the first complete check per network or account group. A missing balance or missing price for a nonzero holding skips that observation. Value changes include deposits, withdrawals and fees; **not profit or loss**. No retroactive positions are inferred from token prices.
+- **Settings > Save value history** controls recording. USD observations are kept in a protected, backup-excluded file on the phone, grouped by hashes of the network/account sets. The file contains no raw addresses. Older samples are downsampled and entries older than 365 days are pruned on recording. **Hide balances** hides holdings and stops Portfolio checks. **Clear value history** erases it and pauses recording without removing orders.
 - Tap **Alert** in token details or **Alerts** on Portfolio to choose an inclusive upper or lower target. Save a pair on Swap to watch a supported cross rate. Pairs representing the same market on two networks are not separate prices. One-time targets and hits stay on this device by default. Notifications are optional; enable them from the alert sheet. Alerts never submit orders or open a wallet.
 - The public [Coinbase exchange rates](https://api.coinbase.com/v2/exchange-rates?currency=USD) request contains no wallet addresses, balances or target values. These are indicative market prices, not executable quotes. The app checks roughly once a minute in the foreground while Portfolio is open, Swap has USD display enabled or a target is active. A price move between checks can be missed.
 

@@ -34,6 +34,7 @@ struct SwapperApp: App {
             }
         }
         .onChange(of: scene) { _, phase in
+            if phase != .active { wallets.interruptPrivyReview() }
             if phase == .background { updates.schedule() }
         }
     }
