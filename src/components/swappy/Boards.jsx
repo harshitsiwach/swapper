@@ -78,6 +78,7 @@ export function Pulse({ board, go, focus, setFocus, guided = true }) {
         <div className="sw-actions">
           <button onClick={() => go({ page: 'research', symbol: focus, period })}>Research {focus}</button>
           <button onClick={() => go({ page: 'lab', symbol: focus, period: 'week' })}>Backtest {focus}</button>
+          <button onClick={() => go({ page: 'alerts', symbol: focus })}>Set {focus} alert</button>
         </div>
       </>}
     </>}

@@ -7,6 +7,7 @@ import {
   getAssociatedTokenAddress, unpackAccount, unpackMint,
 } from '@solana/spl-token';
 import { base58 } from '@scure/base';
+import { getSolanaProvider } from './solana-provider.js';
 import { isSolanaWalletAddress } from '../addresses.js';
 import { depositModeFor, isNativeAsset } from '../assets.js';
 import { baseUnitsToDecimalString, decimalToBaseUnits } from '../amount.js';
@@ -15,53 +16,28 @@ const MAINNET = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d';
 const RPC_URL = import.meta.env?.VITE_SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com';
 export const solanaConnection = new Connection(RPC_URL, { commitment: 'confirmed', disableRetryOnRateLimit: true });
 
-/**
- * Find an injected Solana wallet provider (Phantom, Solflare, Backpack…).
- * These expose `window.solana` or namespaced providers.
- */
-export function getSolanaProvider() {
-  if (typeof window === 'undefined') return null;
-  const candidates = [
-    window.phantom?.solana,
-    window.solflare,
-    window.backpack?.solana,
-    window.solana,
-  ];
-  return candidates.find((p) => p && typeof p.connect === 'function' && typeof p.signTransaction === 'function') ?? null;
-}
-
-export function hasSolanaWallet() {
-  return Boolean(getSolanaProvider());
-}
-
-export function solanaWalletName(provider) {
-  if (!provider) return 'Solana wallet';
-  if (provider.isPhantom) return 'Phantom';
-  if (provider.isSolflare) return 'Solflare';
-  if (provider.isBackpack) return 'Backpack';
-  return 'Solana wallet';
-}
-
-export async function connectSolana() {
-  const provider = getSolanaProvider();
-  if (!provider) {
-    throw new Error('No Solana wallet found. Install Phantom or Solflare to send from Solana in-app.');
+export async function signatureStatus(signature, signal) {
+  if (await solanaConnection.getGenesisHash() !== MAINNET) throw new Error('Cannot verify Solana mainnet.');
+  signal?.throwIfAborted();
+  const { value } = await solanaConnection.getSignatureStatuses([signature], { searchTransactionHistory: true });
+  const status = value[0];
+  if (value.length === 1) {
+    if (status === null || status?.confirmationStatus === 'processed') return 'pending';
+    if (['confirmed', 'finalized'].includes(status?.confirmationStatus) && Number.isSafeInteger(status.slot) && status.slot >= 0) {
+      if (status.err === null) return 'confirmed';
+      if (status.err) return 'failed';
+    }
   }
-  const result = await provider.connect();
-  const publicKey = result?.publicKey ?? provider.publicKey;
-  if (!publicKey) throw new Error('Solana wallet returned no public key.');
-  return { address: publicKey.toBase58(), providerName: solanaWalletName(provider) };
+  throw new Error('Cannot verify signature status.');
 }
 
-export async function silentSolanaAddress() {
-  const provider = getSolanaProvider();
-  if (!provider) return null;
-  try {
-    const result = await provider.connect({ onlyIfTrusted: true });
-    return (result?.publicKey ?? provider.publicKey)?.toBase58() ?? null;
-  } catch {
-    return null;
-  }
+export async function priorityFee() {
+  if (await solanaConnection.getGenesisHash() !== MAINNET) throw new Error('Cannot verify Solana mainnet.');
+  const rows = await solanaConnection.getRecentPrioritizationFees();
+  const samples = rows.map(row => lamports(row.prioritizationFee));
+  if (!samples.length) throw new Error('No priority fee samples.');
+  samples.sort((a, b) => a === b ? 0 : a < b ? -1 : 1);
+  return samples[Math.floor(samples.length / 2)];
 }
 
 async function verifiedMint(asset) {
@@ -111,10 +87,12 @@ function simulatedAccount(row) {
   return { owner: new PublicKey(row.owner), data: Buffer.from(row.data[0], 'base64') };
 }
 
-export async function prepareSolanaDeposit({ asset, account, depositAddress, amountIn }) {
-  const provider = getSolanaProvider();
+export async function prepareSolanaDeposit({ asset, account, depositAddress, amountIn, refreshOrder, expectedProvider, privy }) {
+  const provider = privy ? expectedProvider : getSolanaProvider();
   const checkWallet = () => {
-    if (!provider || provider !== getSolanaProvider() || provider.publicKey?.toBase58() !== account) {
+    if (privy) return privy.check(account, expectedProvider);
+    if (!provider || (expectedProvider && provider !== expectedProvider) ||
+        provider !== getSolanaProvider() || provider.publicKey?.toBase58() !== account) {
       throw new Error('Check your Solana wallet account before continuing.');
     }
   };
@@ -188,11 +166,16 @@ export async function prepareSolanaDeposit({ asset, account, depositAddress, amo
     rent: rent ? `${baseUnitsToDecimalString(rent, 9)} SOL` : null,
     submit: async (askWallet, beforeBroadcast) => {
       checkWallet();
-      const signed = await askWallet(() => provider.signTransaction(tx));
-      const signedTx = Transaction.from(signed.serialize());
+      const signed = await askWallet(() => privy ?
+        privy.sign(tx.serialize({ requireAllSignatures: false, verifySignatures: false })) :
+        provider.signTransaction(tx));
+      const signedTx = Transaction.from(privy ? signed : signed.serialize());
       if (!bytes.equals(signedTx.serializeMessage()) || !signedTx.verifySignatures()) {
         throw new Error('The wallet returned a different or unsigned transfer.');
       }
+      // A wallet switch can pause polling. Recheck the unpaid order after
+      // signing, then check the account and marker immediately before sending.
+      await refreshOrder?.();
       checkWallet();
       beforeBroadcast();
       const hash = await solanaConnection.sendRawTransaction(signedTx.serialize(), { skipPreflight: false, maxRetries: 0 });

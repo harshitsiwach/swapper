@@ -1,7 +1,10 @@
-import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { TokenBadge } from '../Icon.jsx';
 import { markets } from '../../lib/swappy.js';
 import { stamp } from '../../lib/market.js';
+import { useOnline } from '../../lib/pwa.js';
+export { useLocal } from '../../lib/useLocal.js';
+export { useFeed } from '../../lib/useFeed.js';
 
 export function Choices({ label, items, value, change, multiple = false }) {
   return <div className="sw-choices" role="group" aria-label={label}>
@@ -26,8 +29,10 @@ export function MarketSelect({ symbol, change, exclude }) {
 }
 
 export function LoadState({ busy, title, retry }) {
+  const online = useOnline();
+  if (!online) return <p role="status">Reconnect to check {title}.</p>;
   return busy ? <div className="sw-loading" role="status">Checking {title}...</div> :
-    <div className="sw-row" role="status"><span>{title} unavailable</span><button onClick={retry}>Retry {title}</button></div>;
+    <div className="sw-row" role="status"><span>{title} unavailable</span><button type="button" onClick={retry}>Retry {title}</button></div>;
 }
 
 export function ConfirmDialog({ title, action, onConfirm, onCancel, children }) {
@@ -62,71 +67,6 @@ export function ConfirmButton({ label, title, action, onConfirm, children }) {
     {open && <ConfirmDialog title={title} action={action} onCancel={() => setOpen(false)}
       onConfirm={() => { setOpen(false); onConfirm(); }}>{children}</ConfirmDialog>}
   </>;
-}
-
-// Timers stop for background tabs. A result may only replace the request it
-// belongs to. Reusing a cached response never extends its original lifetime.
-export function useFeed(key, load, lifetime = 300000) {
-  const [state, setState] = useState({});
-  const [nonce, setNonce] = useState(0);
-  const latest = useRef(load);
-  latest.current = load;
-  useEffect(() => {
-    if (!key) return;
-    let disposed = false, timer, inFlight = false;
-    async function refresh() {
-      if (disposed || document.hidden || inFlight) return;
-      inFlight = true;
-      clearTimeout(timer);
-      let data;
-      setState(previous => ({ key, busy: true, data: previous.key === key &&
-        Date.now() - previous.data?.checked < lifetime ? previous.data : null }));
-      try { data = await latest.current(); } catch { /* independent unavailable state */ }
-      if (disposed) return;
-      inFlight = false;
-      setState({ key, busy: false, data });
-      const age = data?.checked ? Math.max(0, Date.now() - data.checked) : 0;
-      timer = setTimeout(refresh, Math.max(1000, lifetime - age));
-    }
-    refresh();
-    document.addEventListener('visibilitychange', refresh);
-    return () => {
-      disposed = true;
-      clearTimeout(timer);
-      document.removeEventListener('visibilitychange', refresh);
-    };
-  }, [key, nonce, lifetime]);
-  const current = state.key === key;
-  return { data: current ? state.data : null, busy: !!key && (!current || state.busy), retry: () => setNonce(n => n + 1) };
-}
-
-// Explicit saves only. Refuse to overwrite an invalid or concurrently edited record.
-export function useLocal(key, restore, initial) {
-  const read = () => {
-    let raw;
-    try {
-      raw = localStorage.getItem(key);
-      return { raw, value: raw === null ? initial : restore(JSON.parse(raw)) };
-    } catch { return { raw, error: 'Local data is unavailable. Check browser storage or reset this record.', value: null }; }
-  };
-  const [state, setState] = useState(read);
-  const [problem, setProblem] = useState('');
-  function save(next) {
-    try {
-      if (localStorage.getItem(key) !== state.raw || (state.error && next !== null)) {
-        throw new Error('This record changed or could not be read. Reload before saving.');
-      }
-      if (next === null) localStorage.removeItem(key);
-      else localStorage.setItem(key, JSON.stringify(restore(next)));
-      setProblem('');
-      setState(read());
-      return true;
-    } catch (error) {
-      setProblem(error instanceof DOMException ? 'Cannot save. Check storage space and browser settings.' : error.message);
-      return false;
-    }
-  }
-  return { value: state.value, save, error: problem || state.error, resetError: () => setProblem('') };
 }
 
 export function Series({ points, format, title, secondary, label }) {

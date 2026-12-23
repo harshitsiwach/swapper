@@ -1,30 +1,35 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion, useIsPresent } from 'framer-motion';
+import { motion, useIsPresent, useReducedMotion } from 'framer-motion';
 import { QRCodeSVG } from 'qrcode.react';
+import { publicReceipt } from '../lib/activity.js';
 import { formatAmountDisplay } from '../lib/amount.js';
 import { CHAIN_META, depositModeFor, sameAssetId } from '../lib/assets.js';
-import { explorerTxUrl, getEvmChain } from '../lib/chains.js';
+import { getEvmChain } from '../lib/chains.js';
 import { isTerminalStatus, paymentBlock, transactionId } from '../lib/orders.js';
 import { chooseExternal, confirmUnsent, markExternalSent, matchesPayment, paymentState, submitPayment, withTimeout } from '../lib/payment.js';
 import { allowEvmDeposit, hasEvmAccess, prepareEvmDeposit } from '../lib/wallets/evm.js';
-import { prepareSolanaDeposit } from '../lib/wallets/solana.js';
 import { TokenBadge } from './Icon.jsx';
+import { SwapReceipt } from './SwapReceipt.jsx';
+import { TransactionLine } from './TransactionLine.jsx';
 
 function CopyButton({ value, label = 'Copy' }) {
   const [copied, setCopied] = useState(false);
+  const [failed, setFailed] = useState(false);
   const copy = async () => {
+    setFailed(false);
     try {
       await navigator.clipboard.writeText(value);
       setCopied(true);
       setTimeout(() => setCopied(false), 1400);
     } catch {
       setCopied(false);
+      setFailed(true);
     }
   };
   return (
-    <button type="button" className="btn-brutal btn-small" onClick={copy}>
+    <><button type="button" className="btn-brutal btn-small" onClick={copy}>
       {copied ? 'Copied ✓' : label}
-    </button>
+    </button>{failed && <span role="alert">Select the text to copy it manually.</span>}</>
   );
 }
 
@@ -36,16 +41,6 @@ function AddressRow({ label, value, copyable }) {
       {copyable && <CopyButton value={value} />}
     </div>
   );
-}
-
-function TransactionLine({ label, asset, id }) {
-  if (!asset || !id) return null;
-  const hash = transactionId(asset.chain, id);
-  const url = explorerTxUrl(asset.chain, hash);
-  return <p className="deposit-tx-line">
-    {label} on {CHAIN_META[asset.chain]?.name}: <code>{hash ?? 'Unverified reference'}</code>
-    {url && <a href={url} target="_blank" rel="noreferrer">View {label.toLowerCase()}</a>}
-  </p>;
 }
 
 function UnsentCheck({ onConfirm }) {
@@ -62,8 +57,8 @@ function UnsentCheck({ onConfirm }) {
 }
 
 export function DepositPanel({
-  order, fromAsset, toAsset, evmWallet, solanaWallet, hideBalances, now, busy, setBusy,
-  onConnectEvm, onConnectSolana, onDepositSent, onAttachTx, onPollNow, verifyHistory, onToast, onClose,
+  order, fromAsset, toAsset, evmWallet, solanaWallet, walletRevision, hideBalances, onShowBalances, now, busy, setBusy,
+  online, onConnect, connecting, walletError, onDepositSent, onAttachTx, onPollNow, verifyHistory, onToast, onClose,
 }) {
   const [stepMsg, setStepMsg] = useState('');
   const [manualTx, setManualTx] = useState('');
@@ -72,9 +67,29 @@ export function DepositPanel({
   const [permission, setPermission] = useState(null);
   const [prompt, setPrompt] = useState(null);
   const [marker, setMarker] = useState(() => paymentState(order.orderId));
-  const running = useRef(false);
+  const running = useRef(null);
   const latest = useRef(null);
   const present = useIsPresent();
+  const reduced = useReducedMotion();
+  useEffect(() => {
+    // Invalidate preflight work, not an already dispatched wallet request.
+    const leave = () => {
+      running.current?.abort();
+      setReview(null);
+      setShowInstructions(false);
+      if (!running.current) setPermission(null);
+    };
+    const visibility = () => { if (document.hidden) leave(); };
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('pagehide', leave);
+    window.addEventListener('offline', leave);
+    return () => {
+      running.current?.abort();
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('pagehide', leave);
+      window.removeEventListener('offline', leave);
+    };
+  }, []);
   useEffect(() => {
     const sync = event => {
       if (event.key && event.key !== `swapper-payment-${order.orderId.toLowerCase()}-v1`) return;
@@ -98,13 +113,18 @@ export function DepositPanel({
   const chainId = getEvmChain(fromAsset.chain)?.id;
   const wrongNetwork = mode === 'evm' && !!account && wallet.chainId !== chainId;
   const needsAccess = mode === 'evm' && wallet?.walletConnect;
-  const submittedTx = order.submittedTx || transactionId(fromAsset.chain, marker);
+  const submittedTx = transactionId(fromAsset.chain, order.submittedTx || marker);
+  const depositTx = transactionId(fromAsset.chain, order.depositTx);
+  // Only a transfer sent by Swapper is known to target this vault or ERC-20 contract directly.
+  const walletTarget = submittedTx && mode === 'evm' ? fromAsset.address || order.depositAddress : null;
+  const differentTx = submittedTx && submittedTx !== depositTx;
   const payoutAsset = order.status === 'refunded' ? fromAsset : toAsset;
   const pending = marker === 'pending' || marker === 'external-pending';
-  const blocked = marker && !pending && marker !== 'external' && !submittedTx && !order.depositTx ?
+  const blocked = !online ? 'Offline. This is the last saved status. Do not pay until Rift can check this order.' :
+    marker && !pending && marker !== 'external' && !submittedTx && !order.depositTx ?
     'Cannot read payment history. Check browser storage before sending.' :
     paymentBlock({ ...order, submittedTx, paymentPending: pending || order.paymentPending }, now);
-  const eligible = present && !blocked && !externalOnly && !hideBalances && !!account && !wrongNetwork;
+  const eligible = present && !blocked && !connecting && !externalOnly && !hideBalances && !!account && !wrongNetwork;
   const access = eligible && needsAccess && permission?.wallet === wallet && matchesPayment(order, permission, now) &&
     hasEvmAccess(permission.access, account, chainId, order) ? permission.access : undefined;
   const ready = eligible && matchesPayment(order, review, now) && review.wallet === wallet &&
@@ -127,38 +147,42 @@ export function DepositPanel({
   }, [access, blocked, busy, eligible, permission, prompt, ready, review, wallet]);
 
   async function run(message, action) {
-    if (!present || running.current || busy || !verifyHistory()) return;
-    running.current = true;
+    if (!present || running.current || busy || connecting || !online || document.hidden || navigator.onLine === false || !verifyHistory()) return;
+    running.current = new AbortController();
     setBusy(true);
     setStepMsg(message);
     setReview(null);
     try {
-      await action();
+      await action(running.current.signal, walletRevision.current);
       setStepMsg('');
     } catch (error) {
       setStepMsg(error.shortMessage || error.message || 'Could not verify this payment. Check the order and your wallet.');
     } finally {
       setMarker(paymentState(order.orderId));
-      running.current = false;
+      running.current = null;
       setBusy(false);
     }
   }
 
-  async function checkOrder() {
+  async function checkOrder(signal) {
     const current = await withTimeout(onPollNow(order.orderId), 20000);
-    if (!current || paymentBlock(current, Date.now())) {
+    if (signal?.aborted || document.hidden || !online || navigator.onLine === false || !verifyHistory() ||
+        !current || paymentBlock(current, Date.now())) {
       throw new Error('Cannot verify an unpaid order. Check the status before continuing.');
     }
     return current;
   }
 
-  function currentInvoice() {
-    return latest.current.wallet === wallet && verifyHistory() ? latest.current.order : null;
+  function currentInvoice(revision) {
+    // Provider events invalidate synchronously, even if the wallet switches
+    // back before React renders or a pending account read resolves.
+    return revision === walletRevision.current && navigator.onLine !== false &&
+      latest.current.wallet === wallet && verifyHistory() ? latest.current.order : null;
   }
 
-  const authorise = () => run('Checking the order...', async () => {
-    const current = await checkOrder();
-    if (!currentInvoice() || !needsAccess || paymentState(current.orderId) !== null) throw new Error('Check the wallet and order again.');
+  const authorise = () => run('Checking the order...', async (signal, revision) => {
+    const current = await checkOrder(signal);
+    if (!currentInvoice(revision) || !needsAccess || paymentState(current.orderId) !== null) throw new Error('Check the wallet and order again.');
     const controller = new AbortController();
     setPrompt({ wallet, abort: () => controller.abort() });
     setStepMsg('Open your paired wallet to allow deposit access. This does not send funds.');
@@ -168,25 +192,28 @@ export function DepositPanel({
     } finally { setPrompt(null); }
   });
 
-  const preview = () => run('Checking balances and simulating the transfer...', async () => {
-    const current = await checkOrder();
-    if (!currentInvoice() || !sameAssetId(current.fromId, fromAsset.id) || paymentState(current.orderId) !== null ||
+  const preview = () => run('Checking balances and simulating the transfer...', async (signal, revision) => {
+    const current = await checkOrder(signal);
+    if (!currentInvoice(revision) || !sameAssetId(current.fromId, fromAsset.id) || paymentState(current.orderId) !== null ||
         (needsAccess && (!access || !matchesPayment(current, permission, Date.now())))) {
       throw new Error('Check the asset and payment history before continuing.');
     }
     const expires = Math.min(Date.now() + 35000, Date.parse(current.depositDeadline) - 30000, access?.expires ?? Infinity);
     const result = await withTimeout(mode === 'evm' ?
-      prepareEvmDeposit({ asset: fromAsset, account, access, order: current }) :
-      prepareSolanaDeposit({ asset: fromAsset, account, depositAddress: current.depositAddress, amountIn: current.amountIn }), 25000);
-    setReview({ ...result, wallet, access, order: current, expires });
+      prepareEvmDeposit({ asset: fromAsset, account, access, order: current, expectedProvider: wallet.provider, privy: wallet.privy }) :
+      import('../lib/wallets/solana.js').then(({ prepareSolanaDeposit }) =>
+        prepareSolanaDeposit({ asset: fromAsset, account, depositAddress: current.depositAddress,
+          amountIn: current.amountIn, refreshOrder: checkOrder, expectedProvider: wallet.provider, privy: wallet.privy })), 25000);
+    if (signal.aborted || !currentInvoice(revision)) throw new Error('Preview interrupted. Check your wallet and review again.');
+    setReview({ ...result, wallet, access, order: current, expires, revision });
   });
 
-  const send = () => run('Checking the order again...', async () => {
+  const send = () => run('Checking the order again...', async signal => {
     if (!ready || blocked || manual) throw new Error('Review the deposit again.');
     try {
-      const current = await checkOrder();
-      setStepMsg('Confirm in your wallet. Do not send a second deposit.');
-      const hash = await submitPayment(current, review, currentInvoice);
+      const current = await checkOrder(signal);
+      setStepMsg(wallet.privy ? 'Waiting for Privy. Do not send a second deposit.' : 'Confirm in your wallet. Do not send a second deposit.');
+      const hash = await submitPayment(current, review, () => currentInvoice(review.revision), signal);
       onDepositSent(order.localId, hash);
       onToast({ type: 'info', message: 'Transaction submitted. Waiting for Rift to detect the deposit.' });
     } finally { setPermission(null); }
@@ -196,10 +223,10 @@ export function DepositPanel({
     if (await onAttachTx(order, manualTx.trim())) setManualTx('');
   });
 
-  const showExternal = () => run('Checking the order...', async () => {
-    await chooseExternal(await checkOrder());
+  const showExternal = () => run('Checking the order...', async signal => {
+    await chooseExternal(await checkOrder(signal));
     setPermission(null);
-    setShowInstructions(true);
+    if (!signal.aborted) setShowInstructions(true);
   });
 
   const btcPaymentUri = fromAsset.chain === 'bitcoin'
@@ -208,13 +235,16 @@ export function DepositPanel({
 
   return (
     <motion.section
-      id="deposit-panel"
+      id={present ? 'deposit-panel' : undefined}
       className="panel deposit-panel"
+      inert={!present}
       tabIndex={-1}
       aria-label="Order details"
-      initial={{ opacity: 0, y: 16 }}
+      aria-busy={busy || connecting}
+      initial={reduced ? false : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: 16 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: reduced ? 0 : 0.14 }}
     >
       <div className="panel-head-row">
         <h3 className="panel-title"><span className="sticker sticker-lime">{blocked ? 'ORDER DETAILS' : 'DEPOSIT'}</span></h3>
@@ -226,31 +256,56 @@ export function DepositPanel({
       <div className="deposit-summary">
         <TokenBadge asset={fromAsset} size={40} />
         <p>
+          {blocked && 'Quoted input: '}
           <strong>{formatAmountDisplay(amountIn, 100)} {fromAsset.ticker}</strong> on <strong>{chainMeta?.name}</strong>
           {!blocked && <><br />Deposit once by {new Date(order.depositDeadline).toLocaleString()}. Only this asset and network count.</>}
         </p>
       </div>
 
+      {terminal && !online && <p className="fine-print">Last saved order. Reconnect for network checks.</p>}
       {blocked && !terminal && <p className="deposit-terminal-note" role="status">{blocked}</p>}
-      {submittedTx && submittedTx !== transactionId(fromAsset.chain, order.depositTx) &&
-        <TransactionLine label="Wallet submission" id={submittedTx} asset={fromAsset} />}
-      <TransactionLine label="Deposit seen by Rift" id={order.depositTx} asset={fromAsset} />
-      {submittedTx && order.depositTx && submittedTx !== transactionId(fromAsset.chain, order.depositTx) &&
-        <p className="warning-text">The wallet and Rift show different transactions. Check with Rift before taking any action.</p>}
       {['refunded', 'delivered'].includes(order.status) && payoutAsset && <>
-        {order.amountOut != null && <p><strong>{order.status === 'refunded' ? 'Refunded' : 'Delivered'}:{' '}
-          {formatAmountDisplay(order.amountOut, 100)} {payoutAsset.ticker} on {CHAIN_META[payoutAsset.chain]?.name}</strong></p>}
-        <TransactionLine label={order.status === 'refunded' ? 'Refund' : 'Delivery'} id={order.payoutTx} asset={payoutAsset} />
+        <div className="deposit-summary">
+          <TokenBadge asset={payoutAsset} size={40} />
+          <strong>{order.status === 'refunded' ? 'Refunded' : 'Delivered'}:{' '}
+            {formatAmountDisplay(order.amountOut, 100)} {payoutAsset.ticker} on {CHAIN_META[payoutAsset.chain]?.name}</strong>
+        </div>
+        <SwapReceipt receipt={publicReceipt(order)} />
       </>}
+
+      <details className="order-record">
+        <summary>Order ID &amp; recipients</summary>
+        <p>Created {new Date(order.createdAt).toLocaleString()}</p>
+        <code>{order.orderId}</code>
+        <CopyButton value={order.orderId} label="Copy order ID" />
+        <p>Recipient on {CHAIN_META[toAsset.chain].name}</p>
+        <code>{order.toAddress}</code>
+        <p>Refund on {chainMeta.name}</p>
+        {order.refundAddress ? <code>{order.refundAddress}</code> : 'Original sender'}
+        <p className="fine-print">These are not payment instructions. Keep this record private.</p>
+      </details>
+      {online && (submittedTx || depositTx || order.payoutTx) && <p className="fine-print">
+        Checking a transaction shares its ID with a public network provider. It cannot change this order or send funds.
+      </p>}
+      {differentTx && <TransactionLine label="Wallet submission" id={submittedTx} asset={fromAsset}
+        online={online} target={walletTarget} />}
+      <TransactionLine label="Deposit seen by Rift" id={depositTx} asset={fromAsset}
+        online={online} target={differentTx ? null : walletTarget} />
+      {differentTx && depositTx &&
+        <p className="warning-text">The wallet and Rift show different transactions. Check with Rift before taking any action.</p>}
+      <TransactionLine label={order.status === 'refunded' ? 'Refund' : 'Delivery'} id={order.payoutTx}
+        asset={payoutAsset} online={online} />
 
       {!terminal ? (
         <>
+          {connecting && <p role="status">Check your wallet to finish connecting. No deposit requested.</p>}
+          {walletError && <p className="field-error" role="alert">{walletError}</p>}
           {!blocked && (manual || ready) && <AddressRow label="Deposit address" value={order.depositAddress} copyable={manual} />}
-          {!blocked && !externalOnly && !busy && (
+          {!blocked && !externalOnly && !busy && !connecting && (
             <div className="deposit-actions">
               {ready ? (
                 <div className="confirm-send-box">
-                  <p><strong>Final check:</strong> send {formatAmountDisplay(amountIn, 100)} {fromAsset.ticker} on {chainMeta.name}
+                  <p><strong>{wallet.privy ? 'Final check with Privy:' : 'Final check:'}</strong> send {formatAmountDisplay(amountIn, 100)} {fromAsset.ticker} on {chainMeta.name}
                     {' '}from <code>{account}</code> to the deposit address above.</p>
                   <p>Recipient on {CHAIN_META[toAsset?.chain]?.name}: <code>{order.toAddress}</code></p>
                   <p>Refund on {chainMeta.name}: <code>{order.refundAddress || 'Original sender'}</code></p>
@@ -258,22 +313,28 @@ export function DepositPanel({
                   <p>Estimated network fee: <strong>{review.fee}</strong>
                     {review.rent && <><br />New token account rent: <strong>{review.rent}</strong></>}</p>
                   <p className="fine-print">{mode === 'evm' && 'Rollup data fees may be extra. '}
-                    Check the final fee in your wallet. Transfers cannot be reversed.
+                    {wallet.privy ? 'Sending authorizes a real deposit. The final fee may vary.' : 'Check the final fee in your wallet.'}
+                    {' '}Transfers cannot be reversed.
                     {' '}Review expires in {Math.ceil((review.expires - now) / 1000)}s.</p>
                   <div className="modal-actions">
                     <button type="button" className="btn-brutal" onClick={() => { setReview(null); setPermission(null); }}>Go back</button>
-                    <button type="button" className="btn-brutal btn-danger btn-grow" onClick={send}>Yes, send it</button>
+                    <button type="button" className="btn-brutal btn-danger btn-grow" onClick={send}>
+                      {wallet.privy ? 'Send with Privy' : 'Yes, send it'}
+                    </button>
                   </div>
                 </div>
               ) : (
                 <>
-                  {hideBalances ? <p>Balances are hidden. Choose Show balances on Swap to check a wallet deposit.</p> :
-                  !account || wrongNetwork ? (
+                  {!account || wrongNetwork ? (
                     <button type="button" className="btn-brutal btn-primary"
-                      onClick={() => mode === 'evm' ? onConnectEvm(fromAsset.chain) : onConnectSolana()}>
+                      onClick={() => onConnect(fromAsset.chain)}>
                       {wrongNetwork ? `Switch to ${chainMeta.name}` : `Connect ${mode === 'evm' ? 'EVM' : 'Solana'} wallet`}
                     </button>
-                  ) : needsAccess && !access ? <>
+                  ) : hideBalances ? <>
+                    <p>Balances are hidden. Checking a deposit shares your public address with network RPCs.
+                      Swapper remembers this choice on this device.</p>
+                    <button type="button" className="btn-brutal btn-primary" onClick={onShowBalances}>Enable balance checks</button>
+                  </> : needsAccess && !access ? <>
                     <p>WalletConnect is read-only. Allow a deposit request for <code>{account}</code> on {chainMeta.name}.</p>
                     <p className="fine-print">This is permission only. You will review the transfer and approve it separately in your wallet.</p>
                     <button type="button" className="btn-brutal btn-primary" onClick={authorise}>Allow deposit access</button>
@@ -288,7 +349,7 @@ export function DepositPanel({
             </div>
           )}
 
-          {!blocked && !ready && !manual && !busy && <div className="deposit-actions">
+          {!blocked && !ready && !manual && !busy && !connecting && <div className="deposit-actions">
             <p className="fine-print">External transfers are irreversible. Only continue if you have not paid.
               {' '}Showing instructions permanently disables in-app payment for this order.</p>
             <button type="button" className="btn-brutal btn-small" onClick={showExternal}>
@@ -305,7 +366,8 @@ export function DepositPanel({
           {!blocked && manual && fromAsset.chain === 'bitcoin' ? (
             <div className="guided-box">
               <div className="guided-qr">
-                <QRCodeSVG value={btcPaymentUri} size={168} bgColor="#fffdf5" fgColor="#141414" />
+              <QRCodeSVG value={btcPaymentUri} size={168} marginSize={4} bgColor="#fffdf5" fgColor="#141414"
+                title="Bitcoin deposit address and amount" />
                 <span>Scan with your BTC wallet</span>
               </div>
               <div className="guided-steps">
@@ -336,12 +398,12 @@ export function DepositPanel({
             </div>
           ) : null}
 
-          {!blocked && manual && <button type="button" className="btn-brutal btn-primary" disabled={busy}
+          {!blocked && marker === 'external' && <button type="button" className="btn-brutal btn-primary" disabled={busy || connecting}
             onClick={() => run('Saving...', () => markExternalSent(order))}>I&apos;ve sent my deposit</button>}
           {stepMsg && <p className="deposit-step-msg" role="status">{stepMsg}</p>}
           {prompt && <button type="button" className="btn-brutal" onClick={prompt.abort}>Cancel access</button>}
 
-          <div className="manual-attach">
+          {online && !connecting && <div className="manual-attach">
             {!order.trackingOnly && order.status === 'awaiting_deposit' && (!order.depositTx || fromAsset.chain === 'bitcoin') && <>
             <label htmlFor="manual-tx">Already sent? Paste the deposit transaction ID or signature</label>
             <div className="manual-attach-row">
@@ -363,13 +425,14 @@ export function DepositPanel({
             <p className="fine-print">A lookup locks further payments, even if Rift has not seen this transaction yet.
               {fromAsset.chain === 'bitcoin' && ' If you bumped the fee, use the replacement txid.'}</p>
             </>}
-            <button type="button" className="btn-brutal btn-cyan" disabled={busy} onClick={() => onPollNow(order.orderId)}>Poll now</button>
+            <button type="button" className="btn-brutal btn-cyan" disabled={busy}
+              onClick={() => run('Checking the order...', () => onPollNow(order.orderId))}>Poll now</button>
             {pending && !busy && !order.trackingOnly && !order.depositTx && !submittedTx &&
               order.status === 'awaiting_deposit' &&
-              <UnsentCheck key={marker} onConfirm={() => run('Verifying unpaid order...', () =>
-                confirmUnsent(order, marker, checkOrder))} />}
+              <UnsentCheck key={marker} onConfirm={() => run('Verifying unpaid order...', signal =>
+                confirmUnsent(order, marker, () => checkOrder(signal)))} />}
             {pending && <p className="fine-print">If the status does not change, contact Rift support via rift.trade with your order ID.</p>}
-          </div>
+          </div>}
         </>
       ) : (
         <p className="deposit-terminal-note">

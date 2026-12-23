@@ -2,6 +2,10 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import { formatAmountDisplay } from '../lib/amount.js';
 import { CHAIN_META } from '../lib/assets.js';
 import { isValidDestination, destinationHint } from '../lib/addresses.js';
+import { contacts } from '../lib/shortcuts.js';
+import { STORAGE_KEYS } from '../lib/store.js';
+import { useLocal } from '../lib/useLocal.js';
+import { AddressField } from './AddressField.jsx';
 import { TokenBadge, NetworkBadge } from './Icon.jsx';
 
 /**
@@ -16,6 +20,7 @@ export function ReviewModal({
 }) {
   const [toAddress, setToAddress] = useState(defaultToAddress ?? '');
   const [refundAddress, setRefundAddress] = useState(defaultRefundAddress ?? '');
+  const book = useLocal(STORAGE_KEYS.contacts, contacts, []);
   const dialog = useRef(null);
   useLayoutEffect(() => {
     const node = dialog.current;
@@ -38,8 +43,8 @@ export function ReviewModal({
   };
 
   return (
-    <dialog ref={dialog} className="modal-card review-card" aria-label="Review swap"
-      onCancel={event => { event.preventDefault(); if (!creating) onClose(); }}>
+    <dialog ref={dialog} className="modal-card review-card" aria-label="Review swap" aria-busy={creating}
+      onCancel={event => { event.preventDefault(); if (!creating && event.target === event.currentTarget) onClose(); }}>
         <div className="modal-head">
           <h2>Review swap</h2>
           <button type="button" className="btn-brutal btn-icon" disabled={creating} onClick={onClose} aria-label="Close review">✕</button>
@@ -62,45 +67,28 @@ export function ReviewModal({
             </div>
           </div>
         </div>
+        <div className="review-cost">
+          <strong>{quote.route.slice(0, -1).map(step => step.venue.replaceAll('_', ' ')).join(' / ')} &rarr; Delivery</strong>
+          <span>Execution cost: {formatAmountDisplay(quote.estimated_execution_cost, 100)} {toAsset.ticker} (already deducted).</span>
+          {(fromAsset.custom || toAsset.custom) && <span>Check the custom pair: <code>{quote.from} to {quote.to}</code>.</span>}
+        </div>
         {seconds > 0 ? <p className="fine-print">Optimal quote / {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')} left.
           Rift re-prices at execution. Your wallet pays gas separately.</p> :
           <p role="alert" className="warning-text">Quote expired. Close review and get a fresh optimal quote.</p>}
 
-        <label className="field-label" htmlFor="review-to">
+        <AddressField id="review-to" chain={toAsset.chain} value={toAddress} onChange={setToAddress}
+          disabled={creating} book={book} invalid={!!toAddress && !toValid}
+          error={`Check the ${CHAIN_META[toAsset.chain].name} destination address.`}>
           Destination address — on {CHAIN_META[toAsset.chain]?.name}
           <span className="field-hint">{destinationHint(toAsset.chain)}. Rift delivers to exactly this address; transfers can&apos;t be reversed.</span>
-        </label>
-        <input
-          id="review-to"
-          className={`field-input ${toAddress && !toValid ? 'field-input-error' : ''}`}
-          disabled={creating}
-          aria-invalid={!!toAddress && !toValid}
-          autoCapitalize="off"
-          value={toAddress}
-          onChange={(e) => setToAddress(e.target.value)}
-          placeholder={destinationHint(toAsset.chain)}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        {toAddress && !toValid ? <p className="field-error">Check the {CHAIN_META[toAsset.chain]?.name} destination address.</p> : null}
+        </AddressField>
 
-        <label className="field-label" htmlFor="review-refund">
+        <AddressField id="review-refund" chain={fromAsset.chain} value={refundAddress} onChange={setRefundAddress}
+          disabled={creating} book={book} invalid={!refundValid}
+          error={`Refund addresses must be on ${CHAIN_META[fromAsset.chain].name}.`}>
           Refund address — on {CHAIN_META[fromAsset.chain]?.name} <span className="optional-tag">optional</span>
           <span className="field-hint">Where funds return if the route fails. Blank = back to whoever sent the deposit{fromAsset.chain === 'bitcoin' ? ' (dangerous from exchanges — set this explicitly!)' : ''}.</span>
-        </label>
-        <input
-          id="review-refund"
-          className={`field-input ${!refundValid ? 'field-input-error' : ''}`}
-          disabled={creating}
-          aria-invalid={!refundValid}
-          autoCapitalize="off"
-          value={refundAddress}
-          onChange={(e) => setRefundAddress(e.target.value)}
-          placeholder={destinationHint(fromAsset.chain)}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        {!refundValid ? <p className="field-error">Refund addresses must be on {CHAIN_META[fromAsset.chain]?.name}.</p> : null}
+        </AddressField>
 
         {error ? (
           <div role="alert" className="quote-error review-error">
@@ -122,7 +110,7 @@ export function ReviewModal({
             disabled={!canConfirm}
             onClick={submit}
           >
-            {creating ? 'Creating order…' : 'Create order →'}
+            {creating ? 'Creating order…' : <>Create order <span aria-hidden="true">&rarr;</span></>}
           </button>
         </div>
     </dialog>

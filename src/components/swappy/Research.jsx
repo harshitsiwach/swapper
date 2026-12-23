@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { periods, price, urls } from '../../lib/market.js';
 import { comparisonFor, limits, reportText, research } from '../../lib/research.js';
+import { useOnline } from '../../lib/pwa.js';
 import { Choices, LoadState, MarketSelect, Series } from './Controls.jsx';
 
 const timestamp = time => new Date(time).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
@@ -43,14 +44,16 @@ function Evidence({ fact, index, market }) {
 }
 
 function Snapshot({ symbol, period, benchmark }) {
+  const online = useOnline();
   const [report, setReport] = useState();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    if (!online) return;
     let active = true;
     research({ symbol, period, benchmark }).then(value => { if (active) setReport(value); },
       () => { if (active) setReport(null); });
     return () => { active = false; };
-  }, [symbol, period, benchmark, attempt]);
+  }, [symbol, period, benchmark, attempt, online]);
   function retry() {
     setReport(undefined);
     setAttempt(value => value + 1);
@@ -65,7 +68,7 @@ function Snapshot({ symbol, period, benchmark }) {
         </div>
         <div className="sw-actions">
           {report.canExport && <Download report={report} />}
-          <button onClick={retry}>Refresh report</button>
+          <button onClick={retry} disabled={!online}>Refresh report</button>
         </div>
       </div>
       {!report.canExport && <p role="status">No recent {symbol} price, volume or matching headline. Retry or choose another market.</p>}

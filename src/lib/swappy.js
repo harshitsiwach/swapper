@@ -1,4 +1,4 @@
-import { ASSETS, getAssetById } from './assets.js';
+import { ASSETS, CHAIN_META, getAssetById } from './assets.js';
 import { baseUnitsToDecimalString, decimalToBaseUnits, isValidAmountString } from './amount.js';
 
 export const markets = ['bitcoin.btc', 'ethereum.eth', 'solana.sol', 'bsc.bnb', 'ethereum.usdc', 'ethereum.usdt']
@@ -106,8 +106,29 @@ export function interpret(input, topic, favorites = defaultBoard.symbols) {
   if (/^(?:show |open |edit |forget )?(?:my |swappy )?(?:memory|preferences)$/.test(text)) return { page: 'memory' };
   if (/^(?:(?:show|give) (?:me )?|open )?(?:my |today's )?(?:daily |morning |market )?brief(?:ing)?$/.test(text)) return { page: 'brief' };
   if (/^(?:explain (?:this |my )?(?:quote|fees)|quote costs)$/.test(text)) return { page: 'quote' };
+  if (/^(?:help|support|how do i swap|how does this work)$/.test(text)) return { page: 'help' };
+  if (/^(?:(?:open|show) )?(?:my )?(?:price )?alerts$/.test(text)) return { page: 'alerts' };
+  const priceAlert = text.match(/^(?:alert me|notify me)(?: when)?(?: ([a-z]+))?(?: (?:falls|drops|rises|goes))? (above|below) \$?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)(?: usd)?$/);
+  if (priceAlert) {
+    const symbol = priceAlert[1] && priceAlert[1] !== 'it' ? marketName(priceAlert[1]) : topic?.focus;
+    if (!symbol) throw new Error('Name a supported market. Try "Alert me when ETH falls below $2,000".');
+    return { page: 'alerts', symbol, direction: priceAlert[2], target: priceAlert[3].replaceAll(',', '') };
+  }
+  const gasAlert = text.match(/^(?:alert me when )?([a-z]+) gas (?:falls )?below (\d+(?:\.\d+)?) gwei$/);
+  if (gasAlert && CHAIN_META[gasAlert[1]]?.type === 'evm') {
+    return { page: 'alerts', chain: gasAlert[1], target: gasAlert[2] };
+  }
+  if (text === 'gas tracker' || text === 'gas alerts') return { page: 'alerts', chain: 'ethereum' };
   if (/^(?:(?:show |check )?my (?:portfolio|balances)|what moved in my (?:wallet|portfolio))$/.test(text)) {
     return { page: 'portfolio' };
+  }
+  if (/^(?:show |check )?my stablecoins$/.test(text)) return { page: 'portfolio', scope: 'stable' };
+  if (/^(?:show |what is )?(?:my )?largest network$/.test(text)) return { page: 'portfolio', scope: 'networks' };
+  const balance = text.match(/^(?:how much ([a-z]+) do i (?:own|have)|(?:show |check )?my ([a-z]+) balance)$/);
+  if (balance) {
+    const symbol = marketName(balance[1] || balance[2]);
+    if (!symbol) throw new Error('Try a supported market, e.g. "How much SOL do I own?"');
+    return { page: 'portfolio', symbol };
   }
   if (/\b(?:research|report)\b/.test(text)) {
     const normalized = text.replace(/\.$/, '').replace(/24[ -]hours?/, '24h').replace(/(7|30)[ -]days?/, '$1d');

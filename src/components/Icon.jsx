@@ -1,20 +1,22 @@
 import React, { useState } from 'react';
 import {
-  TokenETH, TokenBTC, TokenSOL, TokenUSDC, TokenUSDT, TokenDAI, TokenBNB,
-  TokenPOL, TokenMATIC, TokenHYPE, TokenLINK, TokenUNI, TokenAAVE, TokenWBTC,
+  TokenETH, TokenBTC, TokenSOL, TokenUSDC, TokenUSDT, TokenBNB, TokenPOL, TokenHYPE,
   TokenMNT, TokenXPL,
   NetworkEthereum, NetworkBase, NetworkArbitrumOne, NetworkPolygon,
   NetworkBinanceSmartChain, NetworkSolana, NetworkBitcoin, NetworkInk,
   NetworkMantle, NetworkGnosis, NetworkFraxtal, NetworkPlasma, NetworkRobinhood,
 } from '@web3icons/react';
-import { TokenIcon, NetworkIcon, ExchangeIcon } from '@web3icons/react/dynamic';
 import { CHAIN_META, iconNetworkForChain } from '../lib/assets.js';
+
+const lazyIcon = name => React.lazy(async () => ({ default: (await import('@web3icons/react/dynamic'))[name] }));
+const TokenIcon = lazyIcon('TokenIcon');
+const NetworkIcon = lazyIcon('NetworkIcon');
+const ExchangeIcon = lazyIcon('ExchangeIcon');
 
 // Tree-shakable static icons for the majors (verified against the package).
 const STATIC_TOKENS = {
   ETH: TokenETH, BTC: TokenBTC, SOL: TokenSOL, USDC: TokenUSDC, USDT: TokenUSDT,
-  DAI: TokenDAI, BNB: TokenBNB, POL: TokenPOL, MATIC: TokenMATIC, HYPE: TokenHYPE,
-  LINK: TokenLINK, UNI: TokenUNI, AAVE: TokenAAVE, WBTC: TokenWBTC, MNT: TokenMNT,
+  BNB: TokenBNB, POL: TokenPOL, HYPE: TokenHYPE, MNT: TokenMNT,
   XPL: TokenXPL, WETH: TokenETH,
 };
 
@@ -50,8 +52,8 @@ class IconBoundary extends React.Component {
   }
 
   render() {
-    if (this.state.failed) return this.props.fallback ?? null;
-    return this.props.children;
+    if (this.state.failed || navigator.onLine === false) return this.props.fallback ?? null;
+    return <React.Suspense fallback={this.props.fallback}>{this.props.children}</React.Suspense>;
   }
 }
 

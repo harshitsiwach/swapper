@@ -31,7 +31,8 @@ function saveMarker(id, mode) {
 }
 
 function claim(order, mode) {
-  if (paymentBlock(order, Date.now()) || paymentState(order.orderId) !== null) {
+  if (globalThis.document?.hidden || globalThis.navigator?.onLine === false ||
+      paymentBlock(order, Date.now()) || paymentState(order.orderId) !== null) {
     throw new Error('This order is not available for payment. Check your wallet activity.');
   }
   saveMarker(order.orderId, mode);
@@ -88,7 +89,7 @@ export async function confirmUnsent(order, marker, refresh) {
       throw new Error('Payment history changed. Check your wallet and Rift.');
     }
     const fresh = await refresh();
-    if (!sameInvoice(order, fresh) || paymentBlock(fresh, Date.now()) || marker !== paymentState(id)) {
+    if (globalThis.navigator?.onLine === false || !sameInvoice(order, fresh) || paymentBlock(fresh, Date.now()) || marker !== paymentState(id)) {
       throw new Error('Could not verify the same unpaid order. Keep checking your wallet and Rift.');
     }
     if (marker === 'external-pending') saveMarker(id, 'external');
@@ -105,19 +106,19 @@ export async function withTimeout(task, ms) {
   } finally { clearTimeout(timer); }
 }
 
-export async function submitPayment(order, review, latest = () => order) {
+export async function submitPayment(order, review, latest = () => order, signal) {
   if (consumed.has(review) || !matchesPayment(order, review, Date.now())) throw new Error('Review the deposit again.');
   consumed.add(review);
-  return exclusive(order.orderId, () => dispatch(order, review, latest));
+  return exclusive(order.orderId, () => dispatch(order, review, latest, signal));
 }
 
-async function dispatch(order, review, latest) {
+async function dispatch(order, review, latest, signal) {
   const id = order.orderId;
   const askWallet = async request => {
     // Account checks and acquiring the tab lock are asynchronous. A poll may
     // have found a deposit or a changed order since the last check.
     const current = latest();
-    if (!matchesPayment(current, review, Date.now())) throw new Error('Review the deposit again.');
+    if (signal?.aborted || !matchesPayment(current, review, Date.now())) throw new Error('Review the deposit again.');
     claim(current, 'pending');
     try {
       return await withTimeout(request(), 120000);
@@ -132,8 +133,9 @@ async function dispatch(order, review, latest) {
   // Solana signs first and broadcasts separately. A signature does not
   // override an expired review, a wallet change or a newly detected deposit.
   const beforeBroadcast = () => {
-    if (!matchesPayment(latest(), review, Date.now()) || paymentState(id) !== 'pending') {
-      throw new Error('The deposit changed while signing. Nothing was broadcast by Swapper.');
+    if (signal?.aborted || globalThis.document?.hidden || globalThis.navigator?.onLine === false ||
+        !matchesPayment(latest(), review, Date.now()) || paymentState(id) !== 'pending') {
+      throw new Error('The deposit changed or was interrupted while signing. Nothing was broadcast by Swapper.');
     }
   };
   const hash = transactionId(parseAssetId(order.fromId).chain, await review.submit(askWallet, beforeBroadcast));

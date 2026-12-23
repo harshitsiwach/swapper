@@ -9,8 +9,8 @@ const publishers = new Map([
 ]);
 const feeds = new Map();
 
-async function download({ source, url }) {
-  const response = await fetch(url, {
+async function download({ source, url }, upstream) {
+  const response = await upstream(url, {
     credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(9000), headers: { accept: 'application/rss+xml, application/xml' },
   });
   if (!response.ok || response.redirected) {
@@ -36,7 +36,7 @@ async function download({ source, url }) {
   return { xml, validUntil: feedExpiry(stories) };
 }
 
-export async function marketNews(req, res, next) {
+export async function marketNews(req, res, next, upstream = fetch) {
   if (!/^\/market-news(?:[/?]|$)/.test(req.url)) return next();
   const publisher = publishers.get(req.url);
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');
@@ -46,7 +46,7 @@ export async function marketNews(req, res, next) {
   let entry = feeds.get(publisher);
   const now = Date.now();
   if (!entry || now < entry.start || now >= entry.expires) {
-    entry = { start: now, expires: now + 60_000, request: download(publisher) };
+    entry = { start: now, expires: now + 60_000, request: download(publisher, upstream) };
     feeds.set(publisher, entry);
   }
   try {

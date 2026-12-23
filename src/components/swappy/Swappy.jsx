@@ -1,10 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CHAIN_META, getAssetById } from '../../lib/assets.js';
 import { completeLesson, defaultBoard, interpret, lessons, memoryKey, preferences, symbols } from '../../lib/swappy.js';
+import { Alerts } from './Alerts.jsx';
 import { Boards } from './Boards.jsx';
 import { Brief } from './Brief.jsx';
+import { Help } from './Help.jsx';
+import { Portfolio } from './Portfolio.jsx';
 import { Research } from './Research.jsx';
 import { StrategyLab } from './StrategyLab.jsx';
+import { VoiceInput } from './VoiceInput.jsx';
 import { Choices, ConfirmButton, useLocal } from './Controls.jsx';
 import { baseUnitsToDecimalString } from '../../lib/amount.js';
 import { money, percent } from '../../lib/market.js';
@@ -12,13 +16,14 @@ import './swappy.css';
 
 const navigation = {
   brief: 'Daily brief', boards: 'Boards', lab: 'Strategy Lab', practice: 'Practice',
-  research: 'Research', portfolio: 'Portfolio', quote: 'Explain quote', memory: 'Memory',
+  research: 'Research', portfolio: 'Portfolio', alerts: 'Alerts', quote: 'Explain quote', memory: 'Memory', help: 'Help',
 };
 const examples = [
   'Build a weekly board for BTC and SOL with news and sentiment',
   'Backtest SMA on SOL this month',
   'Research Ethereum this week',
   'What if SOL drops 10%?',
+  'Alert me when ETH falls below $2,000',
   'Swap 100 USDC on Base to SOL on Solana',
 ];
 
@@ -92,7 +97,7 @@ function Practice({ request, memory, go }) {
   </div>;
 }
 
-function Draft({ draft, editing, onReview, cancel }) {
+function Draft({ draft, editing, onReview, cancel, online }) {
   function label(id) {
     const asset = getAssetById(id);
     return `${asset.ticker} on ${CHAIN_META[asset.chain].name}`;
@@ -104,7 +109,7 @@ function Draft({ draft, editing, onReview, cancel }) {
     {editing ? <p role="status">Submit your edit to review a new draft, or clear the request to keep this one.</p> :
       <p>Ask me to change the amount, or replace the swap form and request a new Rift quote. No order or payment.</p>}
     <div className="sw-actions">
-      <button className="sw-primary" disabled={editing} onClick={() => onReview(draft)}>Use draft &amp; get live quote</button>
+      <button className="sw-primary" disabled={editing || !online} onClick={() => onReview(draft)}>Use draft &amp; get live quote</button>
       <button onClick={cancel}>Cancel</button>
     </div>
   </div>;
@@ -125,23 +130,39 @@ function Explanation({ quote, now, from, to }) {
   </div>;
 }
 
-export default function Swappy({ onReview, quote, now, from, to, portfolio }) {
-  const [request, setRequest] = useState({ page: 'brief', id: 0 });
+const compact = window.matchMedia('(max-width: 850px)');
+
+export default function Swappy({ onReview, quote, now, from, to, portfolio, online, startPage, onTool, monitor }) {
+  const [request, setRequest] = useState(() => ({
+    page: startPage,
+    id: startPage === 'brief' ? 0 : 1,
+  }));
   const [topic, setTopic] = useState(null);
   const [prompt, setPrompt] = useState('');
   const [error, setError] = useState('');
+  const [narrow, setNarrow] = useState(compact.matches);
   const input = useRef(null);
   const result = useRef(null);
   const memory = useLocal(memoryKey, preferences, null);
   const favorites = memory.value?.favorites || defaultBoard.symbols;
   const guided = memory.value?.guided ?? true;
   const page = request.page;
+  const resultFirst = narrow && page !== 'brief';
 
   useEffect(() => {
+    const resize = () => setNarrow(compact.matches);
+    compact.addEventListener('change', resize);
+    return () => compact.removeEventListener('change', resize);
+  }, []);
+  useEffect(() => {
     if (request.id) result.current?.focus({ preventScroll: true });
-    if (request.id && window.innerWidth < 850) result.current?.scrollIntoView({ block: 'start' });
+    if (request.id) {
+      if (compact.matches && page === 'brief') result.current?.scrollIntoView({ block: 'start' });
+      else window.scrollTo(0, 0);
+    }
   }, [request.id]);
   function go(next) {
+    onTool(next.page);
     setError('');
     setPrompt('');
     if (next.draft) setTopic({ draft: next.draft });
@@ -155,8 +176,7 @@ export default function Swappy({ onReview, quote, now, from, to, portfolio }) {
   }
   const follow = topic?.draft ? 'Make it 25' : topic?.focus ?
     (['month', 'year'].includes(topic.period) ? `Backtest it this ${topic.period}` : 'What was its biggest dip?') : null;
-  return <main className="sw-desk">
-    <aside className="sw-side">
+  const sidebar = <aside className="sw-side" key="tools">
       <div className="sw-composer">
         <div className="sw-welcome">
           <h1>Ask<br /><em>Swappy.</em></h1>
@@ -173,6 +193,7 @@ export default function Swappy({ onReview, quote, now, from, to, portfolio }) {
           {error && <p role="alert" id="swappy-error">{error}</p>}
           <button type="submit" disabled={!prompt.trim()} className="sw-primary">Ask Swappy <span aria-hidden="true">&rarr;</span></button>
         </form>
+        <VoiceInput key={request.id} onText={text => { setPrompt(text); setError(''); input.current.focus(); }} />
         <small>Local commands. Never enter wallet secrets. Nothing signs or sends here.</small>
       </div>
       <nav aria-label="Swappy tools">
@@ -185,18 +206,24 @@ export default function Swappy({ onReview, quote, now, from, to, portfolio }) {
           setPrompt(text); setError(''); input.current.focus();
         }}>{text} <span aria-hidden="true">&#8599;</span></button>)}
       </div>
-    </aside>
+    </aside>;
+  return <main className="sw-desk">
+    {!resultFirst && sidebar}
     <section key={request.id} tabIndex={-1} ref={result} className="sw-result" aria-label="Swappy response">
+      {resultFirst && <button className="sw-jump" onClick={() => input.current?.focus()}>Ask Swappy &amp; tools <span aria-hidden="true">&darr;</span></button>}
       {memory.error && <p role="alert">{memory.error}</p>}
-      {(page === 'brief' || page === 'portfolio') && <Brief {...{ favorites, guided, go, portfolio, now }}
-        holdingsOnly={page === 'portfolio'} personal={!!memory.value} />}
+      {page === 'brief' && <Brief {...{ favorites, guided, go, portfolio, now, online }} personal={!!memory.value} />}
+      {page === 'portfolio' && <Portfolio {...{ request, go, portfolio, now, online, onReview }} onTopic={setTopic} />}
+      {page === 'alerts' && <Alerts {...{ request, monitor, online }} />}
+      {page === 'help' && <Help />}
       {page === 'memory' && <Memory {...{ memory, go }} />}
       {page === 'boards' && <Boards {...{ request, favorites, go, guided }} onTopic={setTopic} />}
       {page === 'lab' && <StrategyLab {...{ request, favorites, now }} onTopic={setTopic} />}
       {page === 'research' && <Research {...{ request, favorites }} onTopic={setTopic} />}
       {page === 'practice' && <Practice {...{ request, memory, go }} />}
-      {page === 'draft' && <Draft draft={request.draft} editing={!!prompt.trim()} onReview={onReview} cancel={() => go({ page: 'boards' })} />}
+      {page === 'draft' && <Draft draft={request.draft} online={online} editing={!!prompt.trim()} onReview={onReview} cancel={() => go({ page: 'boards' })} />}
       {page === 'quote' && <Explanation {...{ quote, now, from, to }} />}
     </section>
+    {resultFirst && sidebar}
   </main>;
 }

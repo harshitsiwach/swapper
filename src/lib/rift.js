@@ -1,15 +1,13 @@
 // Rift Router API client.
-// Base URL: VITE_RIFT_API_URL if set, otherwise "/rift" (Vite dev/preview proxy
-// to https://api.rift.trade — see vite.config.js).
-// Keyless Rift rate limit is 1 req/s, so requests are queued and spaced out
-// when no API key is configured. Errors are `{ "error": "..." }` envelopes.
+// The default /rift relay adds credentials on the server only. Stay within
+// the keyless 1 req/s limit even when the relay has a higher allowance.
 
+import { routeEstimates } from './comparison.js';
 import { matchesQuote, matchesReview, validRecipients } from './orders.js';
 export { isTerminalStatus, ORDER_STATUSES, TERMINAL_STATUSES } from './orders.js';
 
 const BASE = (import.meta.env?.VITE_RIFT_API_URL ?? '/rift').replace(/\/$/, '');
-const API_KEY = import.meta.env?.VITE_RIFT_API_KEY ?? '';
-const MIN_INTERVAL_MS = API_KEY ? 200 : 1050;
+const MIN_INTERVAL_MS = 1050;
 
 export class RiftError extends Error {
   constructor(status, message, body = null) {
@@ -42,28 +40,33 @@ function enqueue(task, signal) {
 async function request(path, { method = 'GET', body, signal, beforeSend } = {}) {
   const headers = { accept: 'application/json' };
   if (body !== undefined) headers['content-type'] = 'application/json';
-  if (API_KEY) headers['x-api-key'] = API_KEY;
 
-  let response;
+  let response, text;
   try {
-    response = await enqueue(() => {
+    await enqueue(async () => {
+      if (globalThis.navigator?.onLine === false) throw new RiftError(0, 'Reconnect before checking Rift.');
       beforeSend?.();
-      return fetch(`${BASE}${path}`, {
-        method,
-        headers,
-        cache: 'no-store',
-        redirect: 'error',
-        signal: typeof AbortSignal.any === 'function'
-          ? AbortSignal.any([signal, AbortSignal.timeout(30000)].filter(Boolean)) : signal,
-        body: body !== undefined ? JSON.stringify(body) : undefined,
-      });
+      // Bound the body read as well as the connection, including on older mobile browsers.
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      const timer = setTimeout(abort, 30000);
+      signal?.addEventListener('abort', abort, { once: true });
+      try {
+        response = await fetch(`${BASE}${path}`, {
+          method, headers, cache: 'no-store', redirect: 'error', credentials: 'omit', signal: controller.signal,
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+        });
+        text = await response.text();
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', abort);
+      }
     }, signal);
   } catch (err) {
     if (err instanceof RiftError || signal?.aborted) throw err;
-    throw new RiftError(0, `Could not reach the Rift API (${err.message}). Check your connection and try again.`);
+    throw new RiftError(0, 'Check your connection and try again.');
   }
 
-  const text = await response.text();
   let json = null;
   try {
     json = text ? JSON.parse(text) : null;
@@ -72,18 +75,16 @@ async function request(path, { method = 'GET', body, signal, beforeSend } = {}) 
   }
 
   if (!response.ok) {
-    const message = json?.error ?? text?.slice(0, 200) ?? `Request failed (${response.status})`;
+    const message = typeof json?.error === 'string' && json.error.trim() ?
+      json.error : `Rift could not complete this request (${response.status}).`;
     throw new RiftError(response.status, message, json);
   }
+  if (path === '/health' && text.trim() === 'ok') return 'ok';
   return json;
 }
 
 export function getHealth() {
-  return request('/health').then((r) => r ?? 'ok').catch((e) => {
-    // /health answers plain-text "ok"; tolerate a parsed/missing body.
-    if (e instanceof RiftError && e.status === 0) throw e;
-    return e?.body ?? 'ok';
-  });
+  return request('/health');
 }
 
 export async function createQuote(payload, signal) {
@@ -91,12 +92,18 @@ export async function createQuote(payload, signal) {
     Object.entries(payload).filter(([, v]) => v !== undefined && v !== null && v !== ''),
   );
   clean.format = 'formatted';
+  if (clean.quote_mode === 'optimal') clean.include_candidates = true;
+  else delete clean.include_candidates;
   const result = await request('/quote', { method: 'POST', body: clean, signal });
-  if (!matchesQuote(result, clean, Date.now())) {
+  const now = Date.now();
+  if (!matchesQuote(result, clean, now)) {
     throw new RiftError(502, 'Rift returned a different, incomplete or expired quote. Request a fresh one.');
   }
   // The API does not echo quote_mode. Only the mode we requested counts.
-  return { ...result, quote_mode: clean.quote_mode };
+  const { quote_candidates, ...quote } = result;
+  quote.quote_mode = clean.quote_mode;
+  quote.estimates = routeEstimates(quote, quote_candidates, now);
+  return quote;
 }
 
 export async function createOrder(quote, reviewedId, { to_address, refund_address }, stillReviewed = () => true) {
@@ -106,7 +113,8 @@ export async function createOrder(quote, reviewedId, { to_address, refund_addres
   }
   // The shared rate-limit queue may outlive a quote that was valid at the tap.
   const beforeSend = () => {
-    if (!stillReviewed() || !matchesQuote(quote, quote, Date.now())) throw new RiftError(410, 'Review expired.');
+    if (!stillReviewed()) throw new RiftError(412, 'Review interrupted. No order was requested. Check your wallet and review a fresh quote.');
+    if (!matchesQuote(quote, quote, Date.now())) throw new RiftError(410, 'Review expired.');
   };
   const order = await request('/order', { method: 'POST', body, beforeSend });
   if (!matchesReview(order, quote, body)) {
@@ -133,7 +141,7 @@ export function friendlyError(err) {
     case 400:
       return { title: 'Bad request', message: raw, retryable: false };
     case 401:
-      return { title: 'Bad API key', message: 'The configured Rift API key was rejected. Quotes still work keyless — remove the key. ', retryable: false };
+      return { title: 'Service unavailable', message: 'Swapper could not reach Rift with this configuration. Contact support.', retryable: false };
     case 403:
       return { title: 'Address screened out', message: 'One of the addresses failed sanctions screening and cannot be used for this order.', retryable: false };
     case 404:
@@ -142,15 +150,17 @@ export function friendlyError(err) {
       return { title: 'Quote already used', message: 'This quote is already bound to an order with different addresses. Get a fresh quote.', retryable: true };
     case 410:
       return { title: 'Quote expired', message: 'Quotes live for 10 minutes. Hit re-quote and we will grab a fresh one.', retryable: true };
+    case 412:
+      return { title: 'Review interrupted', message: raw, retryable: true };
     case 422:
       return { title: 'No route found', message: raw, retryable: false };
     case 429:
-      return { title: 'Too fast!', message: 'Rate limited. Give it a second and try again.', retryable: true };
+      return { title: 'Too many requests', message: 'Wait a moment and try again.', retryable: true };
     case 502:
       return { title: 'Could not verify Rift response', message: raw, retryable: true };
     case 503:
       return { title: 'Rift is busy', message: raw, retryable: true };
     default:
-      return { title: 'Something broke', message: raw, retryable: status >= 500 };
+      return { title: 'Request failed', message: raw, retryable: status >= 500 };
   }
 }

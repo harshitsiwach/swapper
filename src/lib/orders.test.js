@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { compareRoutes, priceDifference } from './comparison.js';
+import { scale } from './market.js';
 import { matchesQuote, matchesReview, matchesOrder, paymentBlock, recoveryReference, recoveredOrders, validOrder } from './orders.js';
 import { openOrderHistory } from './store.js';
 import { createOrder, createQuote } from './rift.js';
@@ -58,6 +60,56 @@ test('an explicit fast response cannot be relabelled as the requested optimal qu
   t.mock.method(Date, 'now', () => now);
   t.mock.method(globalThis, 'fetch', async () => Response.json({ ...quote, quote_mode: 'fast' }));
   await assert.rejects(createQuote({ ...swap, quote_mode: 'optimal' }), { status: 502 });
+});
+
+test('costed routes are ranked independently of order authority, raw venue answers and failed attempts', async t => {
+  t.mock.method(Date, 'now', () => now);
+  // Live nested quotes inherit the response format and can share the parent's ID.
+  const alternative = { ...quote, route: [{ ...bridge, venue: 'other' }, trade, delivery] };
+  delete alternative.format;
+  const direct = {
+    ...alternative, id: order.id, estimated_amount_out: '101.000001', estimated_execution_cost: '0.029999',
+    expires_at: new Date(now + 30000).toISOString(),
+    route: [{ ...bridge, venue: 'direct', to: swap.to, amount_out: '101.03' },
+      { ...delivery, amount_out: '101.000001', execution_cost: '0.029999' }],
+  };
+  const item = q => ({ status: 'quoted', best: false, quote: q });
+  const audit = {
+    single_hop: { candidates: [item(direct), { ...item(direct), status: 'failed' }, { status: 'timed_out' }] },
+    multi_hop: { routes: [item(quote), item(alternative), item(alternative), null, item({}), { status: 'quoted' },
+      ...[{ format: 'raw' }, { to: 'base.eth' }, { from: 'base.eth' }, { amount_in: '0.05' }, { estimated_amount_out: '999' },
+        { expires_at: new Date(now).toISOString() }, { integrator_fee_bps: 2 }].map(patch =>
+        item({ ...alternative, route: [{ ...bridge, venue: 'ignore' }, trade, delivery], ...patch }))] },
+  };
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url, '/rift/quote');
+    assert.equal(JSON.parse(init.body).include_candidates, true);
+    return Response.json({ ...quote, quote_candidates: audit });
+  });
+  const result = await createQuote({ ...swap, quote_mode: 'optimal' });
+  assert.equal(result.id, quote.id);
+  assert.equal(result.estimated_amount_out, '101');
+  assert.equal(result.quote_candidates, undefined);
+  const { rows, gap } = compareRoutes(result, now);
+  assert.deepEqual(rows.map(r => [r.venues.join('/'), r.selected]), [['direct', false], ['across/kyberswap', true], ['other/kyberswap', false]]);
+  assert.deepEqual(rows[2].via, ['base.eth']);
+  assert.equal(gap, '0.000001');
+  assert.ok(rows.every(row => !('id' in row) && !('quote' in row)));
+  await assert.rejects(createOrder(rows[0], quote.id, addresses), { status: 400 });
+  assert.equal(compareRoutes(result, now + 30000).gap, '0');
+  assert.deepEqual(compareRoutes(result, Date.parse(quote.expires_at)).rows, []);
+});
+
+test('price comparison uses the net route output and only fresh, recognized reference prices', () => {
+  const rates = { checked: now, values: { ETH: 2000n * scale, USDC: scale } };
+  assert.equal(priceDifference(quote, rates, now), '+1.00%');
+  assert.equal(priceDifference({ ...quote, estimated_amount_out: '100' }, rates, now), '-<0.01%');
+  assert.equal(priceDifference({ ...quote, to: 'base.unknown' }, rates, now), null);
+  assert.equal(priceDifference(quote, { checked: now, values: {} }, now), null);
+  assert.equal(priceDifference(quote, rates, now - 1), null);
+  assert.equal(priceDifference(quote, rates, now + 90000), null);
+  const expiry = Date.parse(quote.expires_at);
+  assert.equal(priceDifference(quote, { ...rates, checked: expiry }, expiry), null);
 });
 
 test('only the reviewed optimal ID can dispatch, even when a quote expires in the shared queue', async t => {

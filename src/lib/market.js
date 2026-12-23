@@ -146,8 +146,8 @@ function shared(key, lifetime, load) {
   return task;
 }
 
-export function rates() {
-  return shared('rates', 20_000, async () => {
+export function rates(fresh = false) {
+  return shared('rates', fresh ? 0 : 20_000, async () => {
     const { data } = JSON.parse(await text(urls.rates));
     check(data.currency === 'USD' && amount(data.rates.USD) === scale);
     const values = {};

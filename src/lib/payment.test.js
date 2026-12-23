@@ -10,6 +10,7 @@ import { getAssetById } from './assets.js';
 import { getPublicClient } from './chains.js';
 import { beginDepositLookup, chooseExternal, confirmUnsent, markExternalSent, paymentState, submitPayment } from './payment.js';
 import { fetchEvmBalance, prepareEvmDeposit } from './wallets/evm.js';
+import { connectEmbedded, embeddedAccounts } from './wallets/privy.js';
 import { fetchSolanaBalance, prepareSolanaDeposit, solanaConnection as rpc } from './wallets/solana.js';
 
 const account = '0x' + '1'.repeat(40);
@@ -173,6 +174,43 @@ test('a status change during a wallet signature prevents a separate broadcast', 
   assert.equal(paymentState(order.orderId), 'pending');
 });
 
+test('returning visible and online after an interrupted signature must not resume broadcast', async t => {
+  fixtures(t);
+  const controller = new AbortController();
+  const ticket = review({ submit: async (askWallet, beforeBroadcast) => {
+    await askWallet(() => { controller.abort(); });
+    beforeBroadcast();
+    assert.fail('Interrupted signature was broadcast');
+  } });
+  await assert.rejects(submitPayment(order, ticket, () => order, controller.signal), /while signing/);
+  assert.equal(paymentState(order.orderId), 'pending');
+});
+
+test('a network loss before handoff stops the request; after handoff it preserves the lock and stops broadcast', async t => {
+  fixtures(t);
+  const nav = globalThis.navigator;
+  const previous = Object.getOwnPropertyDescriptor(nav, 'onLine');
+  Object.defineProperty(nav, 'onLine', { configurable: true, writable: true, value: false });
+  t.after(() => {
+    if (previous) Object.defineProperty(nav, 'onLine', previous);
+    else delete nav.onLine;
+  });
+  let requests = 0;
+  const preview = () => review({ submit: async (ask, beforeBroadcast) => {
+    await ask(() => { requests++; nav.onLine = false; });
+    beforeBroadcast();
+    assert.fail('Offline broadcast');
+  } });
+  await assert.rejects(submitPayment(order, preview()));
+  assert.equal(paymentState(order.orderId), null);
+  assert.equal(requests, 0);
+  nav.onLine = true;
+  await assert.rejects(submitPayment(order, preview()), /while signing/);
+  await assert.rejects(confirmUnsent(order, 'pending', async () => order));
+  assert.equal(paymentState(order.orderId), 'pending');
+  assert.equal(requests, 1);
+});
+
 test('a balance never comes from another network or an asset with the wrong decimals', async t => {
   fixtures(t);
   const asset = getAssetById(order.fromId);
@@ -232,6 +270,119 @@ test('ERC-20 simulation and the single approved request use identical recipient,
 const payer = new PublicKey(new Uint8Array(32).fill(1));
 const recipient = new PublicKey(new Uint8Array(32).fill(3));
 const solana = { ...order, fromId: 'solana.sol', amountIn: '0.000000001', depositAddress: recipient.toBase58() };
+
+function privyFixture() {
+  const primary = { type: 'wallet', walletClientType: 'privy', userCanSign: true, imported: false, walletIndex: 0 };
+  const user = { id: 'user', linkedAccounts: [
+    { ...primary, id: 'evm', chainType: 'ethereum', address: account },
+    { ...primary, id: 'solana', chainType: 'solana', address: payer.toBase58() },
+  ] };
+  const calls = [];
+  const provider = { request({ method, params }) {
+    if (method === 'eth_accounts') return [account];
+    if (method === 'eth_chainId') return '0x1';
+    assert.equal(method, 'eth_sendTransaction');
+    assert.equal(paymentState(order.orderId), 'pending');
+    calls.push(params[0]);
+    return txid;
+  } };
+  const evm = { walletClientType: 'privy', connectorType: 'embedded', address: account, getEthereumProvider: async () => ({ ...provider }) };
+  const sol = { address: payer.toBase58(), standardWallet: { isPrivyWallet: true } };
+  const accounts = embeddedAccounts(user, [evm], [sol]);
+  return { user, accounts, evm, sol, provider, calls };
+}
+
+test('Privy needs both authenticated primary wallets; injected, imported and secondary addresses cannot stand in', () => {
+  const { user, evm, sol, accounts } = privyFixture();
+  assert.equal(accounts.userId, user.id);
+  assert.equal(embeddedAccounts(user, [{ ...evm, connectorType: 'injected' }], [sol]), null);
+  assert.equal(embeddedAccounts(user, [evm], [{ ...sol, standardWallet: {} }]), null);
+  assert.equal(embeddedAccounts(user, [{ ...evm, imported: true }], [sol]), null);
+  assert.equal(embeddedAccounts(user, [{ ...evm, walletIndex: 1 }], [sol]), null);
+  user.linkedAccounts[1].userCanSign = false;
+  assert.equal(embeddedAccounts(user, [evm], [sol]), null);
+  user.linkedAccounts[1].userCanSign = true;
+  user.linkedAccounts[1].walletIndex = 1;
+  assert.equal(embeddedAccounts(user, [evm], [sol]), null);
+});
+
+test('a changed Privy wallet ID during a transfer cannot complete the payment even at the same address', async t => {
+  fixtures(t);
+  const { user, accounts, evm, sol } = privyFixture();
+  const current = () => embeddedAccounts(user, [evm], [sol]);
+  const { evm: wallet } = await connectEmbedded(accounts, { id: 1 }, current);
+  const rpc = getPublicClient('ethereum');
+  for (const [name, result] of Object.entries({
+    getChainId: 1, getBalance: 10n ** 18n, estimateGas: 21000n, getGasPrice: 1000000000n, call: {},
+  })) t.mock.method(rpc, name, async () => result);
+  const item = { ...order, fromId: 'ethereum.eth', amountIn: '0.05' };
+  const preview = await prepareEvmDeposit({
+    asset: getAssetById(item.fromId), order: item, account, expectedProvider: wallet.provider, privy: wallet.privy,
+  });
+  const request = wallet.provider.request;
+  wallet.provider.request = args => {
+    if (args.method === 'eth_sendTransaction') user.linkedAccounts[1].id = 'replacement';
+    return request(args);
+  };
+  await assert.rejects(submitPayment(item, review(preview, item)), /session changed/);
+  assert.equal(paymentState(item.orderId), 'pending');
+});
+
+test('Privy EVM verifies the original session and provider before the single reviewed transaction', async t => {
+  fixtures(t, { get ethereum() { assert.fail('Do not inspect injected wallets'); } });
+  const { accounts, evm, calls } = privyFixture();
+  let live = accounts;
+  const { evm: wallet } = await connectEmbedded(accounts, { id: 1 }, () => live);
+  const rpc = getPublicClient('ethereum');
+  for (const [name, result] of Object.entries({
+    getChainId: 1, getBalance: 10n ** 18n, estimateGas: 21000n, getGasPrice: 1000000000n, call: {},
+  })) t.mock.method(rpc, name, async () => result);
+  const item = { ...order, fromId: 'ethereum.eth', amountIn: '0.000000000000000001' };
+  const prepare = async () => review(await prepareEvmDeposit({
+    asset: getAssetById(item.fromId), order: item, account, expectedProvider: wallet.provider, privy: wallet.privy,
+  }), item);
+  const signedOut = await prepare();
+  live = { ...accounts, userId: 'other' };
+  await assert.rejects(submitPayment(item, signedOut), /session changed/);
+  live = accounts;
+  const replaced = await prepare();
+  live = { ...accounts, evm: { ...evm } };
+  await assert.rejects(submitPayment(item, replaced), /session changed/);
+  live = accounts;
+  const changed = await prepare();
+  const request = wallet.provider.request;
+  wallet.provider.request = args => args.method === 'eth_chainId' ? '0x2105' : request(args);
+  await assert.rejects(submitPayment(item, changed), /switch/);
+  wallet.provider.request = request;
+  const ticket = await prepare();
+  assert.equal(calls.length, 0);
+  assert.equal(await submitPayment(item, ticket), txid);
+  assert.deepEqual(calls, [{ from: account, to: order.depositAddress, value: '0x1', chainId: '0x1' }]);
+  await assert.rejects(submitPayment(item, ticket));
+  assert.equal(calls.length, 1);
+});
+
+test('Privy Solana only signs the reviewed bytes and drops a late response after logout', async t => {
+  const { broadcast } = solanaFixtures(t);
+  const { accounts } = privyFixture();
+  let current = accounts;
+  const { solana: wallet } = await connectEmbedded(accounts, { id: 1 }, () => current, async input => {
+    assert.equal(input.wallet, accounts.sol);
+    assert.equal(input.chain, 'solana:mainnet');
+    assert.equal(paymentState(solana.orderId), 'pending');
+    const tx = Transaction.from(input.transaction);
+    const instruction = SystemInstruction.decodeTransfer(tx.instructions[0]);
+    assert.equal(instruction.lamports, 1n);
+    assert.ok(instruction.toPubkey.equals(recipient));
+    current = null;
+    return { signedTransaction: input.transaction };
+  });
+  const preview = await prepareSolanaDeposit({ ...solana, account: payer.toBase58(), asset: getAssetById('solana.sol'),
+    expectedProvider: wallet.provider, privy: wallet.privy });
+  await assert.rejects(submitPayment(solana, review(preview, solana)), /session changed/);
+  assert.equal(paymentState(solana.orderId), 'pending');
+  assert.equal(broadcast.mock.callCount(), 0);
+});
 
 function solanaFixtures(t) {
   const provider = {

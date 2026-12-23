@@ -54,6 +54,22 @@ export function nextMorning(date) {
   return next.getTime();
 }
 
+export async function notify(title, options, hash) {
+  if (globalThis.Notification?.permission !== 'granted') return;
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration();
+    if (registration?.active && registration.showNotification) {
+      await registration.showNotification(title, { icon: '/icons/icon-192.png', ...options });
+    } else {
+      const note = new Notification(title, options);
+      note.onclick = () => {
+        window.focus();
+        if (!document.querySelector('dialog[open], #deposit-panel, .topbar [aria-disabled=true]')) window.location.hash = hash;
+      };
+    }
+  } catch { /* Notifications are optional; the app still displays the result. */ }
+}
+
 export function checkReminder() {
   try {
     const scheduled = Number(localStorage.getItem(reminderKey));
@@ -61,7 +77,6 @@ export function checkReminder() {
     if (!scheduled || scheduled > +now) return;
     localStorage.setItem(reminderKey, String(nextMorning(now)));
     if (+now - scheduled > 3_600_000 || globalThis.Notification?.permission !== 'granted') return;
-    const note = new Notification('Swappy daily brief', { body: 'Open Swappy for your market update.', tag: reminderKey });
-    note.onclick = () => { window.focus(); window.location.hash = 'swappy'; };
+    notify('Swappy daily brief', { body: 'Open Swappy for your market update.', tag: reminderKey }, 'swappy');
   } catch { /* A denied notification or unavailable storage never blocks a quote. */ }
 }

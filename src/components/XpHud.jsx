@@ -1,9 +1,10 @@
 import React from 'react';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { levelForXp, evaluateAchievements } from '../lib/game.js';
 
 export function XpHud({ xp = 0, stats, compact = false }) {
   const lvl = levelForXp(xp);
+  const reduced = useReducedMotion();
   const unlockedCount = stats ? evaluateAchievements(stats).filter((a) => a.unlocked).length : 0;
   return (
     <div className={`xp-hud ${compact ? 'xp-hud-compact' : ''}`} title={`${lvl.xp} XP — ${lvl.intoLevel} XP into level ${lvl.level}`}>
@@ -21,12 +22,12 @@ export function XpHud({ xp = 0, stats, compact = false }) {
           )}
           {stats ? <span className="xp-next">★ {unlockedCount}</span> : null}
         </div>
-        <div className="xp-bar" role="progressbar" aria-valuenow={lvl.xp} aria-valuemin={0} aria-valuemax={lvl.nextMin ?? lvl.xp}>
+        <div className="xp-bar" role="progressbar" aria-label="Experience points" aria-valuenow={lvl.xp} aria-valuemin={0} aria-valuemax={lvl.nextMin ?? lvl.xp}>
           <motion.div
             className="xp-bar-fill"
             initial={false}
             animate={{ width: `${Math.round(lvl.progress * 100)}%` }}
-            transition={{ type: 'spring', stiffness: 90, damping: 20 }}
+            transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 90, damping: 20 }}
           />
         </div>
       </div>
@@ -37,8 +38,7 @@ export function XpHud({ xp = 0, stats, compact = false }) {
 export function Achievements({ stats }) {
   const list = evaluateAchievements(stats);
   return (
-    <section className="panel achievements-panel" aria-label="Achievements">
-      <h3 className="panel-title"><span className="sticker sticker-pink">ACHIEVEMENTS</span></h3>
+    <section className="achievements-panel" aria-label="Achievements">
       <div className="achievement-grid">
         {list.map((a) => (
           <motion.div

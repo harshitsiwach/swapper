@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { formatAmountDisplay } from '../lib/amount.js';
+import { CHAIN_META } from '../lib/assets.js';
 import { recoveryReference } from '../lib/orders.js';
 import { TokenBadge } from './Icon.jsx';
 
@@ -36,7 +37,7 @@ function routeLabel(order, from, to) {
   return `${sent} → ${received}${to?.ticker}`;
 }
 
-export function QuestTracker({ order, fromAsset, toAsset, onOpenDeposit }) {
+export function QuestTracker({ order, fromAsset, toAsset, onOpenDeposit, online, busy }) {
   if (!order) {
     return (
       <section className="panel quest-panel" aria-label="Current quest">
@@ -90,19 +91,21 @@ export function QuestTracker({ order, fromAsset, toAsset, onOpenDeposit }) {
             : 'This quest ended. Your history keeps the full story.'}
         </p>
       ) : order.status !== 'delivered' && (
-        <p className="fine-print">Polling Rift every few seconds. Keep this tab open or come back anytime — progress is saved locally.</p>
+        <p className="fine-print">{!online ? 'Last saved status. Reconnect to check with Rift.' : order.checkFailed ?
+          'Waiting for a fresh status from Rift. Do not send funds yet.' : 'Checking with Rift. Progress is saved on this device.'}</p>
       )}
 
       <code className="quest-order-id" title={order.orderId}>order {order.orderId}</code>
 
-      <button type="button" className="btn-brutal btn-small btn-grow" onClick={() => onOpenDeposit(order.localId)}>
-        {order.status === 'awaiting_deposit' && !order.trackingOnly ? 'Open deposit panel' : 'View details'}
+      <button type="button" className="btn-brutal btn-small btn-grow" disabled={busy} onClick={() => onOpenDeposit(order.localId)}>
+        {online && order.status === 'awaiting_deposit' && !order.trackingOnly && !order.submittedTx && !order.depositTx
+          ? 'Open deposit panel' : 'View details'}
       </button>
     </section>
   );
 }
 
-function RecoveryDialog({ onLookup, onTrack, onClose }) {
+function RecoveryDialog({ onLookup, onTrack, onClose, online }) {
   const dialog = useRef(null);
   const lookup = useRef(null);
   const [input, setInput] = useState('');
@@ -118,7 +121,7 @@ function RecoveryDialog({ onLookup, onTrack, onClose }) {
 
   async function search(event) {
     event.preventDefault();
-    if (lookup.current || !reference) return;
+    if (!online || lookup.current || !reference) return;
     const controller = new AbortController();
     lookup.current = controller;
     setBusy(true);
@@ -151,7 +154,8 @@ function RecoveryDialog({ onLookup, onTrack, onClose }) {
         <button type="button" className="btn-brutal btn-icon" aria-label="Close recovery" onClick={onClose}>&times;</button>
       </div>
       <p>Look up a swap on Rift. Choose a result to save it here for tracking only. Recovery never requests a payment.</p>
-      <form onSubmit={search}>
+      {!online && <p role="status">Reconnect to check this reference.</p>}
+      <form onSubmit={search} aria-busy={busy}>
         <label className="field-label" htmlFor="recover-id">Order ID or deposit transaction</label>
         <input id="recover-id" className="field-input" type="text" value={input} autoComplete="off" autoCapitalize="off"
           spellCheck={false} disabled={busy} maxLength={100} aria-invalid={!!input && !reference} aria-describedby="recover-hint"
@@ -161,7 +165,7 @@ function RecoveryDialog({ onLookup, onTrack, onClose }) {
         </p>
         <div className="modal-actions">
           <button type="button" className="btn-brutal" onClick={onClose}>Cancel</button>
-          <button type="submit" disabled={!reference || busy} className="btn-brutal btn-primary btn-grow">
+          <button type="submit" disabled={!reference || busy || !online} className="btn-brutal btn-primary btn-grow">
             {busy ? 'Checking Rift...' : 'Find swap'}
           </button>
         </div>
@@ -174,23 +178,23 @@ function RecoveryDialog({ onLookup, onTrack, onClose }) {
         <span>{statusPill(row.status)} / {new Date(row.created_at).toLocaleString()}</span>
         <span>Recipient: <code>{row.to_address}</code></span>
         <span>Order: <code>{row.id}</code></span>
-        <button type="button" className="btn-brutal btn-cyan" onClick={() => track(row)}>Track this swap</button>
+        <button type="button" className="btn-brutal btn-cyan" disabled={!online} onClick={() => track(row)}>Track this swap</button>
       </div>)}
     </dialog>
   );
 }
 
-export function HistoryList({ orders, assetsById, onOpen, busy, onLookup, onTrack }) {
+export function HistoryList({ orders, assetsById, onOpen, busy, online, onLookup, onTrack }) {
   const [recovering, setRecovering] = useState(false);
   return (
     <section className="panel history-panel" aria-label="Swap history">
       <div className="panel-head-row">
         <h3 className="panel-title"><span className="sticker sticker-yellow">QUEST LOG</span></h3>
-        <button type="button" className="btn-brutal btn-small" disabled={busy} onClick={() => setRecovering(true)}>
+        <button type="button" className="btn-brutal btn-small" disabled={busy || !online} onClick={() => setRecovering(true)}>
           Recover a swap
         </button>
       </div>
-      {recovering && <RecoveryDialog onLookup={onLookup} onTrack={onTrack} onClose={() => setRecovering(false)} />}
+      {recovering && <RecoveryDialog online={online} onLookup={onLookup} onTrack={onTrack} onClose={() => setRecovering(false)} />}
       {!orders?.length ? <p className="panel-empty">Create a swap or recover one with its order ID.</p> :
       <ul className="history-list">
         {orders.map((o) => {
@@ -206,6 +210,7 @@ export function HistoryList({ orders, assetsById, onOpen, busy, onLookup, onTrac
                 </span>
                 <span className="history-main">
                   <strong>{routeLabel(o, from, to)}</strong>
+                  <span>{CHAIN_META[from.chain].name} &rarr; {CHAIN_META[to.chain].name}</span>
                   {o.trackingOnly && <span>Tracking only</span>}
                   <span>{new Date(o.createdAt).toLocaleString()}</span>
                 </span>

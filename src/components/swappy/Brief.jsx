@@ -1,16 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { briefFocus, explanation, exposure, focusLesson, nextMorning, reminderKey } from '../../lib/brief.js';
 import { clock, metric, price, pulse, summary } from '../../lib/market.js';
+import { withTimeout } from '../../lib/payment.js';
 import { defaultBoard } from '../../lib/swappy.js';
 import { Intel } from './Boards.jsx';
 import { LoadState, MarketIcon, useFeed } from './Controls.jsx';
 
 export function Reminder() {
+  const [busy, setBusy] = useState(false);
   const [on, setOn] = useState(() => {
     try { return !!localStorage.getItem(reminderKey); } catch { return false; }
   });
   const [error, setError] = useState('');
   async function toggle() {
+    setBusy(true);
     setError('');
     try {
       if (on) localStorage.removeItem(reminderKey);
@@ -23,9 +26,12 @@ export function Reminder() {
       }
       setOn(!on);
     } catch { setError('Cannot change reminders. Check browser storage and notifications.'); }
+    finally { setBusy(false); }
   }
   return <div className="sw-block"><div className="sw-row">
-    <h3>9 AM reminder</h3><button aria-pressed={on} onClick={toggle}>{on ? 'Turn off reminder' : 'Remind me daily'}</button>
+    <h3>9 AM reminder</h3><button type="button" disabled={busy} aria-pressed={on} aria-busy={busy} onClick={toggle}>
+      {busy ? 'Checking permission...' : on ? 'Turn off reminder' : 'Remind me daily'}
+    </button>
   </div><small>Local time, while this site is open. No financial data in notifications. Separate from Swappy Memory.</small>
     {error && <p role="alert">{error}</p>}</div>;
 }
@@ -38,21 +44,27 @@ function Positions({ rows, portfolio }) {
     if (!active) return;
     const hide = () => setState(null);
     document.addEventListener('visibilitychange', hide);
+    window.addEventListener('pagehide', hide);
     const timeout = setTimeout(hide, 90000);
-    return () => { clearTimeout(timeout); document.removeEventListener('visibilitychange', hide); };
+    return () => {
+      clearTimeout(timeout);
+      document.removeEventListener('visibilitychange', hide);
+      window.removeEventListener('pagehide', hide);
+    };
   }, [active, accounts]);
   async function check() {
+    if (active || document.hidden || !navigator.onLine) return;
     const pending = { accounts };
     setState(pending);
     const result = await Promise.all(accounts.map(async a => {
-      try { return exposure(await a.read(), rows.find(r => r.symbol === a.symbol)); } catch { return null; }
+      try { return exposure(await withTimeout(a.read(), 15000), rows.find(r => r.symbol === a.symbol)); } catch { return null; }
     }));
     setState(current => current === pending ? { accounts, result } : current);
   }
   return <section className="sw-block">
     <h3>What moved in my wallet?</h3>
     {!accounts ? <p>Balances are hidden. <a href="#swap">Show balances on Swap</a> to enable a check.</p> :
-      !portfolio.length ? <p>To compare supported holdings, <a href="#swap">connect a wallet on Swap</a>.</p> :
+      !portfolio.length ? <p>To compare supported holdings, <a href="#wallets" aria-haspopup="dialog">connect a wallet</a>.</p> :
       !accounts.length ? <p>No current prices for your connected assets. Refresh prices or choose other markets.</p> :
       active ? <>
         {state.result ? accounts.map((a, i) => <div key={a.network + a.symbol} className="sw-line">
@@ -86,16 +98,21 @@ function Lesson({ rows, count }) {
   </div>;
 }
 
-export function Brief({ favorites, guided, go, portfolio, personal, now, holdingsOnly = false }) {
+export function Brief({ favorites, guided, go, portfolio, personal, now, online }) {
   const { data, busy, retry } = useFeed(favorites.join(), () => pulse(favorites, 'day'), 60000);
   const available = data?.checked && now - data.checked < 90000 ? data.rows : [];
+  if (!online) return <section className="sw-block">
+    <h2>Your daily brief</h2>
+    <p role="status">Reconnect for current prices and headlines. You can still practise with sample prices.</p>
+    <button className="sw-primary" onClick={() => go({ page: 'practice' })}>Try a practice swap</button>
+  </section>;
   return <div className="sw-stack">
     <section className="sw-block">
       <div className="sw-row">
         <span className="sticker sticker-yellow">{new Date(now).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase()}</span>
         <button onClick={retry} disabled={busy}>Refresh prices</button>
       </div>
-      <h2>{holdingsOnly ? 'My portfolio' : 'Your daily brief'}</h2>
+      <h2>Your daily brief</h2>
       <small>{personal ? 'Favorite markets' : 'Featured markets'} / Rolling 24h / USD</small>
       {!data ? <LoadState title="Coinbase" busy={busy} retry={retry} /> : <>
         {available.length === favorites.length ? <p className="sw-callout">
@@ -117,11 +134,9 @@ export function Brief({ favorites, guided, go, portfolio, personal, now, holding
         <button onClick={() => go({ page: 'memory' })}>Personalize</button>
       </div>
     </section>
-    {(holdingsOnly || !!available.length) && <Positions rows={available} portfolio={portfolio} />}
-    {!holdingsOnly && <>
-      <Intel section="news" picks={favorites} />
-      <Intel section="sentiment" picks={favorites} />
-      <Reminder />
-    </>}
+    {!!available.length && <Positions rows={available} portfolio={portfolio} />}
+    <Intel section="news" picks={favorites} />
+    <Intel section="sentiment" picks={favorites} />
+    <Reminder />
   </div>;
 }

@@ -1,7 +1,7 @@
-import { bech32, bech32m, createBase58check } from '@scure/base';
+import { base58, bech32, bech32m, createBase58check } from '@scure/base';
 import { isAddress, sha256, zeroAddress } from 'viem';
-import { PublicKey } from '@solana/web3.js';
 import { CHAIN_META, ASSETS } from './assets.js';
+import { getEvmChain } from './chains.js';
 
 const base58check = createBase58check(bytes => sha256(bytes, 'bytes'));
 const SOLANA_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -24,11 +24,9 @@ function isBitcoinAddress(address) {
 function isSolanaWalletAddress(address) {
   if (typeof address !== 'string' || !SOLANA_RE.test(address)) return false;
   try {
-    const pk = new PublicKey(address);
-    // Canonical round-trip: rejects non-canonical encodings.
-    if (pk.toBase58() !== address) return false;
-    // System program id is not a user wallet.
-    if (pk.toBase58() === '11111111111111111111111111111111') return false;
+    // Canonical, non-system 32-byte key. No need to load the transfer SDK to validate text.
+    const bytes = base58.decode(address);
+    if (bytes.length !== 32 || !bytes.some(Boolean) || base58.encode(bytes) !== address) return false;
     // A known mint is not a wallet — sending an order's output there would strand funds.
     const knownMint = ASSETS.some((a) => a.chain === 'solana' && a.address === address);
     if (knownMint) return false;
@@ -71,6 +69,24 @@ export function destinationHint(chainId) {
     default:
       return 'Address';
   }
+}
+
+// Only an address may enter a review. In particular, never copy payment amounts,
+// contract calls, redirects or other instructions out of a QR code or URI.
+export function addressFromCode(chain, text) {
+  if (typeof text !== 'string' || text.length > 160) return null;
+  const raw = text.trim();
+  if (isValidDestination(chain, raw)) return raw;
+  let address;
+  if (chain === 'bitcoin' || chain === 'solana') {
+    const match = /^(bitcoin|solana):([a-z0-9]+)$/i.exec(raw);
+    if (match?.[1].toLowerCase() === chain) address = match[2];
+  } else {
+    const match = /^ethereum:(?:pay-)?(0x[\da-f]{40})(?:@([1-9]\d*))?$/i.exec(raw);
+    const network = getEvmChain(chain);
+    if (match && network && (match[2] ?? '1') === String(network.id)) address = match[1];
+  }
+  return address && isValidDestination(chain, address) ? address : null;
 }
 
 export { isSolanaWalletAddress };

@@ -14,6 +14,16 @@ export function isZeroDecimal(value) {
   return /^0*(\.0*)?$/.test(String(value).trim().replace(/^\./, '0.'));
 }
 
+// Keep the typed text in the field without fetching a second quote for "0.50".
+// Do not normalise away excess precision, even if the extra digits are zeroes.
+export function quoteAmount(text, decimals) {
+  if (!isValidAmountString(text)) return text;
+  const [whole, fraction = ''] = text.trim().split('.');
+  if (decimals != null && fraction.length > decimals) return text;
+  const digits = fraction.replace(/0+$/, '');
+  return `${whole.replace(/^0+/, '') || '0'}${digits ? `.${digits}` : ''}`;
+}
+
 /**
  * Convert a human decimal string ("1.5") to base units (BigInt) at `decimals`.
  * Throws if the string has more precision than `decimals` allows — silently

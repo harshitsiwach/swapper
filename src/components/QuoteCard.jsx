@@ -1,11 +1,20 @@
-import React from 'react';
-import { motion } from 'framer-motion';
+import React, { useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import { formatAmountDisplay } from '../lib/amount.js';
 import { CHAIN_META } from '../lib/assets.js';
+import { compareRoutes, priceDifference } from '../lib/comparison.js';
+import { clock, rates } from '../lib/market.js';
+import { symbols } from '../lib/swappy.js';
+import { useFeed } from '../lib/useFeed.js';
 import { TokenBadge, VenueBadge, NetworkBadge } from './Icon.jsx';
 
 function routeVenues(route = []) {
   return route.filter((s) => s.type === 'venue');
+}
+
+function timeLeft(expires, now) {
+  const seconds = Math.ceil((expires - now) / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
 /** Short display form for a Rift asset id: "ethereum.usdc" -> "USDC", raw addresses truncated. */
@@ -25,63 +34,114 @@ function RouteConnector() {
   );
 }
 
+function Comparison({ quote, now, fromAsset, toAsset }) {
+  const [open, setOpen] = useState(false);
+  const { rows, gap } = compareRoutes(quote, now);
+  const supported = [fromAsset, toAsset].every(asset => !asset.custom && symbols.includes(asset.ticker));
+  const { data, busy, retry } = useFeed(open && supported && 'prices', rates, 60000);
+  const difference = priceDifference(quote, data, now);
+  const ticker = toAsset.ticker;
+  return <details className="route-details route-comparison" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>{rows.length > 1 ? `Compare ${rows.length} routes` : 'Price comparison'} <span>Net output</span></summary>
+    {open && <>
+      <div className="route-cost">
+        <span>vs. Coinbase <b role="status">{difference ?? (busy ? 'Checking...' : 'Unavailable')}</b></span>
+        <p className="fine-print">{difference ? `USD prices checked ${clock(data.checked)}. ` :
+          !supported ? 'No reference for this pair. ' : ''}
+          Net value after route costs, before wallet fees. This is not slippage.</p>
+        {supported && !busy && difference == null &&
+          <button type="button" className="btn-brutal btn-small" onClick={retry}>Retry reference</button>}
+      </div>
+      {rows.length > 1 ? <>
+        <p>{gap === '0' ? 'Highest estimates tied.' : !rows[0].selected ?
+          'Another estimate was higher. Only the Rift pick can be reviewed.' :
+          `Rift pick: ${formatAmountDisplay(gap, 100)} ${ticker} more than the next estimate.`}</p>
+        <ol>
+          {rows.map(row => <li key={JSON.stringify([row.venues, row.via])}>
+            <span>{row.venues.join(' / ').replaceAll('_', ' ')}
+              {row.via.length > 0 && <small>Via {row.via.join(' / ')}</small>}
+              <small>Valid for {timeLeft(row.expires, now)}</small></span>
+            {row.selected && <span className="sticker sticker-lime">RIFT PICK</span>}
+            <b>{formatAmountDisplay(row.output, 100)} {ticker}</b>
+          </li>)}
+        </ol>
+        <p className="fine-print">Comparison only. Review always uses the Rift pick.</p>
+      </> : <p className="fine-print">No other current route to compare.</p>}
+    </>}
+  </details>;
+}
+
 export function QuoteCard({
   quote, loading, error, fromAsset, toAsset, amount, quoteMode, now,
-  onReview, onRequoteOptimal, onRetry, busy,
+  onReview, onRequoteOptimal, onRetry, busy, online,
 }) {
+  const [expanded, setExpanded] = useState(null);
+  const reduced = useReducedMotion();
   const expiresAt = quote?.expires_at ? new Date(quote.expires_at).getTime() : null;
   const remainingMs = expiresAt ? expiresAt - now : 0;
   const expired = quote && remainingMs <= 0;
   const progress = expiresAt ? Math.max(0, Math.min(1, remainingMs / 600000)) : 0;
-  const mm = Math.floor(Math.max(0, remainingMs) / 60000);
-  const ss = Math.floor((Math.max(0, remainingMs) % 60000) / 1000);
   const venues = quote ? routeVenues(quote.route) : [];
 
   return (
-    <section className="quote-card" aria-label="Quote">
-      <div className="quote-card-head">
-        <span className="sticker sticker-cyan">LIVE QUOTE</span>
-        <span className="quote-mode-chip">{quoteMode === 'optimal' ? 'OPTIMAL · ~10s' : 'FAST · ~1.5s'}</span>
-      </div>
-
+    <section className="quote-card" aria-label="Quote" aria-busy={loading}>
       {/* Never leave buttons from a superseded quote mounted during an exit animation. */}
-        {loading ? (
-          <motion.div key="loading" role="status" className="quote-loading" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+        {!online ? <p className="quote-empty">Reconnect for a fresh quote. No order is queued.</p> : loading ? (
+          <div role="status" className="quote-loading">
             <div className="bouncy-dots" aria-hidden="true"><span /><span /><span /></div>
-            <p>Asking {30}+ venues who wants your business…</p>
-          </motion.div>
+            <p>{quoteMode === 'optimal' ? 'Comparing routes. This can take up to 10 seconds.' : 'Getting a fast estimate...'}</p>
+          </div>
         ) : error ? (
-          <motion.div key="error" role="alert" className="quote-error" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
+          <div id="quote-error" role="alert" className="quote-error">
             <strong>{error.title}</strong>
             <p>{error.message}</p>
             {error.retryable && onRetry ? (
               <button type="button" className="btn-brutal btn-small" onClick={onRetry}>Try again</button>
             ) : null}
-          </motion.div>
+          </div>
         ) : quote ? (
-          <motion.div key={quote.id} className="quote-body" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-            <div className="quote-out">
-              <span className="quote-out-label">You receive ≈</span>
-              <span className="quote-out-amount">
-                {formatAmountDisplay(quote.estimated_amount_out, 8)}
-                <span className="quote-out-ticker"> {toAsset?.ticker}</span>
-              </span>
-              <span className="quote-out-sub">
-                for {formatAmountDisplay(quote.amount_in ?? amount, 8)} {fromAsset?.ticker}
-                {quote.estimated_execution_cost ? ` · exec cost ≈ ${formatAmountDisplay(quote.estimated_execution_cost, 8)} ${toAsset?.ticker}` : ''}
+          <div key={quote.id} className="quote-body">
+            <div className="quote-card-head">
+              <span className="quote-mode-chip">{quoteMode === 'optimal' ? 'Optimal quote' : 'Fast estimate'}</span>
+              <span className={expired ? 'expired-text' : 'quote-time'}>
+                {expired ? 'Quote expired' : `Valid for ${timeLeft(expiresAt, now)}`}
               </span>
             </div>
-
-            {venues.length > 0 ? (
+            <div className="quote-actions">
+              {quoteMode !== 'optimal' || expired ? (
+                <button type="button" className="btn-brutal btn-primary btn-grow" disabled={busy} onClick={onRequoteOptimal}>
+                  Get optimal quote <span aria-hidden="true">&rarr;</span>
+                </button>
+              ) : (
+                <button type="button" className="btn-brutal btn-primary btn-grow" disabled={busy} onClick={onReview}>
+                  Review &amp; swap <span aria-hidden="true">&rarr;</span>
+                </button>
+              )}
+            </div>
+            <div className="quote-expiry-bar" aria-hidden="true">
+              <div className={`quote-expiry-fill ${expired ? 'expired' : ''}`} style={{ transform: `scaleX(${progress})` }} />
+            </div>
+            <details className="route-details" onToggle={event => setExpanded(event.currentTarget.open ? quote.id : null)}>
+              <summary>Route &amp; fees <span>{venues.length ? `${venues.length} ${venues.length === 1 ? 'venue' : 'venues'}` : 'Direct'}</span></summary>
+              <div className="route-cost">
+                <span>Send <b>{formatAmountDisplay(quote.amount_in, 100)} {fromAsset.ticker}</b></span>
+                <span>Before fees <b>{formatAmountDisplay(quote.route.at(-1).amount_in, 100)} {toAsset.ticker}</b></span>
+                <span>Execution cost <b>{formatAmountDisplay(quote.estimated_execution_cost, 100)} {toAsset.ticker}</b></span>
+                <span>Estimated receipt <b>{formatAmountDisplay(quote.estimated_amount_out, 100)} {toAsset.ticker}</b></span>
+              </div>
+              <p className="fine-print">Execution cost is already deducted. Your wallet pays the sending fee separately. Swapper adds no fee.</p>
+              <a href="#explain">Ask Swappy to explain this quote</a>
+            {venues.length > 0 && expanded === quote.id ? (
               <div
                 className="route-flow-scroll"
+                tabIndex={0}
                 role="img"
                 aria-label={`Route: ${venues.map((s) => String(s.venue).replace(/_/g, ' ')).join(' then ')}, then delivery to you`}
               >
                 <div className="route-flow">
                   <motion.div
                     className="route-node route-node-source"
-                    initial={{ opacity: 0, scale: 0.85 }}
+                    initial={reduced ? false : { opacity: 0, scale: 0.85 }}
                     animate={{ opacity: 1, scale: 1 }}
                     transition={{ type: 'spring', stiffness: 300, damping: 22 }}
                   >
@@ -96,7 +156,7 @@ export function QuoteCard({
                       <RouteConnector />
                       <motion.div
                         className="route-node route-node-venue"
-                        initial={{ opacity: 0, x: -14, scale: 0.9 }}
+                        initial={reduced ? false : { opacity: 0, x: -14, scale: 0.9 }}
                         animate={{ opacity: 1, x: 0, scale: 1 }}
                         transition={{ delay: 0.12 * (i + 1), type: 'spring', stiffness: 280, damping: 22 }}
                       >
@@ -116,7 +176,7 @@ export function QuoteCard({
                   <RouteConnector />
                   <motion.div
                     className="route-node route-node-delivery"
-                    initial={{ opacity: 0, x: -14, scale: 0.9 }}
+                    initial={reduced ? false : { opacity: 0, x: -14, scale: 0.9 }}
                     animate={{ opacity: 1, x: 0, scale: 1 }}
                     transition={{ delay: 0.12 * (venues.length + 1), type: 'spring', stiffness: 280, damping: 20 }}
                   >
@@ -132,40 +192,17 @@ export function QuoteCard({
               </div>
             ) : null}
 
-            <div className="quote-expiry">
-              <div className="quote-expiry-bar">
-                <motion.div
-                  className={`quote-expiry-fill ${expired ? 'expired' : ''}`}
-                  animate={{ width: `${progress * 100}%` }}
-                  transition={{ ease: 'linear', duration: 0.3 }}
-                />
-              </div>
-              <span className={expired ? 'expired-text' : ''}>
-                {expired ? 'Quote expired — re-quote to continue' : `Quote lives ${mm}:${String(ss).padStart(2, '0')}`}
-              </span>
-            </div>
-
-            <div className="quote-actions">
-              {quoteMode !== 'optimal' || expired ? (
-                <button type="button" className="btn-brutal btn-cyan btn-grow" disabled={busy} onClick={onRequoteOptimal}>
-                  Get optimal quote
-                </button>
-              ) : (
-                <button type="button" className="btn-brutal btn-primary btn-grow" disabled={busy} onClick={onReview}>
-                  Review &amp; swap &rarr;
-                </button>
-              )}
-            </div>
+            </details>
+            {quoteMode === 'optimal' && !expired && <Comparison {...{ quote, now, fromAsset, toAsset }} />}
             <p className="fine-print">
-              {quoteMode === 'fast' && 'Get an optimal quote before review. The route and estimate may change. '}
-              Rift re-prices at execution. Your wallet pays the sending fee separately.
+              {quoteMode === 'fast' && 'Compare routes before review (up to 10s). '}
+              Rift re-prices at execution. Wallet fees are separate.
             </p>
-          </motion.div>
+          </div>
         ) : (
-          <motion.div key="empty" className="quote-empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-            <TokenBadge asset={fromAsset} size={54} />
-            <p>{amount ? 'Dial in an amount to summon a quote.' : 'Type an amount and pick your fighter.'}</p>
-          </motion.div>
+          <div className="quote-empty">
+            <p>{amount ? 'Ready to check this route.' : `Enter a ${fromAsset.ticker} amount to get a quote.`}</p>
+          </div>
         )}
     </section>
   );

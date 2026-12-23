@@ -1,0 +1,50 @@
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
+import { launchPaths } from '../src/lib/routes.js';
+
+const digest = input => createHash('sha256').update(input).digest('base64');
+
+export function buildAppShell() {
+  return {
+    name: 'swapper-app-shell',
+    apply: 'build',
+    writeBundle({ dir }, bundle) {
+      const paths = new Set([
+        'index.html', 'manifest.webmanifest', 'favicon.svg',
+        'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable.png',
+        'swappyhello.png', 'swappythink.png', 'swappyready.png',
+      ]);
+      // Follow only the shell and offline screens' static imports. Wallet SDKs
+      // and thousands of optional artwork chunks must not gate installation.
+      function include(chunk) {
+        if (!chunk || paths.has(chunk.fileName)) return;
+        paths.add(chunk.fileName);
+        for (const name of chunk.imports) include(bundle[name]);
+        for (const name of chunk.viteMetadata.importedCss) paths.add(name);
+        for (const name of chunk.viteMetadata.importedAssets) paths.add(name);
+      }
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type === 'chunk' && (chunk.isEntry || chunk.facadeModuleId?.endsWith('/swappy/Swappy.jsx'))) {
+          include(chunk);
+        }
+        if (chunk.fileName.endsWith('.woff2')) paths.add(chunk.fileName);
+        if (/\.(js|css)$/.test(chunk.fileName)) {
+          const data = chunk.type === 'chunk' ? chunk.code : chunk.source;
+          if (data.length > 10000) {
+            writeFileSync(join(dir, `${chunk.fileName}.br`),
+              brotliCompressSync(data, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }));
+            writeFileSync(join(dir, `${chunk.fileName}.gz`), gzipSync(data));
+          }
+        }
+      }
+      const files = Object.fromEntries([...paths].sort().map(path => [
+        `/${path}`, `sha256-${digest(readFileSync(join(dir, path)))}`,
+      ]));
+      const source = readFileSync(new URL('../service-worker.js', import.meta.url), 'utf8');
+      const script = `const files = ${JSON.stringify(files)};\nconst launchPaths = ${JSON.stringify(launchPaths)};\n${source}`;
+      writeFileSync(join(dir, 'sw.js'), `const version = '${digest(script)}';\n${script}`);
+    },
+  };
+}

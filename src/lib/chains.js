@@ -1,7 +1,8 @@
 import {
   mainnet, base, arbitrum, polygon, bsc, ink, mantle, gnosis, fraxtal, plasma, robinhood,
 } from 'viem/chains';
-import { createPublicClient, http } from 'viem';
+import { createClient, http } from 'viem';
+import { call, estimateGas, getBalance, getChainId, getGasPrice, getTransactionReceipt, readContract } from 'viem/actions';
 import { CHAIN_META } from './assets.js';
 
 // Rift chain name -> viem chain definition (verified exports in viem/chains).
@@ -40,7 +41,17 @@ export function getPublicClient(riftChain) {
   const key = chain.id;
   if (!publicClients.has(key)) {
     const rpc = CUSTOM_RPCS[String(riftChain).toLowerCase()] ?? chain.rpcUrls?.default?.http?.[0];
-    publicClients.set(key, createPublicClient({ chain, transport: http(rpc) }));
+    // Only public reads. Never dispatch through this client.
+    const client = createClient({ chain, transport: http(rpc) });
+    publicClients.set(key, {
+      getBalance: args => getBalance(client, args),
+      getGasPrice: () => getGasPrice(client),
+      getChainId: () => getChainId(client),
+      getTransactionReceipt: args => getTransactionReceipt(client, args),
+      estimateGas: args => estimateGas(client, args),
+      call: args => call(client, args),
+      readContract: args => readContract(client, args),
+    });
   }
   return publicClients.get(key);
 }

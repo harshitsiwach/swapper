@@ -1,24 +1,28 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { marketNews } from './market-news.js';
-
-// Dev/preview proxy: browser -> Vite -> https://api.rift.trade
-// Avoids CORS issues locally and keeps any future API key server-side.
-const riftProxy = {
-  '/rift': {
-    target: 'https://api.rift.trade',
-    changeOrigin: true,
-    rewrite: (path) => path.replace(/^\/rift/, ''),
-  },
-};
+import { apiRoutes } from './server.js';
+import { buildAppShell } from './tools/pwa.js';
 
 export default defineConfig({
+  envPrefix: ['VITE_RIFT_API_URL', 'VITE_SOLANA_RPC_URL', 'VITE_WALLETCONNECT_PROJECT_ID',
+    'VITE_PRIVY_APP_ID', 'VITE_PRIVY_CLIENT_ID'],
   resolve: { alias: [{ find: /^buffer$/, replacement: 'buffer/' }] },
-  plugins: [react(), {
-    name: 'swappy-publisher-feeds',
-    configureServer(server) { server.middlewares.use(marketNews); },
-    configurePreviewServer(server) { server.middlewares.use(marketNews); },
+  build: {
+    rollupOptions: {
+      output: {
+        onlyExplicitManualChunks: true,
+        manualChunks(id) {
+          if (id.includes('/node_modules/react-dom/') || id.includes('/node_modules/scheduler/')) return 'react-dom';
+          if (/\/node_modules\/(motion-dom|motion-utils|framer-motion)\//.test(id)) return 'motion';
+        },
+      },
+    },
+  },
+  plugins: [react(), buildAppShell(), {
+    name: 'swapper-api',
+    configureServer(server) { server.middlewares.use(apiRoutes); },
+    configurePreviewServer(server) { server.middlewares.use(apiRoutes); },
   }],
-  server: { proxy: riftProxy, port: 5173 },
-  preview: { proxy: riftProxy, port: 4173 },
+  server: { port: 5173 },
+  preview: { port: 4173 },
 });

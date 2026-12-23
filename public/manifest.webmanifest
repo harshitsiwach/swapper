@@ -1,16 +1,24 @@
 {
-  "name": "Swapper — Swap Anything. Anywhere.",
+  "name": "Swapper",
   "short_name": "Swapper",
-  "description": "Cross-chain swaps across 30+ venues. Quotes, deposits, and delivery tracking in a playful game-like UI.",
-  "start_url": ".",
-  "scope": ".",
+  "description": "Compare cross-chain quotes, track swaps and practice with Swappy.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "orientation": "portrait",
+  "categories": ["finance", "education"],
   "background_color": "#fff3d6",
-  "theme_color": "#171410",
+  "theme_color": "#fff3d6",
+  "shortcuts": [
+    { "name": "Swap activity", "url": "/#activity" },
+    { "name": "Portfolio", "url": "/#portfolio" },
+    { "name": "Price and fee alerts", "url": "/#alerts" },
+    { "name": "Ask Swappy", "url": "/#swappy" },
+    { "name": "Trading practice", "url": "/#practice" }
+  ],
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "icons/maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

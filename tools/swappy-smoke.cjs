@@ -1,8 +1,9 @@
 // Run after `npm run build`. All services and wallets are fixtures.
 const assert = require('node:assert/strict');
+const { once } = require('node:events');
 const { readFile } = require('node:fs/promises');
-const { chromium } = require('playwright');
-const { preview } = require('vite');
+const { chromium, webkit } = require('playwright');
+const { createSwapperServer } = require('../server.js');
 
 const now = Date.UTC(2026, 0, 12, 10);
 const savedOrderID = '019a3c7e-6d2f-7b41-8c3e-2a9f4d5e6b70';
@@ -177,7 +178,7 @@ async function exercise(page, origin) {
   assert.equal(rift[0][2].to, 'solana.sol');
   await page.waitForResponse(`**/rift/order/${savedOrderID}`);
   assert.deepEqual(rift.map(([method, path]) => [method, path]), [['POST', '/rift/quote'], ['GET', `/rift/order/${savedOrderID}`]]);
-  assert.deepEqual((await page.evaluate(() => window.walletCalls)).sort(), ['eth_accounts', 'restore']);
+  assert.deepEqual(await page.evaluate(() => window.walletCalls), [], 'An injected provider is not permission to connect');
   assert.deepEqual(errors, []);
 }
 
@@ -204,7 +205,14 @@ async function reviewHandoff(page, origin) {
       on: (event, callback) => events.addEventListener(event, callback),
       removeListener: (event, callback) => events.removeEventListener(event, callback),
       request: async ({ method, params }) => {
-        if (method === 'eth_accounts') return [window.walletAccount];
+        if (method === 'eth_requestAccounts') return [window.walletAccount];
+        if (method === 'eth_accounts') {
+          if (window.holdAccountRead) {
+            window.holdAccountRead = false;
+            await new Promise(resolve => { window.resumeAccountRead = resolve; });
+          }
+          return [window.walletAccount];
+        }
         if (method === 'eth_chainId') return window.walletChain;
         if (method === 'eth_sendTransaction') {
           window.transfers.push(params);
@@ -262,6 +270,10 @@ async function reviewHandoff(page, origin) {
   await input.fill(`Swap ${amount} ETH on Ethereum to USDC on Base`);
   await input.press('Enter');
   await button('Use draft & get live quote').click();
+  await button('Connect EVM wallet').click();
+  await button(/^Browser wallet$/).click();
+  await button('Show balances').click();
+  await button('MAX').waitFor();
   await button('Get optimal quote').waitFor();
   const amountInput = page.getByRole('textbox', { name: 'Amount of ETH to send' });
   assert.equal(await amountInput.evaluate(el => {
@@ -296,6 +308,29 @@ async function reviewHandoff(page, origin) {
   assert.deepEqual(await sent(), []);
   await button('Go back').click();
   assert.deepEqual(await sent(), []);
+  async function pauseBeforeDispatch() {
+    await preview.click();
+    await button('Yes, send it').waitFor();
+    await page.evaluate(() => { window.resumeAccountRead = null; window.holdAccountRead = true; });
+    await button('Yes, send it').click();
+    await page.waitForFunction(() => !!window.resumeAccountRead);
+  }
+  await pauseBeforeDispatch();
+  await page.context().setOffline(true);
+  await page.locator('.offline').waitFor();
+  await page.context().setOffline(false);
+  await page.locator('.offline').waitFor({ state: 'hidden' });
+  await page.evaluate(() => window.resumeAccountRead());
+  await preview.waitFor();
+  assert.deepEqual(await sent(), [], 'Reconnecting must not dispatch a transfer waiting on an account read');
+  await pauseBeforeDispatch();
+  await page.evaluate(address => {
+    window.walletChanged(address, '0x2105');
+    window.walletChanged(address, '0x1');
+    window.resumeAccountRead();
+  }, payer);
+  await page.locator('#deposit-panel[aria-busy="false"]').waitFor();
+  assert.deepEqual(await sent(), [], 'Two network changes in one turn must invalidate the final account read');
   for (const [account, chain] of [[recipient, '0x1'], [payer, '0x2105']]) {
     await preview.click();
     await button('Yes, send it').waitFor();
@@ -459,21 +494,19 @@ async function recover(page, origin) {
   assert.deepEqual(errors, []);
 }
 
-(async () => {
-  const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
-  let browser;
+async function run(engine, origin) {
+  const browser = await engine.launch();
   try {
-    browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+    const options = { serviceWorkers: 'block', reducedMotion: 'reduce' };
+    const page = await browser.newPage({ ...options, viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(10000);
-    const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
     await exercise(page, origin);
     await page.close();
-    const tablet = await browser.newPage({ viewport: { width: 768, height: 960 }, reducedMotion: 'reduce' });
+    const tablet = await browser.newPage({ ...options, viewport: { width: 768, height: 960 } });
     tablet.setDefaultTimeout(10000);
     await recover(tablet, origin);
     await tablet.close();
-    const mobile = await browser.newPage({ viewport: { width: 375, height: 840 }, reducedMotion: 'reduce' });
+    const mobile = await browser.newPage({ ...options, isMobile: true, hasTouch: true, viewport: { width: 375, height: 840 } });
     mobile.setDefaultTimeout(10000);
     try {
       await reviewHandoff(mobile, origin);
@@ -481,9 +514,18 @@ async function recover(page, origin) {
       console.error(await mobile.locator('.quote-card, .review-card, .deposit-panel').allInnerTexts());
       throw error;
     }
-    console.log('Swappy isolation, reports, local saves, keyboard navigation, optimal review and payment recovery passed.');
-  } finally {
-    await browser?.close();
-    await server.close();
-  }
+    console.log(`${engine.name()}: Swappy isolation, reports, local saves, keyboard navigation, optimal review and payment recovery passed.`);
+  } finally { await browser.close(); }
+}
+
+(async () => {
+  // An unmatched fixture must never fall through to a real order endpoint.
+  const server = createSwapperServer(async () => Response.json({ error: 'No fixture' }, { status: 503 }));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    await run(chromium, origin);
+    await run(webkit, origin);
+  } finally { server.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

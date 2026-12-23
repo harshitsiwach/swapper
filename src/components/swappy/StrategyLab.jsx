@@ -95,6 +95,7 @@ function Paper({ symbol, choose, size, now }) {
   }
   function confirm() {
     try {
+      if (!navigator.onLine) throw new Error('Reconnect for a fresh paper price.');
       const updated = recordFill(book.fills, pending.fill, pending.snapshot, Date.now());
       if (storage.save(updated)) setMessage('Paper trade recorded. No real funds moved.');
     } catch (error) { setMessage(error.message); }

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   isValidAmountString, decimalToBaseUnits, baseUnitsToDecimalString,
-  formatAmountDisplay, compareDecimalStrings, sanitizeAmountInput,
+  formatAmountDisplay, compareDecimalStrings, sanitizeAmountInput, quoteAmount,
 } from './amount.js';
 
 test('valid amount strings', () => {
@@ -26,6 +26,13 @@ test('decimalToBaseUnits exact conversion', () => {
 
 test('decimalToBaseUnits rejects excess precision instead of truncating', () => {
   assert.throws(() => decimalToBaseUnits('0.1234567', 6), /more than 6 decimal places/);
+});
+
+test('equivalent quote inputs share an amount, but invalid or over-precise text stays invalid', () => {
+  for (const text of ['.5', '00.500', '0.500000']) assert.equal(quoteAmount(text, 6), '0.5');
+  assert.equal(quoteAmount('123456789012345678.000000000000000001', 18), '123456789012345678.000000000000000001');
+  assert.throws(() => decimalToBaseUnits(quoteAmount('0.5000000', 6), 6));
+  for (const text of ['0', '1,0', '1e1', '-1']) assert.equal(isValidAmountString(quoteAmount(text, 6)), false);
 });
 
 test('baseUnits round-trip', () => {

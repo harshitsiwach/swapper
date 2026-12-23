@@ -146,14 +146,18 @@ export function iconNetworkForChain(chain) {
 }
 
 export function searchAssets(query, list = ASSETS) {
-  const q = String(query ?? '').trim().toLowerCase();
+  const text = String(query ?? '').trim();
+  const q = text.toLowerCase();
   if (!q) return list;
+  if (/^(?:0x[a-f\d]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/i.test(text)) {
+    return list.filter(asset => asset.chain === 'solana' ? asset.address === text : asset.address?.toLowerCase() === q);
+  }
+  const words = q.split(/\s+/);
   return list.filter(
-    (a) =>
-      a.id.toLowerCase().includes(q) ||
-      a.ticker.toLowerCase().includes(q) ||
-      a.name.toLowerCase().includes(q) ||
-      (CHAIN_META[a.chain]?.name.toLowerCase().includes(q) ?? false),
+    a => {
+      const index = `${a.id} ${a.ticker} ${a.name} ${CHAIN_META[a.chain]?.name}`.toLowerCase();
+      return words.every(word => index.includes(word));
+    },
   );
 }
 
