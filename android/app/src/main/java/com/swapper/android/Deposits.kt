@@ -6,8 +6,11 @@ import java.io.IOException
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.time.Instant
+import java.util.UUID
 
-internal data class PaymentAccount(val chain: FeeChain, val address: String, val topic: String? = null)
+internal data class PaymentAccount(
+    val chain: FeeChain, val address: String, val topic: String? = null, val privySession: UUID? = null
+)
 
 internal class DepositError(message: String) : IOException(message)
 

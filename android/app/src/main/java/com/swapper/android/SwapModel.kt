@@ -28,9 +28,10 @@ import java.time.Instant
 class SwapModel internal constructor(
     app: Application,
     internal val book: OrderBook,
+    privyClient: PrivyClient? = null,
     private val requestQuote: suspend (SwapPair, String, Boolean) -> Quote
 ) : AndroidViewModel(app) {
-    constructor(app: Application) : this(app, (app as SwapperApplication).orders, Rift::quote)
+    constructor(app: Application) : this(app, (app as SwapperApplication).orders, app.privy, Rift::quote)
 
     internal val evm = (app as SwapperApplication).evm
     internal val deposits = DepositFlow(book, ::payingAccount)
@@ -49,7 +50,18 @@ class SwapModel internal constructor(
     private val prefs = app.getSharedPreferences("pairs", 0)
     var hideBalances by mutableStateOf(prefs.getBoolean("hideBalances", false))
         private set
-    internal val balanceScope get() = BalanceScope(evm.session, address)
+    var address by mutableStateOf<String?>(null)
+        private set
+    var connecting by mutableStateOf(false)
+        private set
+    internal val externalWallet get() = evm.pending || evm.restoring || evm.session != null || connecting || address != null
+    internal val privy = privyClient?.let { client ->
+        PrivyWallet(client, viewModelScope, { !externalWallet && deposits.stage !is DepositStage.Waiting }) {
+            prefs.edit().putBoolean("privy", it).apply()
+        }
+    }
+    internal val balanceScope get() = privy?.accounts?.let { BalanceScope(null, it.solana, it.ethereum) }
+        ?: BalanceScope(evm.session, address)
 
     fun changeBalancePrivacy(hidden: Boolean) {
         if (hidden) endDepositReview()
@@ -76,7 +88,12 @@ class SwapModel internal constructor(
     private var work: Job? = null
     val amount get() = exactAmount(input, pair.from.decimals)
 
-    init { fetch() }
+    init {
+        fetch()
+        if (privy != null && prefs.getBoolean("privy", false) && !externalWallet) {
+            viewModelScope.launch { privy.open(restore = true) }
+        }
+    }
 
     fun bookmark() {
         saved = if (pair in saved) saved - pair else saved + pair
@@ -188,7 +205,12 @@ class SwapModel internal constructor(
 
     private fun endDepositReview() {
         selectedOrder?.let { deposits.dismiss(it) }
+        privy?.interruptReview()
         evm.endReview()
+    }
+
+    internal fun pausePrivyReview() {
+        if (privy?.accounts != null && viewingOrders) endDepositReview()
     }
 
     override fun onCleared() {
@@ -233,15 +255,12 @@ class SwapModel internal constructor(
     private val adapter = MobileWalletAdapter(ConnectionIdentity(
         "https://github.com/harshitsiwach/swapper".toUri(), "/favicon.ico".toUri(), "Swapper"
     )).apply { blockchain = Solana.Mainnet }
-    var address by mutableStateOf<String?>(null)
-        private set
     var walletMessage by mutableStateOf<String?>(null)
-        private set
-    var connecting by mutableStateOf(false)
         private set
 
     private fun payingAccount(item: TrackedOrder): PaymentAccount? = when {
-        !viewingOrders || selectedOrder != item.id || hideBalances || connecting -> null
+        !viewingOrders || selectedOrder != item.id || hideBalances || connecting || privy?.progress != null -> null
+        privy?.accounts != null -> if (externalWallet) null else privy.payer(item.from.chain)
         item.from.chain == FeeChain.Solana -> address?.let { PaymentAccount(FeeChain.Solana, it) }
         else -> evm.payer(item)
     }
@@ -251,7 +270,9 @@ class SwapModel internal constructor(
             lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         viewModelScope.launch {
             deposits.approve(review, ::foreground) { transfer, valid ->
-                when (transfer) {
+                if (review.account.privySession != null) {
+                    privy?.submit(review, { foreground() && valid() }) ?: WalletOutcome.NotSent
+                } else when (transfer) {
                     is EvmTransfer -> evm.submit(transfer, ::foreground, valid)
                     is SolanaTransfer -> adapter.submit(sender, transfer, valid)
                 }
@@ -260,7 +281,7 @@ class SwapModel internal constructor(
     }
 
     fun wallet(sender: ActivityResultSender) {
-        if (connecting || deposits.stage is DepositStage.Waiting) return
+        if (connecting || privy?.accounts != null || privy?.progress != null || deposits.stage is DepositStage.Waiting) return
         endDepositReview()
         connecting = true
         walletMessage = null

@@ -321,8 +321,8 @@ private fun OrderDetail(
     }
     val stage = flow.stage
     if (stage is DepositStage.Waiting && stage.id == item.id) {
-        Busy("Waiting for your wallet...")
-        Text("Review the transfer in your wallet. Leaving this screen doesn't cancel the request. Never approve it twice.")
+        Busy(if (model.privy?.accounts != null) "Waiting for Privy..." else "Waiting for your wallet...")
+        Text("Leaving this screen doesn't cancel the request. Never approve it twice.")
     } else {
         if (stage is DepositStage.Notice && stage.id == item.id && order.status == OrderStatus.Awaiting) {
             Text(stage.message, Modifier.fillMaxWidth().sticker(Color.White).padding(14.dp),

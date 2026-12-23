@@ -92,7 +92,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         model.expire()
-        if (!model.showingSwappy) model.evm.refresh()
+        if (!model.showingSwappy && model.privy?.accounts == null) model.evm.refresh()
+    }
+
+    override fun onPause() {
+        model.pausePrivyReview()
+        super.onPause()
     }
 }
 
@@ -149,6 +154,7 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
     val pair = model.pair
     val evm = model.evm
     val active = evm.session?.selected
+    val embedded = model.privy?.accounts
     val saved = pair in model.saved
     WatchGas(modal == Sheet.Gas)
     WatchPrices()
@@ -186,9 +192,10 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
                         Image(painterResource(R.drawable.networksolana), null, Modifier.align(Alignment.CenterEnd).size(20.dp))
                     }
                     Title(when {
+                        embedded != null -> "Privy"
                         both -> "2 wallets"
                         address != null -> address.take(4) + "..." + address.takeLast(4)
-                        evm.pending -> "Connecting"
+                        evm.pending || model.privy?.progress != null -> "Connecting"
                         else -> "Connect"
                     }, 17)
                 }
@@ -299,7 +306,7 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
                     Title(when (modal) {
                         Sheet.Send -> "Send token"
                         Sheet.Receive -> "Receive token"
-                        Sheet.Wallet -> if (active == null && model.address == null) "Connect wallet" else "Your wallets"
+                        Sheet.Wallet -> if (active == null && model.address == null && embedded == null) "Connect wallet" else "Your wallets"
                         Sheet.Gas -> "Gas tracker"
                         Sheet.Saved -> "Saved pairs"
                         null -> "Route review"

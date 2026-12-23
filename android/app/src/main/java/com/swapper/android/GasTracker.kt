@@ -39,8 +39,10 @@ enum class FeeChain(val token: Asset, val chainId: Int? = null, private val host
     }
     fun limit(raw: String) = exactAmount(raw, if (chainId == null) 0 else 9)
 
+    internal val rpcUrl get() = "https://$host"
+
     internal suspend fun rpc(method: String, params: JSONArray = JSONArray()): Any {
-        val response = readPublicJson("https://$host", JSONObject().put("jsonrpc", "2.0").put("id", 1)
+        val response = readPublicJson(rpcUrl, JSONObject().put("jsonrpc", "2.0").put("id", 1)
             .put("method", method).put("params", params))
         require(!response.has("error") && response.getInt("id") == 1)
         return response.get("result")

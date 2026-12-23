@@ -11,6 +11,11 @@ val localConfig = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
+val privyIds = listOf("PRIVY_APP_ID", "PRIVY_CLIENT_ID").associateWith { name ->
+    val id = (providers.environmentVariable(name).orNull ?: localConfig.getProperty(name, "")).trim()
+    require(id.matches(Regex("[A-Za-z0-9_-]{0,128}"))) { "$name must be a public Privy identifier." }
+    id
+}
 val walletConnectProject = providers.environmentVariable("WALLETCONNECT_PROJECT_ID").orNull
     ?: localConfig.getProperty("WALLETCONNECT_PROJECT_ID", "")
 require(walletConnectProject.isEmpty() || walletConnectProject.matches(Regex("[a-fA-F0-9]{32}"))) {
@@ -22,12 +27,13 @@ android {
     compileSdk = 35
     defaultConfig {
         applicationId = "com.swapper.android"
-        minSdk = 26
+        minSdk = 28
         targetSdk = 35
         versionCode = 1
         versionName = "0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "WALLETCONNECT_PROJECT_ID", "\"$walletConnectProject\"")
+        privyIds.forEach { (name, value) -> buildConfigField("String", name, "\"$value\"") }
     }
     buildFeatures { compose = true; buildConfig = true }
     packaging.resources.excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
@@ -47,6 +53,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
     implementation("com.solanamobile:mobile-wallet-adapter-clientlib-ktx:2.0.8")
+    implementation("io.privy:privy-core:0.20.1")
     implementation(platform("com.reown:android-bom:1.6.13"))
     implementation("com.reown:android-core")
     implementation("com.reown:sign")

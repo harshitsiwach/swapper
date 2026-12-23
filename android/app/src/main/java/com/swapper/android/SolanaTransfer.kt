@@ -40,6 +40,13 @@ internal class SolanaTransfer private constructor(
     fun bytes() = unsigned.copyOf()
     fun authorized(address: String?) = address == payer.base58()
 
+    fun verifySigned(signed: ByteArray): WalletOutcome.Submitted? {
+        // One signature: compact count, 64 signature bytes, then the simulated message.
+        if (signed.size != unsigned.size || signed[0] != 1.toByte() ||
+            !signed.copyOfRange(65, signed.size).contentEquals(message.serialize())) return null
+        return receipt(signed.copyOfRange(1, 65)) as? WalletOutcome.Submitted
+    }
+
     fun receipt(signature: ByteArray): WalletOutcome {
         val signedMessage = message.serialize()
         if (signature.size != 64 || !Ed25519.verify(signature, 0, payer.bytes, 0, signedMessage, 0, signedMessage.size))

@@ -6,10 +6,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,6 +25,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
@@ -32,6 +36,7 @@ import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeEncoder
 import com.solana.mobilewalletadapter.clientlib.ActivityResultSender
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
 
@@ -55,19 +60,25 @@ internal fun WalletPanel(model: SwapModel, sender: ActivityResultSender) {
         PairingPanel(evm)
         return
     }
-    Text("Connecting shares public accounts, not keys. EVM connections start read only. Deposit requests need separate permission in Orders.",
+    Text("Quotes don't require a wallet. Connecting shares public addresses, not keys. Review and approve each deposit separately in Orders.",
         fontSize = 14.sp, color = Muted)
+    val privy = model.privy
+    if (privy != null) {
+        PrivyPanel(privy, model.externalWallet, model.deposits.stage is DepositStage.Waiting)
+        if (privy.progress != null) return
+    }
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
         .toggleable(model.hideBalances, role = Role.Switch, onValueChange = model::changeBalancePrivacy),
         verticalAlignment = Alignment.CenterVertically) {
         Title("Hide balances", 17, Modifier.weight(1f))
         Switch(checked = model.hideBalances, onCheckedChange = null)
     }
-    if (!model.hideBalances && (session != null || model.address != null)) {
+    if (!model.hideBalances && (privy?.accounts != null || session != null || model.address != null)) {
         var show by remember { mutableStateOf(false) }
         Action("View wallet balances", Gold) { show = true }
         if (show) InsightSheet(SwappyQuestion.Portfolio, model) { show = false }
     }
+    if (privy?.accounts != null) return
     Title("EVM wallets", 20)
     if (evm.restoring) Busy("Checking saved wallet...")
     else if (session == null) {
@@ -140,6 +151,77 @@ internal fun WalletPanel(model: SwapModel, sender: ActivityResultSender) {
     model.walletMessage?.let { Text(it, color = Red) }
     if (model.connecting) Busy("Waiting for Solana wallet...")
     else Action(if (model.address == null) "Connect Solana wallet" else "Disconnect Solana", Aqua) { model.wallet(sender) }
+}
+
+private enum class LoginStep { Start, Email, Code }
+
+@Composable
+internal fun PrivyPanel(wallet: PrivyWallet, external: Boolean, paying: Boolean) {
+    val scope = rememberCoroutineScope()
+    val accounts = wallet.accounts
+    val progress = wallet.progress
+    // Never persist the email or a one-time code in the saved instance state.
+    var step by remember(accounts) { mutableStateOf(LoginStep.Start) }
+    var email by remember(accounts) { mutableStateOf("") }
+    var code by remember(accounts) { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth().sticker(Mint, 22, 4).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Title(if (accounts == null) "One sign-in, two wallets" else "Privy connected", 21)
+        wallet.error?.let { Text(it, color = Red) }
+        when {
+            progress != null -> {
+                Busy(progress)
+                Text("Connecting never sends a deposit.", fontSize = 14.sp)
+                TextButton(onClick = wallet::stopWaiting) { Title("Stop waiting", 17) }
+            }
+            paying -> Text("Finish the pending wallet request before changing wallets.")
+            external -> Text("Disconnect your external EVM and Solana wallets first to use Privy.")
+            accounts != null -> {
+                OrderField("Ethereum, Base, Arbitrum and BNB Chain", accounts.ethereum, copy = true)
+                OrderField("Solana mainnet", accounts.solana, copy = true)
+                Text("Sign out to disconnect both accounts. Orders stay on this phone.", fontSize = 14.sp)
+                TextButton(onClick = { scope.launch { wallet.logout() } }) { Title("Sign out of Privy", 17) }
+            }
+            step == LoginStep.Start -> {
+                Text("Use an email code to open or create your EVM and Solana wallets. This won't import funds from another wallet.")
+                Action("Continue with Privy") {
+                    scope.launch { if (wallet.open() && wallet.accounts == null) step = LoginStep.Email }
+                }
+            }
+            else -> {
+                if (step == LoginStep.Email) {
+                    val address = email.trim()
+                    OutlinedTextField(email, { email = it.take(254) }, Modifier.fillMaxWidth(),
+                        label = { Text("Email address") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+                    Action("Send email code", enabled = address.matches(Regex("[^\\s@]+@[^\\s@]+"))) {
+                        scope.launch {
+                            if (wallet.sendCode(address)) {
+                                email = address
+                                step = LoginStep.Code
+                            }
+                        }
+                    }
+                } else {
+                    Text("Enter the six-digit code sent to $email.")
+                    OutlinedTextField(code, { code = it.filter { digit -> digit in '0'..'9' }.take(6) },
+                        Modifier.fillMaxWidth(), label = { Text("Email code") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
+                    Action("Verify and connect", enabled = code.length == 6) {
+                        val entered = code
+                        code = ""
+                        scope.launch { wallet.verify(email, entered) }
+                    }
+                    TextButton(onClick = {
+                        code = ""
+                        scope.launch { wallet.sendCode(email) }
+                    }) { Title("Resend code", 17) }
+                }
+                TextButton(onClick = { code = ""; step = LoginStep.Start }) { Title("Back to wallets", 17) }
+            }
+        }
+    }
 }
 
 @Composable

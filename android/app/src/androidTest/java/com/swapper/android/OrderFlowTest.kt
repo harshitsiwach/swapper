@@ -7,6 +7,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -142,6 +144,88 @@ class OrderFlowTest {
         await("Check deposit")
         assertEquals(1, creates)
         assertEquals(0, handoffs)
+    }
+
+    @Test fun privyEmailLoginAndReviewRequireASeparateExplicitSend() {
+        val app = ApplicationProvider.getApplicationContext<SwapperApplication>()
+        val pair = PrivyAccounts("fixture", owner, "FVen3X669xLzsi6N2V91DoiyzHzg1uAgqiT8jZ9nS96Z")
+        val item = runBlocking { book.create(OrderReview(quote, recipient, owner)) }
+        val client = object : PrivyClient {
+            override val changes = MutableStateFlow<PrivyAccounts?>(null)
+            override val accounts get() = changes.value
+            override suspend fun open(createMissing: Boolean) = accounts
+            override suspend fun sendCode(email: String) { assertEquals("user@example.test", email) }
+            override suspend fun verify(email: String, code: String): PrivyAccounts {
+                check(email == "user@example.test" && code == "123456")
+                changes.value = pair
+                return pair
+            }
+            override suspend fun logout() { changes.value = null }
+            override suspend fun prepareEvm(accounts: PrivyAccounts, transfer: EvmTransfer) =
+                PrivyEvmRequest("0x1") {
+                    assertEquals(PaymentState.WalletPending, book.orders.value.single().state)
+                    assertEquals(deposit, transfer.target)
+                    handoffs++
+                    hash
+                }
+            override suspend fun sign(accounts: PrivyAccounts, transfer: SolanaTransfer) = error("Not a Solana order")
+        }
+        ui.setContent {
+            val scope = rememberCoroutineScope()
+            val wallet = remember { PrivyWallet(client, scope, { true }) {} }
+            val payment = remember { DepositFlow(book, { wallet.payer(it.from.chain) }, { rpc }) }
+            val model: SwapModel = viewModel { SwapModel(app, book) { _, _, _ -> quote } }
+            MaterialTheme {
+                if (!model.viewingOrders) {
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                        PrivyPanel(wallet, external = false, paying = false)
+                        if (wallet.accounts != null) Action("Open order") { model.openOrders(item.id) }
+                    }
+                } else {
+                    OrderPanel(model, payment, openWallet = { error("Already connected") }) { review ->
+                        scope.launch {
+                            payment.approve(review, { true }) { _, valid -> wallet.submit(review, valid) }
+                        }
+                    }
+                }
+            }
+        }
+        tap("Continue with Privy")
+        await("Send email code")
+        ui.onNodeWithText("Send email code").assertIsNotEnabled()
+        ui.onNode(hasSetTextAction()).performTextInput("user@example.test")
+        tap("Send email code")
+        await("Verify and connect")
+        ui.onNodeWithText("Verify and connect").assertIsNotEnabled()
+        ui.onNode(hasSetTextAction()).performTextInput("000000")
+        tap("Verify and connect")
+        await("Couldn't finish sign-in. Check the latest code or go back and reconnect to finish setup.")
+        ui.onNode(hasSetTextAction()).performTextInput("123456")
+        tap("Verify and connect")
+        await("Privy connected")
+        ui.onNodeWithText(owner).assertExists()
+        ui.onNodeWithText(pair.solana).assertExists()
+        ui.onNodeWithText("Send with Privy").assertDoesNotExist()
+        tap("Sign out of Privy")
+        tap("Continue with Privy")
+        await("Send email code")
+        ui.onNode(hasSetTextAction()).performTextInput("user@example.test")
+        tap("Send email code")
+        await("Verify and connect")
+        ui.onNode(hasSetTextAction()).performTextInput("123456")
+        tap("Verify and connect")
+        tap("Open order")
+        tap("Check deposit")
+        await("Send with Privy")
+        ui.onNodeWithText("Continue to wallet").assertDoesNotExist()
+        tap("Cancel")
+        assertEquals(0, handoffs)
+        tap("Check deposit")
+        tap("Send with Privy")
+        await("Waiting for Rift")
+        assertEquals(1, handoffs)
+        ui.onNodeWithText("Pay manually").assertDoesNotExist()
+        ui.onNodeWithText("Send with Privy").assertDoesNotExist()
     }
 
     @Test fun swappyPausesQueuedQuotesAndSavedOrdersThenResumesOnlyTheSelectedAmount() {

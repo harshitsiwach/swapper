@@ -144,8 +144,13 @@ private fun ReviewDeposit(
             if (valid) {
                 val seconds = Duration.between(now, review.expires).seconds.coerceAtLeast(0)
                 Text("Simulation passed. Preview expires in ${seconds}s.", color = Muted)
-                Text("This is a real deposit. Verify the network, addresses, amount and final fees in your wallet. Approval is irreversible. Don't pay separately.")
-                Action("Continue to wallet", Gold, onClick = approve)
+                if (review.account.privySession != null) {
+                    Text("Send with Privy moves funds now. There may be no second prompt. Fees can change and the deposit cannot be reversed.")
+                    Action("Send with Privy", Gold, onClick = approve)
+                } else {
+                    Text("This is a real deposit. Verify the network, addresses, amount and final fees in your wallet. Approval is irreversible. Don't pay separately.")
+                    Action("Continue to wallet", Gold, onClick = approve)
+                }
             } else {
                 Text("Preview expired or wallet changed. Check the deposit again before paying.", color = Red)
                 Action("Back to order", Aqua, onClick = cancel)

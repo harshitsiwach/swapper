@@ -1,6 +1,6 @@
 # Swapper for Android
 
-This native Kotlin and Jetpack Compose app runs on Android 8 or later. Open
+This native Kotlin and Jetpack Compose app requires Android 9 (API 28) or later. Open
 this directory, not the parent web project, in Android Studio. Use Gradle JDK
 17, Android SDK Platform 35 and Build Tools 35.0.0. Select an emulator in
 Device Manager and run the `app` configuration.
@@ -38,11 +38,43 @@ The `web` branch documents the offline DMind trial in
 
 ## Wallet connections
 
+### Privy (email code)
+
+In [Privy app clients](https://docs.privy.io/basics/get-started/dashboard/app-clients),
+use the same app as web and iPhone. Verify email branding, enable email codes
+and user-owned Ethereum and Solana wallets, and add an Android app client.
+Register application ID `com.swapper.android` and allowed URL scheme
+`swapper-android`. Use the actual release identifiers if you change them.
+Set **public** IDs in the ignored `android/local.properties` or the build
+environment (which takes precedence), then rebuild:
+
+```properties
+PRIVY_APP_ID=your_public_app_id
+PRIVY_CLIENT_ID=your_public_android_client_id
+```
+
+Never supply an app secret or a web or iOS client ID. Without both IDs the
+app offers external wallets and quotes. The Privy SDK requires API 28+ and
+WebView 76+ for WebView-backed wallet operations. Test on hardware before release.
+
+**Continue with Privy** opens an existing session or requests an email code.
+The app connects the user's primary embedded EVM and Solana wallets. A silent
+restore cannot create more wallets or send funds. Disconnect external wallets
+before switching. **Sign out of Privy** disconnects both accounts, not your
+order history. Bitcoin is still manual.
+
+`PrivyWalletTest` uses a local client and simulated RPCs. `OrderFlowTest`
+exercises incorrect and correct codes, sign-out, cancellation of a deposit
+review and a single approved request on the emulator, without sending email
+or a live transaction.
+
+### External wallets
+
 Set `WALLETCONNECT_PROJECT_ID` to your 32-character Reown project ID in
 `android/local.properties` or the build environment, then rebuild. The
 environment takes precedence. The ID is bundled with the app; it is not a
 server secret. Allow `com.swapper.android` in your Reown project. Omitting the
-ID disables EVM pairing without disabling Solana or quotes.
+ID disables Reown pairing without disabling Privy, Solana or quotes.
 
 - **Connect** offers MetaMask, Rainbow and Coinbase Wallet via Android deep
   links scoped to their packages. **WalletConnect** can open another compatible
@@ -97,9 +129,10 @@ and publish the Android App Links association before real-wallet testing.
    blocks wallet preflight. Public providers may rate-limit requests.
    Use a reliable production provider before real-wallet rollout.
 4. Check the full transfer, token contract or mint, refund, estimated fees
-   and network. **Continue to wallet** rechecks the order and account before
-   requesting approval. Compare the final amount and fees in the wallet.
-   Every transfer needs wallet approval. Swappy cannot perform these steps.
+   and network. **Send with Privy** can move funds immediately without a
+   second prompt. For external wallets, **Continue to wallet** requests
+   approval; compare the final amount and fees there. Each transfer requires
+   explicit confirmation. Swappy cannot perform these steps.
 5. **Orders** refreshes open swaps sequentially in the foreground. A wallet
    submission is not proof of payment or delivery. **Check transaction**
    sends the submitted hash or signature to a public RPC on demand. Only
@@ -112,7 +145,7 @@ Supported wallet requests:
   registered ERC-20 `transfer` calls are constructed, never allowances.
   The 60-second review uses `eth_call`, `eth_estimateGas` and `eth_gasPrice`.
   Rollup data fees and wallet fee adjustments can affect the final cost.
-- **Solana**: SOL, USDC and USDT on mainnet via Mobile Wallet Adapter.
+- **Solana**: SOL, USDC and USDT on mainnet via Privy or Mobile Wallet Adapter.
   A 35-second review simulates the unsigned message. SPL transfers use the
   sender's associated token account, idempotent recipient account creation
   and `TransferChecked` in one transaction. Balance in other accounts is
@@ -120,7 +153,8 @@ Supported wallet requests:
   against the SOL amount, message fee and any required account rent. Both
   SPL accounts must report the expected mint, owners and exact balance
   changes. Missing or inconsistent results block approval. The returned
-  signature must verify against the reviewed message.
+  signature must verify against the reviewed message. Privy signs the exact
+  message; Swapper rechecks the session, mainnet and order before broadcast.
 - **Pay manually**: available for all registered sending assets, including
   Bitcoin. Verify in your external wallet; Swapper cannot check its balance,
   fee or network. Showing manual instructions after confirmation disables
@@ -330,8 +364,8 @@ drafts and computes the figures. Alert targets never go to the model.
   A shortened display amount does not replace the full review value.
 - The star saves only the directed pair on the device, never amounts or
   addresses. Changing the sending asset clears the input.
-- The app never asks for keys or recovery phrases. Only external wallets
-  sign transactions. Bitcoin does not have an in-app signing integration.
+- The app never asks for keys or recovery phrases. Privy or the selected
+  external wallet signs. Bitcoin does not have an in-app signing integration.
 
 Use the official [Solana Mobile fake wallet](https://github.com/solana-mobile/mobile-wallet-adapter/releases)
 only on development emulators. Validate approval, refusal, app switching,

@@ -23,6 +23,10 @@ import java.time.Instant
 
 class SwapperApplication : Application() {
     internal val orders by lazy { OrderBook.onDevice(this) }
+    internal val privy by lazy {
+        if (BuildConfig.PRIVY_APP_ID.isNotEmpty() && BuildConfig.PRIVY_CLIENT_ID.isNotEmpty())
+            AndroidPrivyClient(this) else null
+    }
     internal lateinit var evm: EvmWallet
         private set
 

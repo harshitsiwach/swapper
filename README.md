@@ -1,7 +1,8 @@
 # Swapper
 
-**Native Android preview:** open the [Android Studio project](android/README.md).
-It includes Rift quotes and orders, deposit review for EVM and Solana wallets,
+**Native Android preview (Android 9+):** open the [Android Studio project](android/README.md).
+It includes [Privy email sign-in](android/README.md#wallet-connections),
+Rift quotes and orders, deposit review for EVM and Solana wallets,
 tracking and recovery, [Swappy Boards](android/README.md#swappy-boards),
 [memory, briefings and research](android/README.md#daily-brief-and-research)
 and a separate Strategy Lab. Execution has been tested with fixtures, not

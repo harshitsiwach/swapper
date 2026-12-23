@@ -2,8 +2,10 @@
 {
   "mobile": {
     "platform": "kotlin",
-    "wallet_method": "mwa",
-    "evm_wallet_method": "reown-sign",
+    "wallet_method": "embedded",
+    "evm_wallet_method": "embedded",
+    "wallet_provider": "privy",
+    "wallet_fallbacks": ["mwa", "reown-sign"],
     "scaffold_repo": "harshitsiwach/swapper",
     "physical_device_tested": false
   },
@@ -30,9 +32,14 @@
 }
 ```
 
-The `android` branch includes a standalone Kotlin/Compose app in `android/`.
+The `android` branch includes a Kotlin/Compose app for Android 9+ in `android/`.
+Privy uses email codes and the primary embedded EVM and Solana wallets.
+Configure the public PRIVY_APP_ID and Android PRIVY_CLIENT_ID locally or in
+CI, never an app secret. A silent restore cannot provision wallets. Verify
+both account identities and the session on payment. The Android 15 emulator
+uses a fake Privy client for sign-in, review, cancellation and explicit send.
 The Android 15 emulator uses Solana Mobile's fake wallet for connection tests.
-EVM uses Reown Sign on Ethereum, Base,
+External EVM wallets use Reown Sign on Ethereum, Base,
 Arbitrum and BNB Chain. Configure WALLETCONNECT_PROJECT_ID locally. Use
 only accounts in the settled session matched to the pending pairing or
 previously saved topic, never callback parameters. EVM and Solana can
@@ -54,8 +61,8 @@ verifies network, balances, fees and unsigned transfer. On Solana the
 simulated payer debit must equal the transfer plus the independently
 checked message fee and any SPL rent. Hide balances blocks preflight.
 Approval checks the order again, then commits a payment lock before requesting
-eth_sendTransaction on the selected permitted session or MWA sign-and-send
-with the same mainnet signer. Ambiguous results remain locked. Network receipts
+eth_sendTransaction, a Privy signature or MWA sign-and-send. Verify the exact
+Solana message and signer before broadcasting. Ambiguous results remain locked. Network receipts
 and Swappy status explanations do not establish Rift delivery. Bitcoin payment
 is manual. Use fixtures for orders, RPCs and wallet requests in tests. Never
 run a live order or deposit as a smoke check. The GitHub identity is unverified;

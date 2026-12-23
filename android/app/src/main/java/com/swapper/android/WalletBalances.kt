@@ -11,10 +11,11 @@ import java.math.BigDecimal
 import java.math.BigInteger
 import java.time.Instant
 
-internal data class BalanceScope(val evm: EvmSession?, val solana: String?) {
+internal data class BalanceScope(val evm: EvmSession?, val solana: String?, val privyEthereum: String? = null) {
     fun owners(now: Instant): Map<FeeChain, List<String>> {
         val accounts = evm?.takeIf { it.expiry > now.epochSecond }?.accounts.orEmpty()
-        val grouped = accounts.groupBy({ it.chain }, { it.address.lowercase() }).mapValues { it.value.distinct() }
+        val grouped = if (privyEthereum != null) evmNetworks.associateWith { listOf(privyEthereum.lowercase()) }
+            else accounts.groupBy({ it.chain }, { it.address.lowercase() }).mapValues { it.value.distinct() }
         return if (solana == null) grouped else grouped + (FeeChain.Solana to listOf(solana))
     }
 }
