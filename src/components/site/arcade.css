@@ -1,0 +1,65 @@
+.site-arcade {
+  display: block; position: relative; isolation: isolate; margin: 0;
+  border: 0; padding: 0; width: 100%; aspect-ratio: 700/660; background: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.site-arcade::before {
+  content: ""; position: absolute; z-index: -1; inset: 0 -3%;
+  background: radial-gradient(circle, rgb(243 113 53 / .45) 1.5px, transparent 1.8px) 0 0 / 9px 9px;
+  mask-image: radial-gradient(ellipse closest-side, black 50%, transparent 100%);
+  transform: rotate(-8deg);
+}
+.site-arcade svg { display: block; width: 100%; overflow: visible; }
+.site-arcade .web3icons { width: 108px; height: 108px; }
+.arc-bitcoin path { fill: white; }
+.arc-hello { opacity: 0; }
+.arc-stick { transform-origin: 63px 376px; }
+.arc-shadow { transform-origin: 339px 622px; }
+.arc-spark, .arc-meter { transform-box: fill-box; transform-origin: center; }
+.arc-float, .arc-cabinet, .arc-background { transform-origin: center; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .site-arcade {
+    --x: var(--dx, 0);
+    --y: var(--dy, 0);
+    animation: arcade-enter .48s var(--spring) backwards;
+  }
+  .arc-background, .arc-cabinet, .arc-foreground { transition: transform .35s ease-out; }
+  .arc-background { transform: translate(calc(-22px * var(--x)), calc(-16px * var(--y))); }
+  .arc-cabinet { transform: rotate(calc(3deg * var(--x))) translateY(calc(8px * var(--y))); }
+  .arc-foreground { transform: translate(calc(35px * var(--x)), calc(32px * var(--y))); }
+  .arc-float { animation: arc-bob 5s ease-in-out infinite; }
+  .arc-shadow { animation: arc-depth 5s ease-in-out infinite; }
+  .arc-glint { animation: arc-shine 6s ease-in-out infinite 1s; }
+  .arc-meter { animation: arc-pulse .78s ease-in-out infinite alternate; animation-delay: calc(-.25s * var(--i)); }
+  .arc-start { animation: arc-pulse 1.1s ease-in-out alternate infinite; }
+  .arc-swappy { animation: arc-bob 3.6s ease-in-out infinite alternate-reverse; }
+  .arc-swappy image:first-child { animation: arc-grin 8s steps(1) infinite; }
+  .arc-swappy .arc-hello { animation: arc-grin 8s steps(1) infinite reverse; }
+  .arc-coin { animation: arc-toss .5s var(--spring) backwards, arc-spin 4.7s ease-in-out infinite alternate; }
+  .arc-btc { animation-delay: .12s, -.65s; }
+  .arc-eth { animation-delay: .2s, -3s; }
+  .arc-sol { animation-delay: .3s, -2s; }
+  .arc-spark { animation: arc-twinkle 2.4s ease-in-out infinite; }
+  g:nth-child(even) > .arc-spark { animation-delay: -1.2s; }
+  .arc-stick, .arc-control { transition: transform .25s var(--spring); }
+  .site-arcade:is(:hover, :focus-visible) .arc-stick { transform: rotate(32deg); }
+  .site-arcade:active .arc-control { transform: translateY(7px); }
+  .site-arcade:active .arc-cabinet { transform: translateY(5px) scale(.985); }
+}
+@keyframes arcade-enter {
+  from { transform: translateY(7%) rotate(4deg) scale(.89); }
+}
+@keyframes arc-bob {
+  50% { transform: translateY(-10px) rotate(-1deg); }
+}
+@keyframes arc-depth { 50% { transform: scaleX(.88); opacity: .09; } }
+@keyframes arc-shine { 0%, 68% { transform: translateX(-120px); } 92%, 100% { transform: translateX(440px); } }
+@keyframes arc-grin { 0%, 40% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes arc-pulse { to { opacity: .54; } }
+@keyframes arc-toss { from { transform: scale(.15) rotate(-24deg); } }
+@keyframes arc-spin {
+  0%, 100% { transform: translateY(6px) rotate(4deg); }
+  50% { transform: translateY(-12px) rotate(-5deg); }
+}
+@keyframes arc-twinkle { 50% { transform: scale(.63) rotate(12deg); } }

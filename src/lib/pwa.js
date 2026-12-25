@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 const display = window.matchMedia('(display-mode: standalone)');
-const standalone = () => display.matches || navigator.standalone === true;
+export const standalone = () => display.matches || navigator.standalone === true;
 let state = { installed: standalone(), prompt: null, offlineReady: false, updating: false };
 const listeners = new Set();
 

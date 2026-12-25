@@ -20,7 +20,7 @@ const STATIC_TOKENS = {
   XPL: TokenXPL, WETH: TokenETH,
 };
 
-const STATIC_NETWORKS = {
+export const STATIC_NETWORKS = {
   ethereum: NetworkEthereum,
   base: NetworkBase,
   arbitrum: NetworkArbitrumOne,

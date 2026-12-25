@@ -10,6 +10,16 @@ export function buildAppShell() {
   return {
     name: 'swapper-app-shell',
     apply: 'build',
+    transformIndexHtml(html) {
+      // Social crawlers need an absolute URL. Resolve it before hashing the
+      // offline shell, never from a visitor's Host header.
+      const origin = process.env.SWAPPER_PUBLIC_ORIGIN;
+      if (!origin) return html;
+      if (!origin.startsWith('https://') || new URL(origin).origin !== origin) {
+        throw new Error('SWAPPER_PUBLIC_ORIGIN must be an HTTPS origin without a path or trailing slash.');
+      }
+      return html.replace('content="/swapper-share.jpg"', `content="${origin}/swapper-share.jpg"`);
+    },
     writeBundle({ dir }, bundle) {
       const paths = new Set([
         'index.html', 'manifest.webmanifest', 'favicon.svg',
@@ -27,7 +37,8 @@ export function buildAppShell() {
       }
       // Sharing a component with a lazy screen can leave the entry chunk
       // without a facadeModuleId. Match the source, not a hashed filename.
-      const offlineScreen = id => id?.endsWith('/swappy/Swappy.jsx') || id?.endsWith('/perps/Perps.jsx');
+      const offlineScreen = id => id?.endsWith('/src/Swapper.jsx') || id?.endsWith('/site/Site.jsx') ||
+        id?.endsWith('/swappy/Swappy.jsx') || id?.endsWith('/perps/Perps.jsx');
       for (const chunk of Object.values(bundle)) {
         if (chunk.type === 'chunk' && (chunk.isEntry || offlineScreen(chunk.facadeModuleId) ||
             chunk.moduleIds.some(offlineScreen))) {
@@ -36,7 +47,8 @@ export function buildAppShell() {
         if (chunk.fileName.endsWith('.woff2')) paths.add(chunk.fileName);
         if (/\.(js|css)$/.test(chunk.fileName)) {
           const data = chunk.type === 'chunk' ? chunk.code : chunk.source;
-          if (data.length > 10000) {
+          // The shared bootstrap is small, but every cold visit needs it.
+          if (chunk.isEntry || data.length > 10000) {
             writeFileSync(join(dir, `${chunk.fileName}.br`),
               brotliCompressSync(data, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }));
             writeFileSync(join(dir, `${chunk.fileName}.gz`), gzipSync(data));

@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { firstVisit } from '../../lib/routes.js';
 import { STORAGE_KEYS, writeJSON } from '../../lib/store.js';
 import { NetworkBadge, TokenBadge } from '../Icon.jsx';
 import sky from './sky.svg';
@@ -6,17 +7,6 @@ import pad from './launchpad.svg';
 import './guide.css';
 
 const previewPath = () => /^\/welcome\/?$/.test(window.location.pathname);
-
-function firstVisit() {
-  const { pathname, search, hash } = window.location;
-  if (hash || search) return false;
-  if (previewPath()) return true;
-  if (pathname !== '/' && pathname !== '/index.html') return false;
-  // Previous builds have no guide flag. Don't cover a saved session, order
-  // or recovery warning, even when storage is unreadable.
-  try { return !Object.keys(window.localStorage).some(key => key.startsWith('swapper-')); }
-  catch { return false; }
-}
 
 // Don't mount the quoting, polling or wallet hooks until the first visit ends.
 export function FirstVisit({ children }) {

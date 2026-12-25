@@ -60,7 +60,7 @@ for (const engine of [chromium, webkit]) {
         if (host !== origin || pathname !== '/rift/quote') errors.push(pathname);
         return route.fulfill({ status: 503, json: {} });
       }
-      const path = ['/wallets', '/perps', '/agents'].includes(pathname) ? '/index.html' : pathname;
+      const path = ['/wallets', '/perps', '/agents', '/home'].includes(pathname) ? '/index.html' : pathname;
       if (!files.has(path)) return route.fulfill({ status: 404 });
       const mime = { js: 'text/javascript', html: 'text/html', css: 'text/css', woff2: 'font/woff2' };
       return route.fulfill({ body: Buffer.from(files.get(path)), contentType: mime[path.split('.').pop()] });
@@ -88,6 +88,10 @@ for (const engine of [chromium, webkit]) {
     await page.getByRole('dialog').getByRole('button', { name: 'Switch to Base' }).click();
     await page.waitForFunction(() => window.privyCalls.includes('switch:8453'));
     await button('Show balances').waitFor();
+    await page.goto(origin + '/home');
+    await button('Watch demo').click();
+    await button('Next step').click();
+    assert.equal(await calls(), undefined, 'The website and its demo must not restore a saved Privy session');
     await page.goto(origin + '/agents');
     await page.getByRole('heading', { name: 'Your first agent' }).waitFor();
     assert.equal(await calls(), undefined, 'A saved login must not load Privy on the paper dashboard');

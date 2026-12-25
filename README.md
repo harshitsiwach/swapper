@@ -203,14 +203,23 @@ npm start          # http://127.0.0.1:4173
 The regular servers use live services. Use the fixture suites below to
 exercise orders and wallet requests.
 
-### Install and reopen
+### Website and app entry
 
-The first visit to `/` introduces Swappy and offers a three-step practice
-swap. It uses fixed ETH/USDC examples, never the live form or a wallet.
-Skip or finish once per browser or installed app. Existing Swapper data,
-deep links and wallet returns bypass the intro. Use **Replay intro** in the
-Swap footer to revisit it without losing a draft, or open `/welcome` directly.
-The landing plays once, can be replayed and respects reduced motion.
+- Share **`/home`** for the launch website, including campaign links. It
+  stays public even for a returning user. The arcade cabinet and **Watch
+  demo** open the same four-scene walkthrough. All previews use fixed
+  examples, not quotes, orders, market feeds or a wallet connection.
+- A first browser visit to `/` shows the website. **Launch app** opens
+  `/app`. Installed apps, existing Swapper data, recovery warnings,
+  app deep links and wallet returns bypass the website.
+- A first app launch introduces Swappy and offers a three-step practice
+  swap using fixed ETH/USDC examples. Skip or finish once per browser or
+  installed app. Use **Replay intro** in the Swap footer without losing
+  a draft, or open `/welcome` directly.
+- Pause motion in the website header or use the system's reduced-motion
+  preference. The demo supports manual steps, left/right arrows and Escape.
+
+### Install and reopen
 
 1. Open the production site over HTTPS. On the same machine, loopback HTTP
    works too. Plain LAN HTTP is not a secure context for service workers.
@@ -233,6 +242,10 @@ tabs to close. Finish any wallet handoff first; don't force-reload mid-swap.
 
 ### Production hosting
 
+- For link previews, set `SWAPPER_PUBLIC_ORIGIN` in the build environment
+  to the public HTTPS origin (no trailing slash). This makes the social
+  image URL absolute before the worker hashes the HTML. Without it, local
+  builds use `/swapper-share.jpg`. This is not the Perps release setting.
 - Build at the origin root (`/`). Run `npm start` behind HTTPS with the
   original public `Host` (including a nonstandard port, if used). `HOST` and
   `PORT` default to `127.0.0.1` and `4173`. Bind `HOST=0.0.0.0` only when
@@ -403,7 +416,8 @@ The browser suites run in Chromium and WebKit. Build with the default
 `/rift` base. Wallets, RPCs, orders and
 feeds are fixtures. `test:swappy` covers research exports, local saves,
 keyboard use, optimal review and interrupted handoffs. `test:pwa` exercises
-the production server and real service worker, including a new page offline,
+the production server and real service worker, including the public website,
+motion controls, offline demo and app handoff in `tools/site-smoke.mjs`,
 QR import, contacts, multiple tabs, receipts and the workspace checks in
 `tools/workspace-smoke.mjs`. It checks offline copies, stale edits, the
 dashboard, mobile wallet links, extension selection,
@@ -460,6 +474,7 @@ Marks belong to their respective owners.
 
 ## Layout
 
+- `src/components/site/` — public website, SVG arcade and sample product tour
 - `src/components/swappy/` — workspace, boards, briefing, research and simulations
 - `src/components/perps/` and `src/lib/perps/` — markets, paper desk, Autopilot and separate wallet reviews
 - `src/lib/{swappy,market,brief,lab,research}.js` — local commands, public observations and calculations

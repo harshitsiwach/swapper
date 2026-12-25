@@ -9,6 +9,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createSwapperServer } from '../server.js';
 import { externalWallets } from './external-wallet-smoke.mjs';
+import { website } from './site-smoke.mjs';
 import { workspace } from './workspace-smoke.mjs';
 
 const orderId = '019a3c7e-6d2f-7b41-8c3e-2a9f4d5e6b70';
@@ -350,6 +351,8 @@ async function run(engine) {
     }
     await page.goto(origin);
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await page.getByRole('banner').getByRole('link', { name: 'Launch app' }).click();
+    assert.equal(new URL(page.url()).pathname, '/app');
     await button('Skip intro').click();
     await button('Get optimal quote').waitFor();
     assert.deepEqual(await page.evaluate(() => window.foreignReads), []);
@@ -500,6 +503,7 @@ async function run(engine) {
     }
     assert.deepEqual(errors, []);
     await context.close();
+    await website(browser, origin);
     await workspace(browser, origin);
     await externalWallets(browser, origin);
     await checkDeposit(browser, 'bitcoin.btc');
