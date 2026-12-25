@@ -8,21 +8,22 @@
 
 /* Begin PBXBuildFile section */
 		02B1ADEDCE0C402FF3CBE817 /* Transfers.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8524B305DD88E8123B1B95B /* Transfers.swift */; };
-		0315DE1FD600440F9B30AF91 /* SolanaSwift in Frameworks */ = {isa = PBXBuildFile; productRef = 33A23629F305E12C51FCD2CD /* SolanaSwift */; };
+		0315DE1FD600440F9B30AF91 /* TweetNacl in Frameworks */ = {isa = PBXBuildFile; productRef = 2F63F1B1DF55B81D8B39C37A /* TweetNacl */; };
 		050B434890C870F897FB8972 /* SwappyInsights.swift in Sources */ = {isa = PBXBuildFile; fileRef = 110010130DCEB55DCBA21D66 /* SwappyInsights.swift */; };
 		059F642D481AC68ACFBAAE31 /* SwapperApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B1990AC63103B3C7E166D87 /* SwapperApp.swift */; };
 		06EE246E4AA7A6D4E67DE453 /* StrategyLabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B0BE0ECA3869B412C18433F /* StrategyLabView.swift */; };
 		0B1F69A10E4A97B76662921A /* SolanaSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A0522DF5861DA4EBE9F44C4 /* SolanaSession.swift */; };
-		0C1783E034B5A4A641F20586 /* secp256k1 in Frameworks */ = {isa = PBXBuildFile; productRef = 3B4DB8AD8FF8A87FB5278C25 /* secp256k1 */; };
+		0C1783E034B5A4A641F20586 /* SolanaSwift in Frameworks */ = {isa = PBXBuildFile; productRef = 33A23629F305E12C51FCD2CD /* SolanaSwift */; };
 		0F0E3ECFA6FBD14473E835B9 /* MarketHeadlines.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D243EBF27B538E56E45C136 /* MarketHeadlines.swift */; };
 		0F4A23AE1CBC026A9327CE82 /* MarketIntel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D0000248C2D1C1611F95B27 /* MarketIntel.swift */; };
 		0FDBF6E44F372D27816200B4 /* AddressValidator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8FABB731A6BE957F045BB18 /* AddressValidator.swift */; };
 		100100C7D10F34FBC5AAD1F3 /* SwappyMemoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D009BAEDF8607FA5E68843B5 /* SwappyMemoryView.swift */; };
 		11D1E0EDE4A1775E45500237 /* Amount.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8FF5E0533AF3F1D150AB14A /* Amount.swift */; };
-		11DD6CE51C2D5F557EA672DF /* CryptoSwift in Frameworks */ = {isa = PBXBuildFile; productRef = 3D160D44AA9BE458234664FA /* CryptoSwift */; };
+		11DD6CE51C2D5F557EA672DF /* secp256k1 in Frameworks */ = {isa = PBXBuildFile; productRef = 3B4DB8AD8FF8A87FB5278C25 /* secp256k1 */; };
 		16774E41AE9D2EC0C52E6401 /* PriceHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3D943A40C0705ED0F179989 /* PriceHistory.swift */; };
 		16DF6581F2BC08589756C29A /* Swappy.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA5AEE06D55FDEB4F044EDEA /* Swappy.swift */; };
 		1731288B10EB290FC44612CA /* ResearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05D13D76CFA51113F54531EF /* ResearchTests.swift */; };
+		17FC32E232EE1FE89781D12C /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 85FFBD59E7BA379B45279619 /* PrivacyInfo.xcprivacy */; };
 		1A9B8B3D9E076FBC43CE34E8 /* SwapAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 276527659A31931A4D791077 /* SwapAttributes.swift */; };
 		1B444859020A77DE873D4E33 /* ReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76BD5B61B4C9710D2CD0778F /* ReviewView.swift */; };
 		240FBC274C78E9FF09FDF21D /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 642C026034944207C8D9ADAF /* Models.swift */; };
@@ -41,7 +42,7 @@
 		463B637C2DB4B380165F30CC /* PerpExchangeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AD687D02D45F9D66E6F9CFA /* PerpExchangeTests.swift */; };
 		4654ED675AA054A3B441FB3C /* WalletView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1FEBAE6D1BFB15485B6EB4D /* WalletView.swift */; };
 		47BEA178C75534A5D0CCFC34 /* SwappyCoachTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D64CA01BB60915A2785AD048 /* SwappyCoachTests.swift */; };
-		4B8978750C73A570889D1EC9 /* Starscream in Frameworks */ = {isa = PBXBuildFile; productRef = 280839F35490F31555A12D0F /* Starscream */; };
+		4B8978750C73A570889D1EC9 /* CryptoSwift in Frameworks */ = {isa = PBXBuildFile; productRef = 3D160D44AA9BE458234664FA /* CryptoSwift */; };
 		4DF430A8F8F2B67A6D1867C7 /* PerpWalletView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 800361E1CB2ADBB2E4C003B9 /* PerpWalletView.swift */; };
 		52639290F0E78CC845264D33 /* PerpsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A7DA74C4B552DFD8A852E2F /* PerpsView.swift */; };
 		52FE7847484AD0F8338DE1C3 /* PortfolioHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4864227939EB48AA6CB1A0BD /* PortfolioHistory.swift */; };
@@ -62,7 +63,7 @@
 		7535195086750EDBA9D88411 /* PerpUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CDBFCA22A890F98A75FAD27 /* PerpUITests.swift */; };
 		7835DB5ABA3FA523B9DD34BA /* StrategyLabTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04BFD454DC27D7A5A10800B6 /* StrategyLabTests.swift */; };
 		7EB8C999519C80A6C9C8B088 /* AssetRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45C2AC28E38DFC633ECC6A79 /* AssetRegistry.swift */; };
-		7ED4405C2AB93D47D2852E6E /* TweetNacl in Frameworks */ = {isa = PBXBuildFile; productRef = 2F63F1B1DF55B81D8B39C37A /* TweetNacl */; };
+		7ED4405C2AB93D47D2852E6E /* BigInt in Frameworks */ = {isa = PBXBuildFile; productRef = D9EB861061477A3B0EF6815C /* BigInt */; };
 		80D2060AFF3BECC55309180E /* Bitcoin.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7C1EE8D52341645C00E516B /* Bitcoin.swift */; };
 		8105CE565E653C3B832958A0 /* GameStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8A95701B9BB0810DFB72FBF /* GameStore.swift */; };
 		83F43D7DD3D2E9EF6EB84DA7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C67BEAB670BF5A2DC5EB3BC6 /* Assets.xcassets */; };
@@ -87,6 +88,7 @@
 		B5519F2DD9D62A82EAE42B9A /* draft-cases.json in Resources */ = {isa = PBXBuildFile; fileRef = 27AE260809EA35266E146D69 /* draft-cases.json */; };
 		B8C3CEB21E83FDFEAEB8B832 /* MarketPulseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F185A835B6FC7A14B6C1E3B /* MarketPulseView.swift */; };
 		BA572E93BD9E293E92EEAF23 /* DepositView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7B34272137FA85352635EDB /* DepositView.swift */; };
+		BA613338D7FFFBD5A0CF5EEE /* RelaySocketTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77640FA67BCA1EEAB235F930 /* RelaySocketTests.swift */; };
 		C21E7E6D80A81E7B5D7B26AE /* PortfolioTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D46588C0043EB50CF73EB56A /* PortfolioTests.swift */; };
 		C41A753BCAFD3BFDB8D1B2D6 /* RemoteUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 520738519FD1846B41C033CE /* RemoteUpdates.swift */; };
 		C53F220270F952774642BAB2 /* SwappyVoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29E48198788F96AC1C3CDF7B /* SwappyVoice.swift */; };
@@ -95,7 +97,6 @@
 		CBB62CF910C64441DA2BA5C5 /* MemoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D0A9CA533DB44C5A4FE45DB /* MemoryTests.swift */; };
 		CC904A188EF4E944C496D98B /* QuoteFlowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF7AB546546819F41B53EDAD /* QuoteFlowView.swift */; };
 		CF5428325DCBF5A91CE56A9A /* PilotView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3972781B6F34B3CD877F59F /* PilotView.swift */; };
-		CF8B41ED78D120F1FE5F621C /* BigInt in Frameworks */ = {isa = PBXBuildFile; productRef = D9EB861061477A3B0EF6815C /* BigInt */; };
 		D083DFC47EB1CCD5D5AAE5A2 /* PerpExchange.swift in Sources */ = {isa = PBXBuildFile; fileRef = D317AC9E8E27EDFE9296A5E1 /* PerpExchange.swift */; };
 		D4D941210814ABCFF82016AB /* SwappyResearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8F21DBEA0770CE09AB1D099 /* SwappyResearch.swift */; };
 		D5595DFB9588B3FABDD7F0E2 /* AddressScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A67E0B328C2BD8A913FC94D /* AddressScanner.swift */; };
@@ -228,12 +229,14 @@
 		74E3C89524415B71DF68CD9B /* SwapUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwapUpdates.swift; sourceTree = "<group>"; };
 		76BD5B61B4C9710D2CD0778F /* ReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewView.swift; sourceTree = "<group>"; };
 		76E22A93290E253FF151BC1B /* PerpPaper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerpPaper.swift; sourceTree = "<group>"; };
+		77640FA67BCA1EEAB235F930 /* RelaySocketTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelaySocketTests.swift; sourceTree = "<group>"; };
 		777BCAC9D9DF352E90028A42 /* BoardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardTests.swift; sourceTree = "<group>"; };
 		7A8852BC0135038FBF2D0732 /* StrategyLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StrategyLibraryView.swift; sourceTree = "<group>"; };
 		7AD687D02D45F9D66E6F9CFA /* PerpExchangeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerpExchangeTests.swift; sourceTree = "<group>"; };
 		800361E1CB2ADBB2E4C003B9 /* PerpWalletView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerpWalletView.swift; sourceTree = "<group>"; };
 		82AA668D18DE7D6E8128F759 /* SwapViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwapViewModel.swift; sourceTree = "<group>"; };
 		82B19C882815F97556858A13 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		85FFBD59E7BA379B45279619 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		8741AB5B42EFF9A9D438A88A /* SwappyBriefView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwappyBriefView.swift; sourceTree = "<group>"; };
 		89E39945EE06EA34F70778DB /* Swapper.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Swapper.xcconfig; sourceTree = "<group>"; };
 		8EC899463521870C239C215C /* StrategyLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StrategyLibrary.swift; sourceTree = "<group>"; };
@@ -294,12 +297,11 @@
 				5BF298CE8F6EE91801DC7352 /* PrivySDK in Frameworks */,
 				8A64E625328AF2E92FB3E362 /* WalletConnect in Frameworks */,
 				5B84EED45CD2C5310CA604D8 /* CoinbaseWalletSDK in Frameworks */,
-				4B8978750C73A570889D1EC9 /* Starscream in Frameworks */,
-				11DD6CE51C2D5F557EA672DF /* CryptoSwift in Frameworks */,
-				0C1783E034B5A4A641F20586 /* secp256k1 in Frameworks */,
-				0315DE1FD600440F9B30AF91 /* SolanaSwift in Frameworks */,
-				7ED4405C2AB93D47D2852E6E /* TweetNacl in Frameworks */,
-				CF8B41ED78D120F1FE5F621C /* BigInt in Frameworks */,
+				4B8978750C73A570889D1EC9 /* CryptoSwift in Frameworks */,
+				11DD6CE51C2D5F557EA672DF /* secp256k1 in Frameworks */,
+				0C1783E034B5A4A641F20586 /* SolanaSwift in Frameworks */,
+				0315DE1FD600440F9B30AF91 /* TweetNacl in Frameworks */,
+				7ED4405C2AB93D47D2852E6E /* BigInt in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -379,6 +381,7 @@
 				72B45BC484BC7E987EF2CCE7 /* PortfolioView.swift */,
 				C3C2948C09ABE0B9D8215659 /* PriceAlertsView.swift */,
 				C3D943A40C0705ED0F179989 /* PriceHistory.swift */,
+				85FFBD59E7BA379B45279619 /* PrivacyInfo.xcprivacy */,
 				B54F21BED63B9074D4EEA7DC /* PrivyWallet.swift */,
 				661D43F3F2B7E51FC4BDAE93 /* Push.entitlements */,
 				28768A5D6CEB219041DF8BAE /* QuestView.swift */,
@@ -441,6 +444,7 @@
 				A0CC34585641FFED9C05E27E /* PerpTests.swift */,
 				D46588C0043EB50CF73EB56A /* PortfolioTests.swift */,
 				4F6AD518768C1ABF5A3C39DC /* RecoveryTests.swift */,
+				77640FA67BCA1EEAB235F930 /* RelaySocketTests.swift */,
 				05D13D76CFA51113F54531EF /* ResearchTests.swift */,
 				C83320DE4A8C4670573DE2A2 /* SmarterSwapTests.swift */,
 				04BFD454DC27D7A5A10800B6 /* StrategyLabTests.swift */,
@@ -543,7 +547,6 @@
 				12E49D39610080406B050EA3 /* PrivySDK */,
 				3DFE462AAF22E5E4342EC570 /* WalletConnect */,
 				3DEEF91CB913ED8563DB31E6 /* CoinbaseWalletSDK */,
-				280839F35490F31555A12D0F /* Starscream */,
 				3D160D44AA9BE458234664FA /* CryptoSwift */,
 				3B4DB8AD8FF8A87FB5278C25 /* secp256k1 */,
 				33A23629F305E12C51FCD2CD /* SolanaSwift */,
@@ -602,7 +605,6 @@
 				7A6A0F6FD689EDB90FB5C118 /* XCRemoteSwiftPackageReference "privy-ios" */,
 				0248342308C96271B38C36D6 /* XCRemoteSwiftPackageReference "reown-swift" */,
 				14D86BC4368A3270C5EFD5E6 /* XCRemoteSwiftPackageReference "solana-swift" */,
-				47DDC8586620D62AF0133AFB /* XCRemoteSwiftPackageReference "Starscream" */,
 				459BF717A0CC82EF1A1B2154 /* XCRemoteSwiftPackageReference "tweetnacl-swiftwrap" */,
 				AE2C14577FFCDF46A0EF8ECC /* XCRemoteSwiftPackageReference "secp256k1.swift" */,
 			);
@@ -625,6 +627,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E3491BD0C97DDD32BD884CE9 /* Assets.xcassets in Resources */,
+				17FC32E232EE1FE89781D12C /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -763,6 +766,7 @@
 				F158F86C9C3A17327BF50AF7 /* PerpTests.swift in Sources */,
 				C21E7E6D80A81E7B5D7B26AE /* PortfolioTests.swift in Sources */,
 				A79A59621ED657572AC03EB5 /* RecoveryTests.swift in Sources */,
+				BA613338D7FFFBD5A0CF5EEE /* RelaySocketTests.swift in Sources */,
 				1731288B10EB290FC44612CA /* ResearchTests.swift in Sources */,
 				DA71203DCEA58823357877F4 /* SmarterSwapTests.swift in Sources */,
 				7835DB5ABA3FA523B9DD34BA /* StrategyLabTests.swift in Sources */,
@@ -1154,14 +1158,6 @@
 				version = 1.1.0;
 			};
 		};
-		47DDC8586620D62AF0133AFB /* XCRemoteSwiftPackageReference "Starscream" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/daltoniam/Starscream";
-			requirement = {
-				kind = exactVersion;
-				version = 3.1.2;
-			};
-		};
 		7A6A0F6FD689EDB90FB5C118 /* XCRemoteSwiftPackageReference "privy-ios" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/privy-io/privy-ios";
@@ -1201,11 +1197,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 7A6A0F6FD689EDB90FB5C118 /* XCRemoteSwiftPackageReference "privy-ios" */;
 			productName = PrivySDK;
-		};
-		280839F35490F31555A12D0F /* Starscream */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 47DDC8586620D62AF0133AFB /* XCRemoteSwiftPackageReference "Starscream" */;
-			productName = Starscream;
 		};
 		2F63F1B1DF55B81D8B39C37A /* TweetNacl */ = {
 			isa = XCSwiftPackageProductDependency;

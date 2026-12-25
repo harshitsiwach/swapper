@@ -1,7 +1,6 @@
 import Combine
 import CryptoSwift
 import Foundation
-import Starscream
 import UIKit
 import WalletConnectNetworking
 import WalletConnectPairing
@@ -10,14 +9,113 @@ import WalletConnectSign
 import WalletConnectSigner
 import secp256k1
 
-extension WebSocket: @retroactive WebSocketConnecting {}
+/// Reown's relay socket on URLSession. Callbacks arrive on one serial queue.
+final class RelaySocket: NSObject, WebSocketConnecting, URLSessionWebSocketDelegate, @unchecked Sendable {
+    var onConnect: (() -> Void)?
+    var onDisconnect: ((Error?) -> Void)?
+    var onText: ((String) -> Void)?
+
+    private let lock = NSLock()
+    private let queue = OperationQueue()
+    private var nextRequest: URLRequest
+    private var task: URLSessionWebSocketTask?
+    private var opened = false
+
+    init(url: URL) {
+        nextRequest = URLRequest(url: url)
+        if let scheme = url.scheme, let host = url.host {
+            nextRequest.setValue("\(scheme)://\(host)", forHTTPHeaderField: "Origin")
+        }
+        queue.maxConcurrentOperationCount = 1
+        queue.qualityOfService = .utility
+        super.init()
+    }
+
+    var request: URLRequest {
+        get { lock.withLock { nextRequest } }
+        set { lock.withLock { nextRequest = newValue } }
+    }
+
+    var isConnected: Bool { lock.withLock { opened } }
+
+    func connect() {
+        lock.withLock {
+            guard task == nil else { return }
+            let session = URLSession(configuration: .default, delegate: self, delegateQueue: queue)
+            let next = session.webSocketTask(with: nextRequest)
+            next.maximumMessageSize = 16 << 20
+            task = next
+            next.resume()
+            session.finishTasksAndInvalidate()
+        }
+    }
+
+    func disconnect() {
+        guard let active = lock.withLock({ task }), detach(active) else { return }
+        active.cancel(with: .normalClosure, reason: nil)
+        queue.addOperation { self.onDisconnect?(nil) }
+    }
+
+    func write(string: String, completion: (() -> Void)?) {
+        guard let active = lock.withLock({ opened ? task : nil }) else { return }
+        active.send(.string(string)) { [weak self] error in
+            if let error { self?.finish(active, error) } else { completion?() }
+        }
+    }
+
+    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask,
+                    didOpenWithProtocol protocol: String?) {
+        let current = lock.withLock {
+            guard task === webSocketTask else { return false }
+            opened = true
+            return true
+        }
+        guard current else { return }
+        onConnect?()
+        receive(webSocketTask)
+    }
+
+    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask,
+                    didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
+        finish(webSocketTask, nil)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let task = task as? URLSessionWebSocketTask else { return }
+        finish(task, error)
+    }
+
+    private func receive(_ active: URLSessionWebSocketTask) {
+        active.receive { [weak self] result in
+            guard let self, self.lock.withLock({ self.task === active }) else { return }
+            switch result {
+            case .success(let message):
+                if case .string(let text) = message { onText?(text) }
+                receive(active)
+            case .failure(let error):
+                finish(active, error)
+            }
+        }
+    }
+
+    private func detach(_ ended: URLSessionWebSocketTask) -> Bool {
+        lock.withLock {
+            guard task === ended else { return false }
+            task = nil
+            opened = false
+            return true
+        }
+    }
+
+    private func finish(_ ended: URLSessionWebSocketTask, _ error: Error?) {
+        guard detach(ended) else { return }
+        ended.cancel()
+        queue.addOperation { self.onDisconnect?(error) }
+    }
+}
 
 private struct RelaySocketFactory: WebSocketFactory {
-    func create(with url: URL) -> WebSocketConnecting {
-        let socket = WebSocket(url: url)
-        socket.callbackQueue = DispatchQueue(label: "com.swapper.ios.relay", qos: .utility)
-        return socket
-    }
+    func create(with url: URL) -> WebSocketConnecting { RelaySocket(url: url) }
 }
 
 struct RelayCrypto: CryptoProvider {
