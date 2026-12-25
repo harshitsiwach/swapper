@@ -1,7 +1,17 @@
 ```json
 {
+  "debug": {
+    "issues_resolved": [
+      {
+        "error": "Wallet choices disappeared on mobile or when cancelling WalletConnect",
+        "cause": "No injected wallet was present, or Escape closed both the SDK picker and the reopened dialog.",
+        "fix": "Keep alternatives visible, consume Escape once and restore only the selected provider or matching read session. Test with tools/external-wallet-smoke.mjs through npm run test:pwa."
+      }
+    ],
+    "last_debug_session": "2026-12-23T23:14:28Z"
+  },
   "review": {
-    "scope": "Local production web server, Chromium and WebKit, live health and quotes only. Standalone display is simulated; no live settlement.",
+    "scope": "Local production web server, Chromium and WebKit, public health, quotes and market data. Standalone display is simulated; no live settlement.",
     "security_score": "B",
     "quality_score": "B",
     "ready_for_mainnet": false,
@@ -30,11 +40,24 @@
 ```
 
 Use `web` for React/Vite, `iphone` for SwiftUI and `android` for Compose.
-Run `npm test`, `npm run build`, `npm run test:swappy`, `npm run test:pwa`
-and `npm run test:privy`. Browser suites use fixtures in Chromium and WebKit. The PWA suite
-includes the workspace checks. Live smoke checks stop at quotes or health,
-never orders or deposits. Keep public Privy and Reown IDs in local or CI build
-settings. The browser does not read a Rift API key or a Privy secret.
+Run `npm test`, `npm run build`, `npm run test:swappy`, `npm run test:perps`,
+`npm run test:pwa` and `npm run test:privy`. Browser suites use fixtures in
+Chromium and WebKit. The PWA suite includes the workspace checks. Live smoke
+checks stop at public reads, quotes or health, never orders or deposits.
+Keep public Privy and Reown IDs in local or CI build settings. The browser
+does not read a Rift API key or a Privy secret.
+
+`/strategies` and `/agents` share a local library of up to 12 copies.
+Use only post-copy observations. An undated copy needs an explicit start.
+Spot refreshes after the first price only mark holdings. Keep the dashboard
+and research independent of wallet restoration and the swap draft.
+
+`/perps` starts in Paper. `/autopilot` and SWAPPY1 previews have no wallet
+authority. Keep the two virtual ledgers separate. Testnet and Live use
+individually reviewed Privy Ethereum HyperCore actions. Never retry a
+submission; reconcile the original ID. Keep `SWAPPER_PERPS_LIVE_ORIGIN`
+unset locally and `/perps-release` outside the service worker. See README
+for the corresponding native build gates and outstanding device checks.
 
 Lazy-load Privy only on selection or restoring an opted-in session. Email
 sign-in connects the user's primary embedded EVM and Solana wallets. It never

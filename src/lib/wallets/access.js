@@ -8,6 +8,27 @@ export const readPermissions = { methods: reads, optionalMethods: reads, events,
 const send = 'eth_sendTransaction';
 const mismatch = 'Wallet permission changed. Check the account and network, then request access again.';
 
+// Closing the SDK modal does not cancel a proposal at the relay. Match the
+// displayed pairing, then remember only its settled read topic, never the URI.
+export async function pairReadSession(provider, chainId, signal) {
+  signal?.throwIfAborted();
+  let pairing;
+  const shown = uri => { pairing = /^wc:([a-f0-9]{64})@2\?/i.exec(uri)?.[1]; };
+  const close = () => provider.modal?.close();
+  provider.once('display_uri', shown);
+  signal?.addEventListener('abort', close, { once: true });
+  try {
+    await provider.connect({ chains: [chainId] });
+    signal?.throwIfAborted();
+    const session = provider.session;
+    if (!pairing || session?.pairingTopic !== pairing || !session.topic) throw new Error(mismatch);
+    return session.topic;
+  } finally {
+    provider.removeListener('display_uri', shown);
+    signal?.removeEventListener('abort', close);
+  }
+}
+
 function approved(session, network, address, methods) {
   if (!session?.topic?.trim() || !Number.isFinite(session.expiry) || session.expiry * 1000 <= Date.now()) return false;
   const account = `${network}:${address}`.toLowerCase();

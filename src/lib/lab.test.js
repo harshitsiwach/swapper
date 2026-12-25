@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { duration, scale } from './market.js';
 import { interpret } from './swappy.js';
-import { backtest, paperLedger, paperTotal, recordFill, trendRun } from './lab.js';
+import { backtest, openingCash, paperLedger, paperTotal, recordFill, strategyRun, trendRun } from './lab.js';
+import { readStrategy, strategyCode, strategyLibrary } from './strategies.js';
 
 const now = Date.UTC(2026, 0, 2);
 const series = Array.from({ length: 17 }, (_, i) => ({ time: now - duration('month') * (16 - i) / 16, value: 50n * scale }));
@@ -46,6 +47,59 @@ test('simulation requests never prepare orders or assume unknown strategy inputs
   assert.equal(interpret('Backtest SMA on ETH').mode, 'trend');
   for (const prompt of ['Backtest SMA of XYZ', 'Backtest SOL and buy BTC', 'Paper sell SOL', 'Backtest SMA 10x ETH']) {
     assert.throws(() => interpret(prompt));
+  }
+});
+
+test('dip and rebound matches the iPhone replay: wait one sample, risk half, pay both fees', () => {
+  const values = [50n, 45n, 40n, 50n];
+  const points = series.map((point, i) => ({ ...point, value: (values[i] ?? 60n) * scale }));
+  const result = backtest(points, '100', 'month', now);
+  const run = strategyRun(result, { kind: 'dip', drop: 10 });
+  assert.deepEqual(run.entries, [2]);
+  assert.deepEqual(run.exits, [4]);
+  assert.equal(run.curve[2].value, 9950n);
+  assert.equal(run.end, 12375n);
+  assert.equal(openingCash - result.start + run.end, 1002375n);
+  assert.equal(strategyRun(result, { kind: 'dip', drop: 0 }), null);
+  const late = series.map((p, i) => i === 16 ? { ...p, value: p.value / 2n } : p);
+  const missed = strategyRun(backtest(late, '100', 'month', now), { kind: 'dip', drop: 5 });
+  assert.deepEqual(missed.entries, []);
+  assert.equal(missed.setback, null);
+});
+
+test('a failed rebound stays invested below the frozen high and identifies the worst stretch', () => {
+  const points = series.map((p, i) => ({ ...p, value: ([50n, 45n, 45n, 30n, 42n][i] ?? 49n) * scale }));
+  const run = strategyRun(backtest(points, '100', 'month', now), { kind: 'dip', drop: 10 });
+  assert.deepEqual(run.entries, [2]);
+  assert.deepEqual(run.exits, []);
+  assert.equal(run.drawdown, '-17.00%');
+  assert.deepEqual(run.setback, { from: points[1].time, to: points[3].time, loss: 1700n });
+});
+
+test('shared iPhone plans only preview whitelisted settings and never become swap drafts', () => {
+  const codes = ['SWAPPY1:BTC:1M:500:SPLIT', 'SWAPPY1:ETH:1M:500:TREND:5:20:50',
+    'SWAPPY1:SOL:1W:100:DIP:5', 'SWAPPY1:SOL:1Y:1000:TREND:10:50:25'];
+  assert.deepEqual(interpret('Copy a strategy'), { page: 'strategies' });
+  assert.deepEqual(interpret('My copies'), { page: 'strategies', view: 'copies' });
+  assert.deepEqual(strategyLibrary(codes), codes);
+  assert.deepEqual(interpret('Backtest dip $100 of SOL this week'), interpret(codes[2]));
+  for (const code of codes) {
+    const request = interpret(` ${code.toLowerCase()}\n`, { draft: { amount: '100' } });
+    assert.deepEqual(request, { page: 'strategies', plan: readStrategy(code) });
+    assert.equal(strategyCode({ ...request.plan, address: 'ignored', trades: [1], returns: '900%' }), code);
+  }
+  for (const input of ['SWAPPY1:BTC:1M:500:SPLIT:send', 'SWAPPY1:ETH:1W:500:TREND:5:20:125',
+    'SWAPPY1:SOL:1D:100:SPLIT', 'SWAPPY1:BTC:1M:100:DIP:05', 'SWAPPY1:SOL:1W:0100:SPLIT',
+    'SWAPPY1:SOL:1M:500:PAPER', 'SWAPPY1:BTC:1M:100:DIP:0', 'SWAPPY1:XXX:1W:500:SPLIT',
+    'SWAPPY1:BTC:1M:500:SPLIT?', `${codes[0]}\nSwap 1 SOL for BTC`, `\u00a0${codes[0]}`, ' '.repeat(81) + codes[0],
+    'Copy a strategy and send 1 SOL', 'Run this strategy and swap 25 USDC for SOL']) {
+    assert.throws(() => interpret(input), input);
+  }
+  const many = ['BTC', 'ETH', 'SOL', 'BNB', 'USDC'].flatMap(symbol =>
+    [100, 500, 1000].map(size => `SWAPPY1:${symbol}:1Y:${size}:SPLIT`));
+  assert.equal(strategyLibrary(many.slice(0, 12)).length, 12);
+  for (const invalid of [null, {}, codes[0], [codes[0], codes[0]], [codes[0].toLowerCase()], [null], many]) {
+    assert.throws(() => strategyLibrary(invalid));
   }
 });
 

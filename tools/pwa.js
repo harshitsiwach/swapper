@@ -25,8 +25,12 @@ export function buildAppShell() {
         for (const name of chunk.viteMetadata.importedCss) paths.add(name);
         for (const name of chunk.viteMetadata.importedAssets) paths.add(name);
       }
+      // Sharing a component with a lazy screen can leave the entry chunk
+      // without a facadeModuleId. Match the source, not a hashed filename.
+      const offlineScreen = id => id?.endsWith('/swappy/Swappy.jsx') || id?.endsWith('/perps/Perps.jsx');
       for (const chunk of Object.values(bundle)) {
-        if (chunk.type === 'chunk' && (chunk.isEntry || chunk.facadeModuleId?.endsWith('/swappy/Swappy.jsx'))) {
+        if (chunk.type === 'chunk' && (chunk.isEntry || offlineScreen(chunk.facadeModuleId) ||
+            chunk.moduleIds.some(offlineScreen))) {
           include(chunk);
         }
         if (chunk.fileName.endsWith('.woff2')) paths.add(chunk.fileName);

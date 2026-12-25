@@ -1,3 +1,4 @@
+import { createStore } from 'mipd';
 import {
   createClient, custom, encodeFunctionData, formatUnits, erc20Abi, getAddress, toHex,
 } from 'viem';
@@ -6,12 +7,37 @@ import { getEvmChain, getPublicClient, EVM_CHAINS } from '../chains.js';
 import { depositModeFor, isNativeAsset, sameAssetId } from '../assets.js';
 import { decimalToBaseUnits } from '../amount.js';
 import { withTimeout } from '../payment.js';
-import { canReadAccount, readPermissions, requestDepositAccess } from './access.js';
+import { canReadAccount, pairReadSession, readPermissions, requestDepositAccess } from './access.js';
 import { readJSON, STORAGE_KEYS, writeJSON } from '../store.js';
 
-export function getInjectedProvider() {
+let extensions;
+
+// EIP-6963 is opt-in here. Neither loading the page nor opening Wallets
+// should probe extensions. Names are display text, never URLs or permissions.
+export function browserEvmWallets() {
+  if (typeof window === 'undefined') return [];
+  extensions ??= createStore();
+  const choices = new Map();
+  for (const { info, provider } of extensions.getProviders()) {
+    if (typeof provider?.request !== 'function' || typeof info?.name !== 'string' ||
+        typeof info.rdns !== 'string' || info.rdns.length > 253 || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(info.rdns)) continue;
+    const id = `injected:${info.rdns.toLowerCase()}`;
+    // Never silently choose between two providers claiming the same ID.
+    if (choices.has(id) && choices.get(id)?.provider !== provider) choices.set(id, null);
+    else choices.set(id, { id, name: info.name.trim().slice(0, 48) || info.rdns, provider });
+  }
+  if (choices.size) return [...choices.values()].filter(Boolean);
+  const provider = getInjectedProvider();
+  return provider ? [{ id: 'injected', name: 'Browser wallet', provider }] : [];
+}
+
+export function getInjectedProvider(connection = 'injected') {
   if (typeof window === 'undefined') return null;
-  return window.ethereum ?? null;
+  if (connection === 'injected') {
+    const provider = window.ethereum;
+    return typeof provider?.request === 'function' ? provider : null;
+  }
+  return browserEvmWallets().find(wallet => wallet.id === connection)?.provider ?? null;
 }
 
 /* ---------- WalletConnect (mobile / no injected wallet) ----------
@@ -81,14 +107,16 @@ async function getWalletConnectProvider() {
   return wcProviderPromise;
 }
 
-export const NO_WALLET_MESSAGE =
-  'No EVM wallet is available here. Use a wallet browser or choose an external wallet after reviewing the order.';
+export const NO_WALLET_MESSAGE = 'No EVM wallet found in this browser. Open Wallets and choose another connection.';
 
 async function activeEvmProvider() {
   const previous = readJSON(STORAGE_KEYS.evmConnection);
-  if (previous === 'off') return null;
-  if (previous === 'walletconnect') return getWalletConnectProvider();
-  return getInjectedProvider();
+  if (previous === 'off' || previous === 'walletconnect') return null;
+  if (typeof previous === 'string' && previous.startsWith('walletconnect:')) {
+    const provider = await getWalletConnectProvider();
+    return provider?.session && previous === `walletconnect:${provider.session.topic}` ? provider : null;
+  }
+  return getInjectedProvider(previous);
 }
 
 export async function disconnectEvm(wallet) {
@@ -98,51 +126,68 @@ export async function disconnectEvm(wallet) {
   if (wallet?.walletConnect && wcProvider?.session) await wcProvider.disconnect();
 }
 
-async function ensureChain(walletClient, chain) {
+async function ensureChain(walletClient, chain, signal) {
   if (await getChainId(walletClient) === chain.id) return;
+  signal?.throwIfAborted();
   try {
     await switchChain(walletClient, { id: chain.id });
   } catch (error) {
     if (error.code !== 4902 && error.cause?.code !== 4902) throw error;
+    signal?.throwIfAborted();
     await addChain(walletClient, { chain });
+    signal?.throwIfAborted();
     await switchChain(walletClient, { id: chain.id });
   }
   if (await getChainId(walletClient) !== chain.id) throw new Error(`Switch your wallet to ${chain.name}.`);
 }
 
 // Selecting an account does not authorize a transaction.
-export async function connectEvm(riftChain, connection) {
+export async function connectEvm(riftChain, connection, expectedProvider, signal) {
   const chain = getEvmChain(riftChain);
   if (!chain) throw new Error(`Swapper doesn't know the EVM chain "${riftChain}" yet.`);
   const useRelay = connection === 'walletconnect' || (!connection && !getInjectedProvider());
-  const provider = useRelay ? await getWalletConnectProvider() : getInjectedProvider();
-  if (!provider) throw new Error(NO_WALLET_MESSAGE);
+  const provider = useRelay ? await getWalletConnectProvider() : getInjectedProvider(connection);
+  signal?.throwIfAborted();
+  if (!provider || (expectedProvider && provider !== expectedProvider)) throw new Error(NO_WALLET_MESSAGE);
+  let requested;
   if (provider === wcProvider) {
-    if (!provider.session) await provider.connect({ chains: [chain.id] });
+    if (provider.session && (readJSON(STORAGE_KEYS.evmConnection) !== `walletconnect:${provider.session.topic}` ||
+        !canReadAccount(provider, provider.accounts?.[0], chain.id))) {
+      await provider.disconnect();
+    }
+    const topic = provider.session?.topic ?? await pairReadSession(provider, chain.id, signal);
+    connection = `walletconnect:${topic}`;
   } else {
     const walletClient = createClient({ chain, transport: custom(provider, { retryCount: 0 }) });
-    await requestAddresses(walletClient);
-    await ensureChain(walletClient, chain);
+    [requested] = await requestAddresses(walletClient);
+    signal?.throwIfAborted();
+    if (!requested || provider !== getInjectedProvider(connection)) throw new Error(NO_WALLET_MESSAGE);
+    await ensureChain(walletClient, chain, signal);
   }
-  const selected = await readAccount(provider);
+  signal?.throwIfAborted();
+  const selected = await readAccount(provider, connection);
+  signal?.throwIfAborted();
   if (!selected) {
     if (provider === wcProvider && provider.session) await provider.disconnect();
     throw new Error(`No read-only account was approved. Reconnect on ${chain.name}.`);
   }
-  if (!selected.walletConnect && selected.chainId !== chain.id) throw new Error(`Select an approved account on ${chain.name}.`);
+  if (selected.chainId !== chain.id || (requested && getAddress(requested) !== selected.address)) {
+    throw new Error(`Select an approved account on ${chain.name}.`);
+  }
   return selected;
 }
 
 export async function silentEvmWallet() {
   // An injected extension alone is not consent to read an account or its balances.
   const previous = readJSON(STORAGE_KEYS.evmConnection);
-  if (previous !== 'injected' && previous !== 'walletconnect') return null;
+  if (previous !== 'injected' && !(typeof previous === 'string' &&
+      (previous.startsWith('injected:') || previous.startsWith('walletconnect:')))) return null;
   try {
-    return await readAccount(await activeEvmProvider());
+    return await readAccount(await activeEvmProvider(), previous);
   } catch { return null; }
 }
 
-async function readAccount(provider) {
+async function readAccount(provider, connection) {
   try {
     if (!provider || (provider === wcProvider && !provider.session)) return null;
     const [account] = await provider.request({ method: 'eth_accounts' });
@@ -150,8 +195,12 @@ async function readAccount(provider) {
     const address = getAddress(account);
     const chainId = normalizeChainId(await provider.request({ method: 'eth_chainId' }));
     const walletConnect = provider === wcProvider;
-    if (!chainId || (walletConnect ? !canReadAccount(provider, address, chainId) : provider !== getInjectedProvider())) return null;
-    return { address, chainId, walletConnect, provider };
+    if (!chainId || (walletConnect ?
+      connection !== `walletconnect:${provider.session?.topic}` || !canReadAccount(provider, address, chainId) :
+      provider !== getInjectedProvider(connection))) return null;
+    const providerName = connection?.startsWith('injected:') ?
+      browserEvmWallets().find(wallet => wallet.id === connection)?.name : undefined;
+    return { address, chainId, walletConnect, provider, connection, providerName };
   } catch {
     return null;
   }
@@ -159,6 +208,7 @@ async function readAccount(provider) {
 
 export async function allowEvmDeposit(asset, account, order, signal) {
   const { tx } = await withTimeout(depositTransfer(asset, account, order), 15000);
+  if (!wcProvider || await activeEvmProvider() !== wcProvider) throw new Error('Reconnect WalletConnect before reviewing.');
   return requestDepositAccess(wcProvider, order, tx, signal);
 }
 

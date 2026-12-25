@@ -1,11 +1,11 @@
-import { duration, money, percent, round } from './market.js';
-import { symbols } from './swappy.js';
+import { duration, money, percent, round, symbols } from './market.js';
 
 export const sizes = { 100: '$100', 500: '$500', 1000: '$1,000' };
 export const windows = { week: '1W', month: '1M', year: '1Y' };
 export const fastOptions = [2, 5, 10];
 export const slowOptions = [12, 20, 50];
 export const allocations = [25, 50, 100];
+export const drops = [3, 5, 10];
 export const paperKey = 'swapper-paper-v1';
 export const openingCash = 1000000n;
 export const fee = 50n;
@@ -16,8 +16,9 @@ const mark = (units, price) => round(units * price, unitsPerCent);
 const validSize = v => typeof v === 'string' && Object.hasOwn(sizes, v);
 export const change = (value, start) => percent(value - start, start, true);
 
-function simulate(points, start, decision) {
+export function simulate(points, start, decision) {
   let cash = start, position = 0n, peak = start, worst = start, worstPeak = start, invested = 0;
+  let peakTime = points[0].time, setback = null;
   const entries = [], exits = [];
   const curve = points.map(({ time, value }, i) => {
     const ticket = decision(i, time, cash, !!position, entries.length);
@@ -38,12 +39,16 @@ function simulate(points, start, decision) {
     }
     if (position && i + 1 < points.length) invested += points[i + 1].time - time;
     const equity = cash + mark(position, value);
-    if (equity > peak) peak = equity;
-    if (equity * worstPeak < worst * peak) { worst = equity; worstPeak = peak; }
+    if (equity >= peak) { peak = equity; peakTime = time; }
+    if (equity * worstPeak < worst * peak) {
+      worst = equity;
+      worstPeak = peak;
+      setback = { from: peakTime, to: time, loss: peak - equity };
+    }
     return { time, value: equity };
   });
-  const exposure = percent(BigInt(invested), BigInt(points.at(-1).time - points[0].time));
-  return { curve, entries, exits, exposure, end: curve.at(-1).value, drawdown: change(worst, worstPeak) };
+  const exposure = points.length === 1 ? '--' : percent(BigInt(invested), BigInt(points.at(-1).time - points[0].time));
+  return { curve, entries, exits, exposure, end: curve.at(-1).value, drawdown: change(worst, worstPeak), setback };
 }
 
 export function backtest(points, dollars, period, now) {
@@ -60,9 +65,12 @@ export function backtest(points, dollars, period, now) {
   return { points, start, once: plan(1), split: plan(4) };
 }
 
-export function trendRun({ points, start }, { fast, slow, allocation }) {
-  if (!fastOptions.includes(fast) || !slowOptions.includes(slow) || !allocations.includes(allocation) ||
-      points.length <= slow) return null;
+export const validTrend = ({ fast, slow, allocation }) =>
+  fastOptions.includes(fast) && slowOptions.includes(slow) && allocations.includes(allocation);
+
+export function trendRun({ points, start }, rule) {
+  if (!validTrend(rule) || points.length <= rule.slow) return null;
+  const { fast, slow, allocation } = rule;
   const sums = [0n];
   for (const p of points) sums.push(sums.at(-1) + p.value);
   return simulate(points, start, (i, time, cash, held) => {
@@ -74,12 +82,33 @@ export function trendRun({ points, start }, { fast, slow, allocation }) {
   });
 }
 
-export function lesson(result, other, trend) {
+export function strategyRun(result, rule) {
+  if (rule.kind === 'split') return result.split;
+  if (rule.kind === 'trend') return trendRun(result, rule);
+  if (rule.kind !== 'dip' || !drops.includes(rule.drop)) return null;
+  const { points, start } = result;
+  let high = points[0].value;
+  return simulate(points, start, (i, time, cash, held) => {
+    if (!i) return 0n;
+    // Freeze the pre-dip high until recovery. Both signals fill one observation later.
+    const previous = points[i - 1].value;
+    if (held) {
+      if (previous < high) return 0n;
+      high = previous;
+      return 'exit';
+    }
+    if (previous > high) high = previous;
+    return previous * 100n <= high * BigInt(100 - rule.drop) ? cash / 2n : 0n;
+  });
+}
+
+export function lesson(result, other, kind) {
+  if (!other.entries.length) return 'No trade triggered in this window. The whole budget stayed in cash.';
   const gap = result.once.end - other.end;
-  const winner = gap > 0n ? 'Buying once' : trend ? 'The moving average' : 'Four buys';
+  const winner = gap > 0n ? 'Buying once' : { trend: 'The moving average', split: 'Four buys', dip: 'Dip and rebound' }[kind];
   const lead = gap ? `${winner} ended ${money(gap > 0n ? gap : -gap)} ahead.` : 'The two plans finished even.';
-  return `${lead} ${trend ? `The rule held the coin for ${other.exposure} of the period. Time in cash can miss rebounds.`
-    : 'Splitting the budget delayed exposure and cost $1.50 more.'}`;
+  return `${lead} ${kind === 'split' ? 'Splitting the budget delayed exposure and cost $1.50 more.'
+    : `The rule held the coin for ${other.exposure} of the period. Time in cash can miss rebounds.`}`;
 }
 
 function validPrice(v) {

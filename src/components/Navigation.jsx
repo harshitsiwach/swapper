@@ -4,6 +4,7 @@ import { Achievements, XpHud } from './XpHud.jsx';
 
 const tabs = [
   ['swap', 'Swap', 'M3 7h17l-4-4m5 14H4l4 4M20 7l-4 4M4 17l4-4'],
+  ['perps', 'Perps', 'M7 3v5m0 8v5M4 8h6v8H4zM17 2v3m0 8v6m-3-14h6v8h-6z'],
   ['activity', 'Activity', 'M3 10a9 9 0 1 1 2 8M3 4v6h6m3-3v6l3 2'],
   ['portfolio', 'Portfolio', 'M10 3a9 9 0 1 0 11 11H10V3Zm4 0v7h7a9 9 0 0 0-7-7Z'],
   ['boards', 'Markets', 'M3 3v18h18M6 15l5-6 4 3 6-8m-5 0h5v5'],
@@ -11,10 +12,10 @@ const tabs = [
 ];
 
 export function Navigation({ route, swappyLink, showSwappy, active, busy, alertCount, onSwap }) {
-  const current = showSwappy || route === '#activity' ? route : '#swap';
+  const current = route === '#autopilot' ? '#perps' : showSwappy || route === '#activity' || route === '#perps' ? route : '#swap';
   function follow(event) {
     if (busy) event.preventDefault();
-    else if (event.currentTarget.hash === current) {
+    else if (event.currentTarget.hash === current && route !== '#autopilot') {
       event.preventDefault();
       if (current === '#swap') onSwap();
       window.scrollTo(0, 0);

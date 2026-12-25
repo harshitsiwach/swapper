@@ -110,6 +110,13 @@ export function createSwapperServer(upstream = fetch) {
         return res.end();
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end();
+      if (req.url === '/perps-release') {
+        // Only the explicitly released HTTPS host, never Vite or a cached shell.
+        const origin = `https://${req.headers.host}`;
+        const released = process.env.SWAPPER_PERPS_LIVE_ORIGIN === origin;
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify({ origin: released ? origin : null }));
+      }
       if (launchPaths.includes(req.url.split('?')[0])) req.url = '/index.html';
       assets(req, res);
     }, upstream);

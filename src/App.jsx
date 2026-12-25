@@ -25,7 +25,7 @@ import { XP_AWARDS, deliveredXpFor, computeStats, evaluateAchievements } from '.
 import { getEvmChain } from './lib/chains.js';
 import { destinationHint } from './lib/addresses.js';
 import { connectEvm, disconnectEvm, silentEvmWallet, fetchEvmBalance, onWalletProviderChanged, NO_WALLET_MESSAGE } from './lib/wallets/evm.js';
-import { connectSolana, fetchSolanaBalance, NO_SOLANA_WALLET } from './lib/wallets/solana-provider.js';
+import { connectSolana, silentSolanaWallet, fetchSolanaBalance, NO_SOLANA_WALLET } from './lib/wallets/solana-provider.js';
 import { TokenBadge, NetworkBadge } from './components/Icon.jsx';
 import { AssetPicker } from './components/AssetPicker.jsx';
 import { QuoteCard } from './components/QuoteCard.jsx';
@@ -33,6 +33,7 @@ import { ReviewModal } from './components/ReviewModal.jsx';
 import { DepositPanel } from './components/DepositPanel.jsx';
 import { QuestTracker, HistoryList } from './components/QuestTracker.jsx';
 import { FirstSwap, Navigation, Progress } from './components/Navigation.jsx';
+import { ReplayIntro } from './components/guide/SwapGuide.jsx';
 import { PairShortcuts } from './components/PairShortcuts.jsx';
 import { Wallets } from './components/Wallets.jsx';
 import { usePrivyWallets } from './components/usePrivyWallets.jsx';
@@ -40,6 +41,9 @@ import { usePrivyWallets } from './components/usePrivyWallets.jsx';
 const Swappy = React.lazy(() => import('./components/swappy/Swappy.jsx').catch(() => ({
   default: () => <p className="info-strip" role="alert">Swappy could not load. Reconnect and reopen Swapper.
     {' '}<a href="#swap">Return to your swap</a></p>,
+})));
+const Perps = React.lazy(() => import('./components/perps/Perps.jsx').catch(() => ({
+  default: () => <p className="info-strip" role="alert">Reconnect and reload to open Perps. <a href="#swap">Back to swap</a></p>,
 })));
 function pseudoAsset(id) {
   const parsed = parseAssetId(id);
@@ -84,10 +88,12 @@ export default function App() {
   const reduced = useReducedMotion();
   const [route, setRoute] = useState(currentRoute);
   const workspace = workspaceLinks.get(route);
+  const perps = route === '#perps' || route === '#autopilot';
+  const [trading, setTrading] = useState(false);
   const [visit, setVisit] = useState(0);
   const activity = route === '#activity';
   const walletRoute = route === '#wallets';
-  const [swapStarted, setSwapStarted] = useState(!workspace);
+  const [swapStarted, setSwapStarted] = useState(!workspace && !perps);
   const swappyLink = useRef(null);
   useEffect(() => {
     checkReminder();
@@ -138,11 +144,12 @@ export default function App() {
   const [walletSheet, setWalletSheet] = useState(null);
   const [walletError, setWalletError] = useState('');
   const [externalConnecting, setConnecting] = useState(false);
-  const privy = usePrivyWallets(online, walletRevision, setWalletError);
+  const restoreSession = !perps && (!workspace || workspace === 'portfolio');
+  const privy = usePrivyWallets(online && restoreSession, walletRevision, setWalletError);
   const connecting = externalConnecting || privy.busy;
   const evmWallet = privy.active ? privy.pair?.evm : evmConnection?.address ? evmConnection : null;
   const solanaWallet = privy.active ? privy.pair?.solana : solanaConnection?.address ? solanaConnection : null;
-  const connectionPending = useRef(false);
+  const connectionPending = useRef(null);
   const [balance, setBalance] = useState(null); // { value, assetId, loading }
   const [balanceRetry, setBalanceRetry] = useState(0);
   const [hideBalances, setHideBalances] = useState(() => readJSON(STORAGE_KEYS.hideBalances, true) !== false);
@@ -160,10 +167,10 @@ export default function App() {
   const [depositBusy, setDepositBusy] = useState(false);
   const [toasts, setToasts] = useState([]);
 
-  const busy = depositBusy || creatingOrder || connecting;
+  const busy = depositBusy || creatingOrder || connecting || trading;
   const showSwappy = !!workspace && !busy;
   const [foreground, setForeground] = useState(() => !document.hidden);
-  const paused = showSwappy || !foreground || !online;
+  const paused = perps || showSwappy || !foreground || !online;
   const reviewing = !!reviewedId && reviewedId === quote?.id;
   const pauseReads = paused || reviewing || walletRoute || privy.busy;
   const monitor = useAlerts(online && foreground && !busy && !reviewing);
@@ -182,7 +189,7 @@ export default function App() {
       setWalletSheet(null);
       setDepositOpen(false);
       if (workspaceLinks.has(hash)) setVisit(n => n + 1);
-      else {
+      else if (hash !== '#perps' && hash !== '#autopilot') {
         setSwapStarted(true);
         if (hash === '#activity') quoteRequest.current?.abort();
         if (hash === '#swap') swappyLink.current?.focus({ preventScroll: true });
@@ -377,9 +384,7 @@ export default function App() {
       setter(old => old?.provider === next?.provider && old?.address === next?.address && old?.chainId === next?.chainId &&
         old?.walletConnect === next?.walletConnect && old?.providerName === next?.providerName ? old : next);
     };
-    const sol = readJSON(STORAGE_KEYS.solanaConnection) === 'solana' ?
-      connectSolana(true).catch(() => null) : Promise.resolve(null);
-    Promise.all([silentEvmWallet().then(restore(setEvmWallet)), sol.then(restore(setSolanaWallet))])
+    Promise.all([silentEvmWallet().then(restore(setEvmWallet)), silentSolanaWallet().then(restore(setSolanaWallet))])
       .then(() => { if (active) restoredVersion.current = providerVersion; });
     return () => { active = false; };
   }, [paused, providerVersion, connecting, privy.active]);
@@ -399,7 +404,7 @@ export default function App() {
     }
   }
 
-  async function connectWallet(kind, chain) {
+  async function connectWallet(kind, chain, expectedProvider) {
     if (connectionPending.current || !navigator.onLine || document.hidden || busy) return;
     closeWallets();
     setWalletError('');
@@ -408,25 +413,48 @@ export default function App() {
       return;
     }
     if (privy.active) return;
-    connectionPending.current = true;
+    const controller = new AbortController();
+    connectionPending.current = controller;
+    const { signal } = controller;
+    const stopped = new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+    const deadline = Date.now() + 120000;
+    const timer = setTimeout(() => controller.abort(new DOMException('Wallet timed out', 'TimeoutError')), 120000);
+    function cancelOnEscape(event) {
+      if (event.key !== 'Escape') return;
+      // Otherwise the same key that closes Reown also dismisses the newly reopened Wallets dialog.
+      event.preventDefault();
+      controller.abort();
+    }
+    window.addEventListener('keydown', cancelOnEscape);
     setConnecting(true);
     try {
-      const sol = kind === 'solana';
-      const wallet = await withTimeout(sol ? connectSolana() : connectEvm(chain, kind), 120000);
-      writeJSON(sol ? STORAGE_KEYS.solanaConnection : STORAGE_KEYS.evmConnection, kind);
+      const sol = chain === 'solana';
+      const request = sol ? connectSolana(kind, expectedProvider) : connectEvm(chain, kind, expectedProvider, signal);
+      const wallet = await Promise.race([request, stopped]);
+      // Mobile browsers can suspend timers while the wallet is in front.
+      if (Date.now() >= deadline) throw new DOMException('Wallet timed out', 'TimeoutError');
+      signal.throwIfAborted();
+      writeJSON(sol ? STORAGE_KEYS.solanaConnection : STORAGE_KEYS.evmConnection, sol ? kind : wallet.connection);
       if (sol) setSolanaWallet(wallet);
       else setEvmWallet(wallet);
       addToast({ type: 'success', message: `${sol ? 'Solana' : 'EVM'} wallet connected. No deposit approved.` });
     } catch (error) {
+      setWalletSheet(chain);
       if ([NO_WALLET_MESSAGE, NO_SOLANA_WALLET].includes(error?.message)) {
         setWalletError(error.message);
         return;
       }
-      const declined = [4001, 5000].includes(error?.code) || error?.cause?.code === 4001;
-      setWalletError(declined ? 'Connection declined. You can still get quotes or use an external wallet.' :
-        'Could not connect. Check the network, unlock your wallet and approve read access, or use an external wallet.');
+      const declined = [4001, 5000].includes(error?.code) || error?.cause?.code === 4001 ||
+        error?.name === 'AbortError' || error?.message === 'Connection request reset. Please try again.';
+      setWalletError(error?.name === 'TimeoutError' ? 'Connection timed out. Close any old prompt and try again.' :
+        declined ? 'Connection cancelled. Choose a wallet to try again.' :
+        'Could not verify the account and network. Unlock your wallet or choose a different one.');
     } finally {
-      connectionPending.current = false;
+      window.removeEventListener('keydown', cancelOnEscape);
+      clearTimeout(timer);
+      connectionPending.current = null;
       setConnecting(false);
     }
   }
@@ -838,12 +866,19 @@ export default function App() {
       {privy.element}
       {privy.busy && <div className="info-strip" role="status">Checking your Privy wallets...{' '}
         <button type="button" className="btn-brutal btn-small" onClick={privy.cancel}>Stop waiting</button></div>}
+      {externalConnecting && <div className="info-strip" role="status">Waiting for your wallet. No deposit requested.{' '}
+        <button type="button" className="btn-brutal btn-small" onClick={() => connectionPending.current?.abort()}>Stop waiting</button></div>}
 
       {!online && <div className="info-strip offline" role="status">
         <strong>You're offline.</strong> Quotes, tracking and payments are paused. Check local history or
         {' '}<a href="#practice">practise with Swappy</a>. Nothing will be sent on reconnect.
       </div>}
-      {showSwappy ? <React.Suspense fallback={<div className="panel" role="status">Opening Swappy...</div>}>
+      {perps ? <React.Suspense fallback={<div className="panel" role="status">Opening Perps...</div>}>
+        {activeOrder && <p className="swappy-paused" role="status">Swap tracking is paused. <a href="#swap">Resume in Swap</a></p>}
+        <Perps key={route} pilot={route === '#autopilot'} {...{ online, foreground, now, trading, setTrading, walletRevision, walletError }}
+          wallet={privy.pair?.evm} connecting={privy.busy || privy.restoring} disconnect={privy.disconnect}
+          connect={() => connectWallet('privy', 'ethereum')} />
+      </React.Suspense> : showSwappy ? <React.Suspense fallback={<div className="panel" role="status">Opening Swappy...</div>}>
         {activeOrder && <p className="swappy-paused" role="status">Order tracking is paused here. <a href="#swap">Return to Swap to resume tracking</a></p>}
         <Swappy key={visit} startPage={workspace} onTool={selectTool} onReview={applyDraft} quote={quoteLoading || !online ? null : quote} from={fromAsset} to={toAsset}
           now={now} portfolio={portfolio} online={online} monitor={monitor} />
@@ -967,7 +1002,7 @@ export default function App() {
               <button type="button" className="btn-brutal btn-small" onClick={() => setBalanceRetry(n => n + 1)}>Retry balance</button>}
             {!hideBalances && balance?.loading && <span role="status">Checking balance...</span>}
           </div>
-          {walletError && <p className="field-error" role="alert">{walletError}</p>}
+          {walletError && !walletSheet && !walletRoute && <p className="field-error" role="alert">{walletError}</p>}
 
           {storageWarning}
           <p className="safety-caption">Your wallet signs. Never share a recovery phrase or private key.</p>
@@ -1031,14 +1066,17 @@ export default function App() {
       </>}
 
       <footer className="app-footer">
-        <p className="footer-sticker-line">Swapper ★ Routed by Rift ★ No added Swapper fees</p>
-        <p className="fine-print">Check every network and address. Deposits are irreversible. XP stays on this device and has no monetary value.</p>
+        <p className="footer-sticker-line">{perps ? 'Swapper / Hyperliquid perpetuals' : 'Swapper ★ Routed by Rift ★ No added Swapper fees'}</p>
+        <p className="fine-print">{perps ? 'Leverage magnifies losses. Paper results do not predict live fills.' :
+          'Check every network and address. Deposits are irreversible. XP stays on this device and has no monetary value.'}</p>
         <a href="#help">Help &amp; support</a>
+        {route === '#swap' && <ReplayIntro disabled={busy} />}
       </footer>
 
       {/* ---------- modals ---------- */}
       {(walletSheet || walletRoute) && !showSwappy && !privy.busy && <Wallets chain={walletSheet ?? fromAsset.chain}
         evmWallet={evmWallet} solanaWallet={solanaWallet} online={online} connect={connectWallet}
+        canBrowse={!activeOrder && !historyError} error={walletError}
         restoring={privy.restoring} cancelRestore={privy.cancel}
         disconnect={disconnectWallet} onClose={closeWallets} />}
       {pickerTarget && !showSwappy && (

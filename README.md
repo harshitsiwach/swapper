@@ -29,12 +29,16 @@ include Ask Swappy. Preferences, boards and practice history stay on each device
 - **Portfolio, Markets and Alerts** — edit a watchlist, check supported
   holdings and set price or fee targets. Alerts check about once a minute
   while the app is open, visible and online. They are not background push.
+- **[Perps and Swappy Autopilot](#hyperliquid-perps-and-swappy-autopilot)** —
+  practise long and short trades or run a paper strategy on Hyperliquid
+  prices without signing in. Real-money trading is locked by default.
 - **Quest tracking** — orders move through `awaiting_deposit → funded →
   executing → delivered` on an animated level map, with local history,
   XP/levels, and achievement stickers. Everything game-related lives in
   your browser's localStorage — no accounts.
 - **Icons everywhere** — token, network, wallet, and venue icons from
-  [`@web3icons/react`](https://www.npmjs.com/package/@web3icons/react).
+  [`@web3icons/react`](https://www.npmjs.com/package/@web3icons/react)
+  plus a local sheet of perpetual market icons.
 
 ## Ask Swappy
 
@@ -48,6 +52,10 @@ swap** resumes them; it does not cancel an order or stop an on-chain payment.
 | `Which had the biggest dip?` | Compare the current selection. Incomplete prices prevent a ranking. |
 | `Show my daily brief` | See 24-hour price changes, drawdowns, news and a short lesson. |
 | `What if SOL drops 10%?` | Practice with offline prices, a $1 route cost and $0.50 of wallet gas. |
+| `Copy a strategy` | Compare Steady buys, Follow the trend and Dip and rebound using the same prices and virtual budget. |
+| `SWAPPY1:SOL:1W:100:DIP:5` | Preview a plan from web, iPhone or Android. Edit the rules, then choose **Copy strategy** to save. |
+| `Agent dashboard` | Compare each saved copy with buying once since the copy date. Inspect fees, drawdown and decisions. |
+| `Open perps` or `Swappy Autopilot` | Open the paper desk or the paper rule builder. Neither command selects a wallet mode. |
 | `Backtest SMA on SOL this month` | Compare a configurable moving average with buying once. Switch to Backtest to compare four scheduled purchases. |
 | `Paper buy $100 of SOL` | Open a simulation. Only **Record paper trade** changes the virtual ledger. |
 | `Research SOL this week` | Choose a comparison market. Download the displayed snapshot with citations, check times, missing sources and limits. |
@@ -63,7 +71,33 @@ falls back to cloud recognition and only fills the editor after review.
 Portfolio requires a separate **Check balances**. The price effect on today's
 units is not P&L.
 
-Strategy Lab starts paper trading with $10,000. Each simulated purchase or
+**Strategy Market** (`/strategies` or `/#strategies`) is a paper-only library,
+not a live leaderboard. **Review plan** compares each rule with buying once.
+The worst dip measures the largest percentage loss from a peak, even if the
+plan later recovered. **My copies** stores up to 12 plans in this browser.
+**Share code** exports only the market, window, budget and rule. Paste it
+into **Use a code** or Ask Swappy on any client. Prices and results
+aren't shared. You can manage copies offline; a replay needs price history.
+Copying never starts a bot, creates a subscription or affects the paper ledger.
+
+**Agent dashboard** (`/agents`) tracks each copy with its own virtual budget.
+Only Coinbase prices dated from the save onward count. **Track from today**
+starts an undated copy; changing a rule starts a new record for that copy.
+Offline, the dashboard shows saved checks. A fresh spot price can open a
+record. Subsequent spot checks value holdings without triggering trades.
+The chart needs two decision samples, at least 30 minutes (1W), two hours
+(1M) or one day (1Y) apart. Gaps can skip signals and scheduled buys.
+
+**Risk & decisions** separates realised and open P&L. Results include idle
+cash and $0.50 per simulated fill. Only profitable closed trades count as
+wins. Swappy Autopilot has a separate balance and journal. Viewing its
+last check does not start or resume the run.
+
+Each replay starts fresh with $10,000 of virtual cash. Returns apply to
+the selected budget, not the full balance. The dip rule spends half of
+available cash after a 3%, 5% or 10% drop, then sells on recovery to the
+previous high. Both dip and trend signals fill at the next sampled price.
+Strategy Lab's separate paper portfolio also starts at $10,000. Each simulated purchase or
 sale costs $0.50. Moving averages use earlier samples, not calendar days;
 the next observation is the first possible fill. Open holdings are valued
 without assuming a final sale. Missing prices leave gaps in the history;
@@ -82,6 +116,70 @@ pattern flags, not produce numbers or initiate actions. The experimental
 For swaps, specify which asset to **send**. `Swap SOL for 0.01 BTC` is
 ambiguous; `How much SOL would I get for 0.01 BTC?` specifies the input.
 
+## Hyperliquid Perps and Swappy Autopilot
+
+Open `/perps` for **Paper** or `/autopilot` for **Swappy Autopilot**.
+These use public Hyperliquid USDC perpetual markets, not Rift swaps, spot
+transfers or the Coinbase Strategy Lab ledger. Swap tracking pauses while
+the desk is open. Return to Swap to resume it.
+
+**Market icons:** Choose **All markets** and search by symbol. The ticker
+stays visible, including prefixes such as `k` in `kPEPE`. The PWA caches
+one local image, never prices. Unknown symbols show initials. Icons do
+not identify deposit assets, set exchange IDs or grant trading access.
+
+| Mode | Web/PWA, Android and iPhone |
+| --- | --- |
+| Paper | No login. Start with $10,000 virtual cash. Review a long, short or close with isolated margin. |
+| Autopilot | Paper only. Backtest or run one long strategy with its own budget, stops and decision journal. |
+| Testnet | Separate Hyperliquid network and test funds. Requires Privy and a funded testnet account, not paper cash. |
+| Live | Real funds. Locked locally on every platform. No automatic promotion from paper or testnet. |
+
+**Try a plan:** choose **Write a plan or paste a code**, enter
+`Watch SOL with $500. Buy a 5% dip. Stop if I lose $50.` or
+`SWAPPY1:SOL:1W:100:DIP:5`, then **Fill in settings**. A code imports only
+the market, window, budget and rule. It resets leverage to 1x, the loss
+threshold to 10% and take profit to Off. Extra instructions are rejected.
+Check the replay and settings, then **Review paper run** and **Start paper
+Autopilot**. A preview or replay never starts a run.
+
+- Manual fills need a newer book with enough depth for the whole size
+  within the reviewed 0.50% price limit. Simulated taker fees are 0.045%
+  per fill. Funding and isolated liquidation use observed prices only.
+- Autopilot watches about every 10 seconds in the foreground. A dip or
+  trend signal waits for a later price. Leaving, losing fresh data or
+  restarting pauses observation, not the clock or an open position.
+  Resume explicitly; missed signals are not replayed. Stops can overshoot.
+- Backtests use consecutive closed candles, 0.05% adverse fills and the
+  paper fee. They omit historical funding, book depth and intrabar moves.
+  Offline launch restores the screens and local records, not tradable prices.
+
+### Wallet actions and recovery
+
+Use the [Privy web client](#privy-sign-in) and a secure top-level tab or
+installed PWA with Web Locks. **Check testnet account** discloses the
+embedded Ethereum address to the selected network. Use an already-funded
+individual Standard account. There is no deposit, withdrawal, smart-wallet
+bridge or delegated trading agent. Each HyperCore action needs a separate
+review, consent and signature. `Agent` is Hyperliquid's EIP-712 message
+type, not an agent approval. Changing isolated leverage never includes an order.
+
+New entries require no positions or open orders. BTC, ETH and SOL are
+supported, up to 3x isolated and $250 notional including a price buffer.
+The $100 entry check counts the previous 24 hours of realized losses,
+fees and funding paid plus the new margin and fee reserve. This is **not**
+a guaranteed loss limit. Orders are immediate-or-cancel and can fill
+partially. Closes are reduce-only. No automatic exit protects a real position.
+
+**Uncertain submission?** Do not resend or clear storage. Use **Check
+original action** on the same device, network and account. Before sending,
+Swapper saves the ID and matching terms locally, never a signature or
+signed payload. A lost or conflicting reply blocks another review until
+the original order matches a known final status, or the requested leverage
+is verified. Unknown IDs are not rejections. Check positions directly on
+Hyperliquid, including after a partial fill or if the desk is locked.
+Local records do not coordinate other devices or separate browser profiles.
+
 ## Run it
 
 Use Node 22.12+ for web (tested with 22.21.1), or Node 24+ if using the
@@ -92,7 +190,8 @@ npm ci
 npm run dev        # http://localhost:5173
 ```
 
-Development and preview use the same API handlers as the Node server.
+Development and preview use the same swap and news handlers as the Node
+server, but cannot release Live trading.
 The service worker is built for production only. To test the PWA locally:
 
 ```sh
@@ -105,6 +204,13 @@ The regular servers use live services. Use the fixture suites below to
 exercise orders and wallet requests.
 
 ### Install and reopen
+
+The first visit to `/` introduces Swappy and offers a three-step practice
+swap. It uses fixed ETH/USDC examples, never the live form or a wallet.
+Skip or finish once per browser or installed app. Existing Swapper data,
+deep links and wallet returns bypass the intro. Use **Replay intro** in the
+Swap footer to revisit it without losing a draft, or open `/welcome` directly.
+The landing plays once, can be replayed and respects reduced motion.
 
 1. Open the production site over HTTPS. On the same machine, loopback HTTP
    works too. Plain LAN HTTP is not a secure context for service workers.
@@ -121,7 +227,8 @@ exercise orders and wallet requests.
 
 Both `/#activity` and `/activity` work, as do `swap`, `wallets`, `swappy`, `brief`,
 `practice`, `explain`, `portfolio`, `markets`, `boards`, `alerts`, `lab`,
-`research`, `memory` and `help`. Updates wait for existing app windows and
+`strategies`, `agents`, `perps`, `autopilot`, `research`, `memory` and `help`.
+Updates wait for existing app windows and
 tabs to close. Finish any wallet handoff first; don't force-reload mid-swap.
 
 ### Production hosting
@@ -149,20 +256,44 @@ tabs to close. Finish any wallet handoff first; don't force-reload mid-swap.
   relay's upstream limit. Arrange Rift capacity and edge rate limits before
   public traffic; check RPC quotas, feed availability and licensing too.
 
+### Perps release gate
+
+Leave `SWAPPER_PERPS_LIVE_ORIGIN` unset in development. The Node server's
+`GET /perps-release` must bypass caches and the SPA fallback. Expect
+`Cache-Control: no-store` and `{"origin":null}` locally. Only an explicitly
+released server process can return the exact allowed HTTPS origin matching
+the public Host. The web client must match that origin. Queries, local
+preferences, strategy codes and the cached PWA shell cannot enable Live.
+
+Native clients additionally require `SWAPPER_PERPS_LIVE_HOST` at build
+time (bare hostname, no scheme, port or path). It is empty by default.
+Both check the same HTTPS endpoint. A shared host releases every matching
+build, so use distinct hosts for independent rollouts. Withdrawing release
+permission blocks new submissions, not actions already sent or positions
+already open. This switch is not an account eligibility service.
+
 ### Privy sign-in
 
-1. In the [Privy dashboard](https://dashboard.privy.io), confirm the app name
-   and email branding. Enable email codes and user-owned Ethereum and Solana
-   wallets. Allow the exact HTTPS origin of the site, plus any development
-   origins you use (including the port). The PWA uses the same web origin.
-2. Set `VITE_PRIVY_APP_ID` in the ignored `.env.local` or CI build environment.
-   If using a separate web [app client](https://docs.privy.io/basics/get-started/dashboard/app-clients),
-   set `VITE_PRIVY_CLIENT_ID` as well. Restart Vite or rebuild. These IDs
-   are public. Never put the Privy app secret in any client or build.
-3. Use the same app but separate native clients on `iphone` and `android`.
-   Register `com.swapper.ios` with scheme `swapper-ios` and
-   `com.swapper.android` with `swapper-android` (or the actual release IDs).
-   Each phone build needs its own public `PRIVY_CLIENT_ID` and `PRIVY_APP_ID`.
+1. Select the intended app in Privy. Check its name and public **App ID** in
+   [App settings > Basics](https://dashboard.privy.io/apps?page=settings&tab=basics).
+   Under [User management > Authentication](https://dashboard.privy.io/apps?page=login-methods),
+   enable **Email**. Swapper requests Ethereum and Solana wallets in the SDK
+   after login; do not create wallets manually in the dashboard.
+2. Open [App settings > Basics > Domains and clients](https://dashboard.privy.io/apps?setting=domains&page=settings).
+   Under **Configure by client**, match the client ID, not its display name.
+   Select **Edit > Web** and add the site's exact HTTPS origin under **Allowed
+   origins**, without a path. The PWA uses the same origin. For development
+   only, add `http://localhost:5173` (Vite) and `http://localhost:4173` (preview)
+   separately. Click **Save Changes**. [Origins are set per client](https://docs.privy.io/recipes/react/cookies#configuring-cookies-per-client);
+   opening the email form alone does not verify that the origin is allowed.
+3. Set `VITE_PRIVY_APP_ID` and, if using a web client, its `VITE_PRIVY_CLIENT_ID`
+   in the ignored `.env.local` or CI build environment. Restart Vite or rebuild.
+   Never put a Privy app secret in any client or build.
+4. Native apps use the same App ID, **not** the web client. One **Mobile**
+   client can serve both. Save `com.swapper.ios` and `com.swapper.android` as
+   separate **Allowed app identifiers**. An empty list blocks native requests.
+   For redirect flows, **Allowed app URL schemes** are `swapper-ios` and
+   `swapper-android`. Use the mobile client ID as `PRIVY_CLIENT_ID` on each phone.
 
 Quotes need no login. On first use, **Wallets > Continue with Privy** loads
 the SDK. Signing in opens or creates the two primary wallets; it does not
@@ -172,10 +303,23 @@ wallets, not local order history. Browser and PWA sessions can be separate.
 
 ### Physical devices
 
-Privy works without an injected extension. For external mobile EVM wallets,
-configure the public WalletConnect project ID before building and allow the
-exact HTTPS origin in Reown. External Solana needs a compatible wallet browser
-or guided payment. Installing the PWA does not install a wallet.
+Installing the PWA does not install a wallet. If Privy is connected, sign
+out before using an external wallet.
+
+- **WalletConnect** opens the EVM picker for a phone app or QR code. Set
+  `VITE_WALLETCONNECT_PROJECT_ID` before building and allow the exact HTTPS
+  origin in Reown. Close the picker or use **Stop waiting** to cancel.
+  Only the selected read session can restore. Older pairings without a
+  saved session topic need one new connection.
+- **Browser wallet** and **Solana browser wallet** check extensions or the
+  wallet's own browser only when selected. Choose a provider if several
+  are available. No provider? The chooser stays open.
+- On mobile HTTPS sites, **Phantom**, **Solflare** and **Backpack** open
+  `/wallets` inside the chosen app. Tap **Solana browser wallet** there.
+  MetaMask's browser is also available if no EVM extension is found.
+  These links omit query parameters, fragments and order details. They
+  aren't offered for local development URLs or while an order is active:
+  each browser has its own history and payment locks.
 
 **Optional Capacitor wrapper** (`com.swapper.app`): `ios/` is generated
 locally and ignored by Git. This is not the native SwiftUI `iphone` branch.
@@ -250,6 +394,7 @@ npm test
 npm run build
 npx playwright install --only-shell chromium webkit  # once per Playwright version
 npm run test:swappy
+npm run test:perps
 npm run test:pwa
 npm run test:privy
 ```
@@ -260,11 +405,27 @@ feeds are fixtures. `test:swappy` covers research exports, local saves,
 keyboard use, optimal review and interrupted handoffs. `test:pwa` exercises
 the production server and real service worker, including a new page offline,
 QR import, contacts, multiple tabs, receipts and the workspace checks in
-`tools/workspace-smoke.mjs`. Chromium also checks installability and update
+`tools/workspace-smoke.mjs`. It checks offline copies, stale edits, the
+dashboard, mobile wallet links, extension selection,
+cancellation, timeout and reconnect with fixtures. Chromium also checks installability and update
 waiting. Standalone display detection is simulated, not an OS installation.
-`test:privy` uses an isolated in-memory build with fake SDK hooks to check
-login cancellation, both accounts, network switching, restore, explicit
-deposit approval, refusal and sign-out. It does not send an email or change `dist/`.
+`test:perps` exercises paper fills, strategy previews, missed signals,
+reconnects, stale tabs and wallet isolation. `test:privy` uses an isolated
+in-memory build with fake SDK hooks to check login, both accounts, network
+switching, restore, deposit approval, sign-out, locked Live and refusal of
+a reviewed Testnet action. It does not send an email or change `dist/`.
+
+**Perps verification (2026-12-24 UTC):** Public metadata responded on both
+networks. The local sheet covers 177 mainnet and 157 eligible testnet
+symbols (178 distinct, including testnet-only `APEX`). Testnet `PURR`
+had no midpoint and was filtered out, not missing artwork. Signing,
+dispatch and recovery used fixtures, not a funded exchange account.
+
+| Platform | Checked locally | Still needed |
+| --- | --- | --- |
+| Web/PWA | Chromium and WebKit, offline routes, paper and mock Privy flows | Installed PWA, production origin and real Privy session on hardware |
+| Android | Unit tests, lint, debug and unsigned release APKs; paper runs and offline strategy recovery on Android 15 emulator | Signed distribution build and physical phone checks |
+| iPhone | Signed build 10 installed and dashboard opened on iPhone 15 Pro; simulator paper lifecycle, previews and recovery fixtures | Physical wallet handoff, Privy login and testnet recovery |
 
 ### Before a public release
 
@@ -278,10 +439,29 @@ deposit approval, refusal and sign-out. It does not send an email or change `dis
    backgrounding, return and restart on those devices with test fixtures.
    Browser tests are not proof of real wallet signing or settlement.
    No live order or deposit is part of these checks.
+4. Keep Live locked until account, signing and recovery flows pass
+   on testnet with explicit approval and test funds only, and
+   release and eligibility reviews are complete. Verify the gate fails
+   closed if absent, offline, revoked or on another origin. Never use real
+   funds or grant agent permissions in development.
+
+### Updating Perps artwork
+
+`src/components/perps/perp_symbols.txt` maps each exact Hyperliquid name
+to a 96 px square in `perp-coins.webp`, row by row, 14 across. Add a
+verified mark and its symbol to the same vacant cell, never in exchange
+or volume order. Keep both files in sync with Android's `perp_coins` and
+`perp_symbols` resources and iPhone's `PerpCoins` and `PerpSymbols` datasets.
+Check the picker, selected contract and review before releasing a new sheet.
+
+Artwork: [Hyperliquid](https://app.hyperliquid.xyz/), [CoinGecko](https://www.coingecko.com/)
+and Web3Icons ([MIT licence](src/components/perps/Web3Icons-LICENSE.txt)).
+Marks belong to their respective owners.
 
 ## Layout
 
 - `src/components/swappy/` — workspace, boards, briefing, research and simulations
+- `src/components/perps/` and `src/lib/perps/` — markets, paper desk, Autopilot and separate wallet reviews
 - `src/lib/{swappy,market,brief,lab,research}.js` — local commands, public observations and calculations
 - `src/lib/rift.js` — Rift API client (queued, rate-limit friendly)
 - `src/lib/assets.js` — asset registry + deposit-mode rules

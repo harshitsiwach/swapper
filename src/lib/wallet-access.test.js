@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import test from 'node:test';
-import { readPermissions, requestDepositAccess } from './wallets/access.js';
+import { pairReadSession, readPermissions, requestDepositAccess } from './wallets/access.js';
 
 const owner = '0x' + '1'.repeat(40);
 const other = '0x' + '2'.repeat(40);
@@ -36,6 +37,28 @@ function fixture() {
   const authorize = signal => requestDepositAccess(provider, order, transfer, signal);
   return { authorize, provider, client, read, grant, sessions, proposals, requests, closed };
 }
+
+test('WalletConnect accepts only the pairing shown for this prompt, not a late or cancelled session', async () => {
+  const provider = new EventEmitter();
+  const pairing = 'a'.repeat(64);
+  const session = { topic: 'b'.repeat(64), pairingTopic: pairing };
+  const controller = new AbortController();
+  provider.connect = async ({ chains }) => {
+    assert.deepEqual(chains, [1]);
+    provider.emit('display_uri', `wc:${pairing}@2?relay-protocol=irn`);
+    provider.session = { ...session, pairingTopic: 'c'.repeat(64) };
+  };
+  await assert.rejects(pairReadSession(provider, 1, controller.signal));
+  provider.connect = async () => {
+    provider.emit('display_uri', `wc:${pairing}@2?relay-protocol=irn`);
+    provider.session = session;
+  };
+  assert.equal(await pairReadSession(provider, 1, controller.signal), session.topic);
+  const late = pairReadSession(provider, 1, controller.signal);
+  controller.abort();
+  await assert.rejects(late, { name: 'AbortError' });
+  assert.equal(provider.listenerCount('display_uri'), 0);
+});
 
 test('normal pairing requests reads only and a separate permission is not a payment', async () => {
   for (const methods of [readPermissions.methods, readPermissions.optionalMethods]) {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { build } from 'vite';
+import { perpsFixture } from './perps-fixture.js';
 
 // Replace only the SDK hooks, never the application's session or deposit logic.
 // Do not expose a fixture flag in the production build or overwrite dist.
@@ -28,10 +29,21 @@ for (const engine of [chromium, webkit]) {
   try {
     const page = await browser.newPage({ viewport: { width: 375, height: 812 }, serviceWorkers: 'block' });
     const errors = [];
+    const user = '0x' + '1'.repeat(40);
+    const venue = perpsFixture(user);
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => {
       const request = route.request();
       const { origin: host, pathname } = new URL(request.url());
+      if (host === origin && pathname === '/perps-release' && request.method() === 'GET') {
+        return route.fulfill({ json: { origin: null }, headers: { 'cache-control': 'no-store' } });
+      }
+      if (['https://api.hyperliquid.xyz', 'https://api.hyperliquid-testnet.xyz'].includes(host) &&
+          pathname === '/info' && request.method() === 'POST') {
+        const query = request.postDataJSON();
+        if (query.user && (query.user !== user || host !== 'https://api.hyperliquid-testnet.xyz')) errors.push(query.type);
+        return route.fulfill({ headers: { 'Access-Control-Allow-Origin': origin }, json: venue.read(query) });
+      }
       if (host === origin && pathname === `/rift/order/${order.id}` && request.method() === 'GET') {
         return route.fulfill({ json: order });
       }
@@ -42,11 +54,13 @@ for (const engine of [chromium, webkit]) {
         if (result) return route.fulfill({ headers: { 'Access-Control-Allow-Origin': origin },
           json: { jsonrpc: '2.0', id, result } });
       }
+      if (request.method() === 'GET' && ['https://api.coinbase.com', 'https://api.coingecko.com',
+        'https://api.alternative.me', 'https://api.llama.fi'].includes(host)) return route.abort();
       if (host !== origin || request.method() !== 'GET') {
         if (host !== origin || pathname !== '/rift/quote') errors.push(pathname);
         return route.fulfill({ status: 503, json: {} });
       }
-      const path = pathname === '/wallets' ? '/index.html' : pathname;
+      const path = ['/wallets', '/perps', '/agents'].includes(pathname) ? '/index.html' : pathname;
       if (!files.has(path)) return route.fulfill({ status: 404 });
       const mime = { js: 'text/javascript', html: 'text/html', css: 'text/css', woff2: 'font/woff2' };
       return route.fulfill({ body: Buffer.from(files.get(path)), contentType: mime[path.split('.').pop()] });
@@ -74,6 +88,12 @@ for (const engine of [chromium, webkit]) {
     await page.getByRole('dialog').getByRole('button', { name: 'Switch to Base' }).click();
     await page.waitForFunction(() => window.privyCalls.includes('switch:8453'));
     await button('Show balances').waitFor();
+    await page.goto(origin + '/agents');
+    await page.getByRole('heading', { name: 'Your first agent' }).waitFor();
+    assert.equal(await calls(), undefined, 'A saved login must not load Privy on the paper dashboard');
+    await button('Research').click();
+    await button('Refresh report').waitFor();
+    assert.equal(await calls(), undefined, 'Opening public research must not restore a wallet');
     await page.evaluate(o => {
       localStorage.setItem('swapper-orders-v1', JSON.stringify([{
         localId: 'fixture', orderId: o.id, quoteId: o.quote_id, vaultId: o.vault_id, format: o.format,
@@ -117,7 +137,57 @@ for (const engine of [chromium, webkit]) {
     await page.goto(origin + '/wallets');
     await button('Continue with Privy').waitFor();
     assert.equal(await calls(), undefined, 'A signed-out app must not restore');
+    await page.goto(origin + '/perps?live=true');
+    await button('Review paper long').waitFor();
+    await button('Live').click();
+    await page.getByRole('heading', { name: 'Live trading locked' }).waitFor();
+    await button('Try testnet').click();
+    await button('Continue with Privy').waitFor();
+    assert.equal(await calls(), undefined);
+    await button('Continue with Privy').click();
+    await button('Check testnet account').waitFor();
+    assert.ok(!venue.state.reads.some(q => q.user), 'The address must not be sent just by signing in');
+    await button('Check testnet account').click();
+    await button('2x').click();
+    await button('Review isolated leverage').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText('Change BTC margin setting').waitFor();
+    const btc = await page.locator('.pp-pair .pp-coin > span').evaluate(el => getComputedStyle(el).backgroundPosition);
+    const reviewCoin = () => dialog.locator('.pp-coin > span').evaluate(el => getComputedStyle(el).backgroundPosition);
+    assert.equal(await reviewCoin(), btc);
+    await button('Go back').click();
+    await button('1x').click();
+    const margin = page.getByLabel('Margin in USDC', { exact: true });
+    await margin.fill('200');
+    assert.ok(await button('Review testnet long').isDisabled(), 'The loss allowance applies even to testnet');
+    await margin.fill('20');
+    await button('Review testnet long').click();
+    await dialog.getByText('Open BTC long').waitFor();
+    assert.equal(await reviewCoin(), btc);
+    assert.ok(await button('Sign testnet action').isDisabled());
+    await dialog.getByRole('checkbox').check();
+    await page.keyboard.press('Escape');
+    assert.ok(!(await calls()).includes('signTypedData'), 'Review and dismissal must not sign');
+    await page.evaluate(() => {
+      window.privySign = (typed, options) => {
+        window.attempt = { typed, options };
+        throw Object.assign(new Error('Declined'), { code: 4001 });
+      };
+    });
+    await button('Review testnet long').click();
+    await dialog.getByRole('checkbox').check();
+    await button('Sign testnet action').click();
+    await page.getByText(/Nothing was submitted/).waitFor();
+    const attempt = await page.evaluate(() => window.attempt);
+    assert.equal(attempt.typed.message.source, 'b');
+    assert.equal(attempt.typed.domain.chainId, 1337);
+    assert.equal(attempt.options.address, user);
+    assert.equal(attempt.options.uiOptions.showWalletUIs, true);
+    assert.equal((await calls()).filter(name => name === 'signTypedData').length, 1);
+    await button('Paper').click();
+    await button('Review paper long').waitFor();
+    assert.equal(await page.locator('.pp-wallet').count(), 0);
     assert.deepEqual(errors, []);
-    console.log(`${engine.name()}: Privy cancellation, dual accounts, network switch, restore, reviewed deposit, refusal lock and sign-out passed.`);
+    console.log(`${engine.name()}: Privy login, restore, switch, deposits, refusal lock, sign-out, locked live mode and reviewed testnet refusal passed.`);
   } finally { await browser.close(); }
 }

@@ -23,7 +23,7 @@ export function embeddedAccounts(user, ethereum, solana) {
   return evm && sol ? { userId: user.id, evmId: ethAccount.id ?? null, solId: solAccount.id ?? null, evm, sol } : null;
 }
 
-export async function connectEmbedded(accounts, chain, current, signTransaction) {
+export async function connectEmbedded(accounts, chain, current, signTransaction, signTypedData) {
   const { evm, sol } = accounts;
   const address = getAddress(evm.address);
   const solAddress = sol.address;
@@ -46,18 +46,34 @@ export async function connectEmbedded(accounts, chain, current, signTransaction)
       method: 'wallet_switchEthereumChain', params: [{ chainId: '0x' + chain.id.toString(16) }],
     });
   }
-  check();
-  const [owners, id] = await Promise.all([
-    provider.request({ method: 'eth_accounts' }), provider.request({ method: 'eth_chainId' }),
-  ]);
-  check();
-  if (getAddress(owners[0]) !== address || Number(id) !== chain.id) throw new Error('Check the Privy network and account.');
+  async function verifyEvm() {
+    check();
+    const [active, network] = await Promise.all([
+      provider.request({ method: 'eth_accounts' }), provider.request({ method: 'eth_chainId' }),
+    ]);
+    check();
+    if (getAddress(active[0]) !== address || Number(network) !== chain.id) throw new Error('Privy account changed.');
+  }
+  await verifyEvm();
   return {
     evm: { address, chainId: chain.id, provider, privy: {
-      check,
+      check, verifyEvm,
       provider() {
         check();
         return provider;
+      },
+      async signPerps(typed, currentReview) {
+        const { domain, primaryType, message } = typed;
+        if (domain.name !== 'Exchange' || domain.version !== '1' || domain.chainId !== 1337 ||
+            domain.verifyingContract !== '0x0000000000000000000000000000000000000000' ||
+            primaryType !== 'Agent' || !['a', 'b'].includes(message.source) ||
+            !/^0x[0-9a-f]{64}$/.test(message.connectionId)) throw new Error('Not a HyperCore order review.');
+        await verifyEvm();
+        currentReview();
+        const { signature } = await signTypedData(typed, { address, uiOptions: { showWalletUIs: true } });
+        check();
+        currentReview();
+        return signature;
       },
     } },
     solana: { address: solAddress, providerName: 'Privy', provider: solProvider, privy: {

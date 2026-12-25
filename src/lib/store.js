@@ -50,6 +50,7 @@ export function writeJSON(key, value) {
 }
 
 export const STORAGE_KEYS = {
+  guide: 'swapper-guide-seen-v1',
   orders: 'swapper-orders-v1',
   game: 'swapper-game-v1',
   customAssets: 'swapper-custom-assets-v1',

@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { baseUnitsToDecimalString } from '../../lib/amount.js';
 import {
   allocations, backtest, change, fastOptions, fee, lesson, openingCash, paperKey, paperLedger, paperTotal,
-  recordFill, sizes, slowOptions, trendRun, windows,
+  recordFill, sizes, slowOptions, strategyRun, windows,
 } from '../../lib/lab.js';
 import { history, money, price, rates, stamp } from '../../lib/market.js';
 import { Choices, ConfirmButton, ConfirmDialog, LoadState, MarketSelect, Series, useFeed, useLocal } from './Controls.jsx';
@@ -11,7 +11,17 @@ const modes = { compare: 'Backtest', trend: 'Moving average', paper: 'Paper trad
 const options = (items, suffix = '') => Object.fromEntries(items.map(n => [n, n + suffix]));
 const fillLabel = f => f.dollars ? `Buy ${sizes[f.dollars]} of ${f.symbol}` : `Sell all ${f.symbol}`;
 
-function RuleEditor({ rule, setRule }) {
+export function ReplayControls({ plan, update, paper }) {
+  return <div className="sw-row sw-replay-controls">
+    <div><small>Market</small><MarketSelect symbol={plan.symbol} change={symbol => update({ symbol })} /></div>
+    {!paper && <div><small>History window</small>
+      <Choices label="History window" items={windows} value={plan.period} change={period => update({ period })} /></div>}
+    <div><small>Virtual budget</small>
+      <Choices label="Virtual budget" items={sizes} value={plan.size} change={size => update({ size })} /></div>
+  </div>;
+}
+
+export function RuleEditor({ rule, setRule }) {
   return <div className="sw-rule">
     {[
       ['fast', 'Fast samples', options(fastOptions)], ['slow', 'Slow samples', options(slowOptions)],
@@ -33,36 +43,58 @@ function Score({ name, run, start }) {
   </div>;
 }
 
-function Replay({ symbol, size, period, rule }) {
-  const { data, busy, retry } = useFeed(`${symbol}-${period}`, () => history(symbol, period));
+export function useReplay({ symbol, size, period }) {
+  const reload = useRef(false);
+  const { data, busy, retry } = useFeed(`${symbol}-${period}`, () => {
+    // A valid chart can be too sparse for a replay. Bypass its cache only on explicit retry.
+    const fresh = reload.current;
+    reload.current = false;
+    return history(symbol, period, fresh);
+  });
   const result = useMemo(() => {
     if (!data) return null;
     try { return backtest(data.points, size, period, Date.now()); } catch { return null; }
   }, [data, size, period]);
-  const other = useMemo(() => rule && result ? trendRun(result, rule) : result?.split, [result, rule]);
-  const label = rule ? `SMA ${rule.fast}/${rule.slow}` : 'Four buys';
+  return { result, busy, retry: () => { reload.current = true; retry(); } };
+}
+
+export function Replay({ plan }) {
+  const { symbol, period, rule } = plan;
+  const { result, busy, retry } = useReplay(plan);
+  const other = useMemo(() => result && strategyRun(result, rule), [result, rule]);
+  const label = rule.kind === 'trend' ? `SMA ${rule.fast}/${rule.slow}` : rule.kind === 'dip' ? `${rule.drop}% dip` : 'Four buys';
   if (!result) return <section className="sw-block">
     <LoadState busy={busy} retry={retry} title="Coinbase history" />
     {!busy && <small>Try another market or window. Missing or stale samples can invalidate a run.</small>}
   </section>;
   if (!other) return <p className="sw-block" role="status">Too few samples. Choose a shorter slow average or a different window.</p>;
-  const trades = [...other.entries, ...other.exits].sort((a, b) => a - b);
+  const { entries, exits, setback } = other;
+  const trades = [...entries, ...exits].sort((a, b) => a - b);
   return <section className="sw-block">
-    <div className="sw-row"><h3>{symbol} &middot; {windows[period]}</h3><small>Coinbase / {result.points.length} USD samples</small></div>
+    <div className="sw-row"><h3>Historical replay &middot; {symbol} {windows[period]}</h3>
+      <small>Coinbase / {result.points.length} USD samples</small></div>
     <div className="sw-scores">
       <Score name="Buy once" run={result.once} start={result.start} />
       <Score name={label} run={other} start={result.start} />
     </div>
+    <p>Starting with $10,000 in virtual cash, this plan would finish at <b>{money(openingCash - result.start + other.end)}</b> including
+      the untouched cash. Returns above apply only to the {money(result.start)} budget.</p>
     <Series key={`${symbol}-${period}`} points={result.once.curve} title="Once" secondary={other.curve} label={label} format={money} />
-    <p className="sw-callout">{lesson(result, other, !!rule)}</p>
+    <div className="sw-lesson">
+      <small>SWAPPY EXPLAINS</small>
+      <p>{lesson(result, other, rule.kind)}</p>
+      {setback && <p><b>Worst dip: {other.drawdown}.</b> The plan lost {money(setback.loss)} {setback.from === setback.to
+        ? `at the first buy on ${stamp(setback.to)}.` : `from ${stamp(setback.from)} to ${stamp(setback.to)}.`}</p>}
+    </div>
     <details>
-      <summary>{label} &middot; {other.entries.length} buys, {other.exits.length} sales</summary>
+      <summary>{label} &middot; {entries.length} {entries.length === 1 ? 'buy' : 'buys'}, {exits.length} {exits.length === 1 ? 'sale' : 'sales'}</summary>
       {!trades.length && <p>No entry signal. All funds stayed in cash.</p>}
-      {trades.map(i => <div key={i} className="sw-line"><span>{other.entries.includes(i) ? 'Buy' : 'Sell'} / {stamp(result.points[i].time)}</span>
+      {trades.map(i => <div key={i} className="sw-line"><span>{entries.includes(i) ? 'Buy' : 'Sell'} / {stamp(result.points[i].time)}</span>
         <b>{price(result.points[i].value)}</b></div>)}
     </details>
-    <small>{rule ? 'Averages count observations, not days. Sampling intervals vary.' :
-      'Four buys split the budget evenly, starting at the first price and then every quarter of the window.'}
+    <small>{rule.kind === 'trend' ? 'Averages count observations, not days. Sampling intervals vary.' : rule.kind === 'dip'
+      ? 'A signal uses the previous price. The next price can be very different.'
+      : 'Four buys split the budget evenly, starting at the first price and then every quarter of the window.'}
       {' '}Both include unspent cash and $0.50 per trade. Open positions are valued without a final sale. No slippage. Not a forecast or a quote.</small>
   </section>;
 }
@@ -140,26 +172,25 @@ function Paper({ symbol, choose, size, now }) {
   </>;
 }
 
-export function StrategyLab({ request, favorites, onTopic, now }) {
+export function StrategyLab({ request, favorites, onTopic, now, openMarket }) {
   const [mode, setMode] = useState(request.mode || 'compare');
-  const [symbol, setSymbol] = useState(request.symbol || favorites[0]);
-  const [period, setPeriod] = useState(request.period || 'month');
-  const [size, setSize] = useState(request.size || '500');
-  const [rule, setRule] = useState({ fast: 5, slow: 20, allocation: 100 });
+  const [settings, setSettings] = useState({ symbol: request.symbol || favorites[0],
+    period: request.period || 'month', size: request.size || '500' });
+  const [rule, setRule] = useState({ kind: 'trend', fast: 5, slow: 20, allocation: 100 });
+  const { symbol, size } = settings;
+  const update = patch => setSettings({ ...settings, ...patch });
+  const plan = { ...settings, rule: mode === 'trend' ? rule : { kind: 'split' } };
   useEffect(() => { onTopic({ symbols: [symbol], focus: symbol, period: 'week' }); }, [onTopic, symbol]);
   return <div className="sw-stack">
     <section className="sw-block">
       <div className="sw-row"><h2>Strategy Lab</h2><span className="sticker sticker-pink">SIMULATION ONLY</span></div>
       <Choices label="Simulation" items={modes} value={mode} change={setMode} />
-      <div className="sw-row">
-        <MarketSelect symbol={symbol} change={setSymbol} />
-        {mode !== 'paper' && <Choices label="History window" items={windows} value={period} change={setPeriod} />}
-        <Choices label="Virtual budget" items={sizes} value={size} change={setSize} />
-      </div>
+      <ReplayControls plan={settings} update={update} paper={mode === 'paper'} />
       {mode === 'trend' && <RuleEditor {...{ rule, setRule }} />}
-      <small>No wallet, quotes or real funds.</small>
+      <div className="sw-row"><small>No wallet, quotes or real funds.</small>
+        {mode !== 'paper' && <button onClick={() => openMarket({ plan })}>Review in Strategy Market</button>}
+      </div>
     </section>
-    {mode === 'paper' ? <Paper {...{ symbol, size, now }} choose={setSymbol} /> :
-      <Replay {...{ symbol, size, period }} rule={mode === 'trend' ? rule : null} />}
+    {mode === 'paper' ? <Paper {...{ symbol, size, now }} choose={symbol => update({ symbol })} /> : <Replay plan={plan} />}
   </div>;
 }

@@ -3,7 +3,7 @@ import { useOnline } from './pwa.js';
 
 // Only refresh in the foreground. Reusing a cached observation never extends
 // its lifetime, and late responses belong to the feed that requested them.
-export function useFeed(key, load, lifetime = 300000) {
+export function useFeed(key, load, lifetime = 300000, retain = lifetime) {
   const online = useOnline();
   const [state, setState] = useState({});
   const [nonce, setNonce] = useState(0);
@@ -21,7 +21,7 @@ export function useFeed(key, load, lifetime = 300000) {
       clearTimeout(timer);
       let data;
       setState(previous => ({ key, busy: true, data: previous.key === key &&
-        Date.now() - previous.data?.checked < lifetime ? previous.data : null }));
+        Date.now() - previous.data?.checked < retain ? previous.data : null }));
       try { data = await latest.current(); } catch { /* independent unavailable state */ }
       if (disposed) return;
       inFlight = false;
@@ -36,7 +36,7 @@ export function useFeed(key, load, lifetime = 300000) {
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [key, nonce, lifetime, online]);
+  }, [key, nonce, lifetime, retain, online]);
   const current = !!key && online && state.key === key;
   return { data: current ? state.data : null, busy: !!key && online && (!current || state.busy), retry: () => setNonce(n => n + 1) };
 }

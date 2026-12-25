@@ -71,12 +71,48 @@ export async function workspace(browser, origin) {
     }
 
     await page.goto(origin);
-    await button('Get optimal quote').waitFor();
+    await button('Try a practice swap').waitFor();
+    await fit('Welcome');
+    assert.equal(await page.locator('.swap-guide').evaluate(el => el.getAnimations({ subtree: true }).length), 0);
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await context.setOffline(true);
+    const welcome = await page.goto(origin + '/welcome');
+    assert.ok(welcome?.fromServiceWorker());
+    await button('Try a practice swap').waitFor();
+    await page.evaluate(() => Promise.all([...document.images].map(img => img.decode())));
+    await button('Try a practice swap').press('Enter');
+    await button('0.1 ETH').click();
+    await page.getByText('150 USDC', { exact: true }).waitFor();
+    await button('Check the network').click();
+    await button('Ethereum').click();
+    assert.ok(await button('Continue').isDisabled());
+    await button('Back').click();
+    assert.equal(await button('0.1 ETH').getAttribute('aria-pressed'), 'true');
+    await button('Check the network').click();
+    await button('Base').click();
+    await button('Continue').click();
+    await fit('Deposit tips');
+    assert.deepEqual(swaps, [], 'No quotes or order calls in the first-run tutorial');
+    assert.deepEqual(await page.evaluate(() => window.walletReads), []);
+    assert.equal(await storage('guide-seen'), null);
+    await context.setOffline(false);
+    await button('Explore live quotes').click();
+    await button('Get optimal quote').waitFor();
+    assert.equal(await storage('guide-seen'), true);
+    assert.equal(new URL(page.url()).pathname, '/');
     const cta = await button('Get optimal quote').boundingBox();
     assert.ok(cta.y + cta.height < 640, 'Quote action must be on the first phone screen');
     assert.deepEqual(await page.evaluate(() => window.walletCalls), []);
     assert.deepEqual(await page.evaluate(() => window.walletReads), [], 'Do not inspect installed wallets before selection');
+    const amount = page.locator('#swap-amount');
+    await amount.fill('0.37');
+    await button('Replay intro').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Try a practice swap' }).click();
+    await button('0.01 ETH').click();
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    assert.equal(await amount.inputValue(), '0.37');
+    assert.ok(await button('Replay intro').evaluate(el => el === document.activeElement));
     await button('Save pair').click();
     await button('Flip swap direction').click();
     await page.getByRole('button', { name: /^Pairs/ }).click();
@@ -140,7 +176,7 @@ export async function workspace(browser, origin) {
     await page.reload();
     await button('Mark as read').click();
     assert.ok((await storage('alerts')).every(rule => rule.hit && rule.read));
-    for (const [path, title] of [['/markets', 'Market Pulse'], ['/#lab', 'Strategy Lab'], ['/#research', 'Deep research'],
+    for (const [path, title] of [['/markets', 'Market Pulse'], ['/#lab', 'Strategy Lab'], ['/#strategies', 'Strategy Market'], ['/#research', 'Deep research'],
       ['/#help', 'Swap help'], ['/#practice', 'What if SOL moves?'], ['/#portfolio', 'My portfolio']]) {
       await page.goto(origin + path);
       await page.getByRole('heading', { name: title, exact: true }).waitFor();
@@ -148,7 +184,59 @@ export async function workspace(browser, origin) {
     }
     await page.locator('.sw-ticker').filter({ hasText: 'USDC' }).waitFor();
     await context.setOffline(true);
+    const home = await page.goto(origin);
+    assert.ok(home?.fromServiceWorker());
+    await page.locator('#swap-amount').waitFor();
+    assert.equal(await page.locator('.swap-guide').count(), 0, 'Return visits bypass the guide');
+    const strategies = await page.goto(origin + '/strategies/');
+    assert.ok(strategies?.fromServiceWorker(), 'The strategy library must launch offline');
+    await page.getByText('Reconnect to check Coinbase history.').waitFor();
+    await button('Review plan: Steady buys').click();
+    await button('Copy strategy').click();
+    await page.reload();
+    await button('My copies').click();
+    await button('Open copy').click();
+    await page.getByText('Saved in My copies.').waitFor();
+    assert.equal(await page.getByText('Net return').count(), 0, 'Never invent performance offline');
+    assert.deepEqual(await page.evaluate(() => window.walletReads), [], 'Offline practice does not inspect wallets');
+    const records = await storage('strategies');
+    const agents = await page.goto(origin + '/agents');
+    assert.ok(agents?.fromServiceWorker(), 'Saved performance must launch offline');
+    await page.getByText('Offline. Showing saved checks only.').waitFor();
+    await page.getByText(/Waiting for the first post-copy price/).waitFor();
+    await fit('Offline agents');
+    assert.deepEqual(await storage('strategies'), records, 'Opening offline must not create a mark');
+    assert.deepEqual(await page.evaluate(() => window.walletReads), [], 'Agents must never probe a wallet');
+    const legacy = 'SWAPPY1:SOL:1W:100:DIP:10';
+    await page.evaluate(code => localStorage.setItem('swapper-strategies-v1', JSON.stringify([code])), legacy);
+    await page.reload();
+    await button('Track from today').waitFor();
+    assert.deepEqual(await storage('strategies'), [legacy], 'Reading a legacy copy must not date it');
+    await button('Track from today').click();
+    const [started] = await storage('strategies');
+    assert.ok(started.since > 0 && !started.samples.length && !started.mark);
+    const since = started.since - 4 * 1800000;
+    const samples = [50n, 45n, 40n, 50n, 60n].map((price, i) =>
+      ({ time: since + i * 1800000, value: String(price * 10n ** 18n) }));
+    await page.evaluate(row => localStorage.setItem('swapper-strategies-v1', JSON.stringify([row])), { ...started, since, samples });
+    await page.reload();
+    await page.locator('.sw-agent-score').getByText('+$23.75').waitFor();
+    const chart = page.getByRole('slider', { name: 'Inspect Copy equity samples' });
+    await chart.focus();
+    await chart.press('ArrowLeft');
+    assert.match(await chart.getAttribute('aria-valuetext'), /Copy equity \$111\.88/);
+    await page.getByText('Risk & decisions').press('Enter');
+    await page.locator('.sw-agent details').getByText(/Paper exit/).waitFor();
+    await fit('Forward tracking with a closed position');
+    await button('Inspect rules & historical replay').click();
+    await page.getByText('Customize rules').click();
+    await button('3%').click();
+    await page.evaluate(() => localStorage.setItem('swapper-strategies-v1', '[]'));
+    await button('Save changes').click();
+    await page.getByText(/Reload before saving/).waitFor();
+    assert.deepEqual(await storage('strategies'), [], 'A stale edit cannot bring back a removed copy');
     for (const [path, title] of [['/brief', 'Your daily brief'], ['/#swappy', 'Your daily brief'],
+      ['/perps', 'Perps'], ['/autopilot/', 'Swappy Autopilot'],
       ['/boards', 'Market Pulse'], ['/#markets', 'Market Pulse'], ['/explain', 'Inside your quote'],
       ['/memory', 'Swappy Memory'], ['/alerts', 'Alerts'], ['/research', 'Deep research'],
       ['/help', 'Swap help'], ['/practice/', 'What if SOL moves?'], ['/lab', 'Strategy Lab'], ['/portfolio', 'My portfolio']]) {
@@ -156,6 +244,13 @@ export async function workspace(browser, origin) {
       assert.ok(response?.fromServiceWorker(), `${path} must launch offline`);
       await page.getByRole('heading', { name: title, exact: true }).waitFor();
       await page.locator('.offline').waitFor();
+      if (path === '/perps') {
+        await page.locator('.pp-pair .pp-coin > span').evaluate(async el => {
+          const image = new Image();
+          image.src = getComputedStyle(el).backgroundImage.match(/url\(["']?([^"')]+)/)[1];
+          await image.decode();
+        });
+      }
     }
     const walletPage = await page.goto(origin + '/wallets/');
     assert.ok(walletPage?.fromServiceWorker());

@@ -2,12 +2,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import { CHAIN_META, getAssetById } from '../../lib/assets.js';
 import { completeLesson, defaultBoard, interpret, lessons, memoryKey, preferences, symbols } from '../../lib/swappy.js';
 import { Alerts } from './Alerts.jsx';
+import { AgentDashboard } from './AgentDashboard.jsx';
 import { Boards } from './Boards.jsx';
 import { Brief } from './Brief.jsx';
 import { Help } from './Help.jsx';
 import { Portfolio } from './Portfolio.jsx';
 import { Research } from './Research.jsx';
 import { StrategyLab } from './StrategyLab.jsx';
+import { StrategyMarket } from './StrategyMarket.jsx';
 import { VoiceInput } from './VoiceInput.jsx';
 import { Choices, ConfirmButton, useLocal } from './Controls.jsx';
 import { baseUnitsToDecimalString } from '../../lib/amount.js';
@@ -15,6 +17,8 @@ import { money, percent } from '../../lib/market.js';
 import './swappy.css';
 
 const navigation = {
+  strategies: 'Strategy Market', agents: 'Agent dashboard',
+  autopilot: 'Autopilot', perps: 'Paper perps',
   brief: 'Daily brief', boards: 'Boards', lab: 'Strategy Lab', practice: 'Practice',
   research: 'Research', portfolio: 'Portfolio', alerts: 'Alerts', quote: 'Explain quote', memory: 'Memory', help: 'Help',
 };
@@ -162,6 +166,10 @@ export default function Swappy({ onReview, quote, now, from, to, portfolio, onli
     }
   }, [request.id]);
   function go(next) {
+    if (next.page === 'autopilot' || next.page === 'perps') {
+      window.location.hash = next.page;
+      return;
+    }
     onTool(next.page);
     setError('');
     setPrompt('');
@@ -174,6 +182,7 @@ export default function Swappy({ onReview, quote, now, from, to, portfolio, onli
     try { go(interpret(text, topic, favorites)); }
     catch (problem) { setError(problem.message); input.current.focus(); }
   }
+  const openMarket = next => go({ ...next, page: 'strategies' });
   const follow = topic?.draft ? 'Make it 25' : topic?.focus ?
     (['month', 'year'].includes(topic.period) ? `Backtest it this ${topic.period}` : 'What was its biggest dip?') : null;
   const sidebar = <aside className="sw-side" key="tools">
@@ -198,7 +207,9 @@ export default function Swappy({ onReview, quote, now, from, to, portfolio, onli
       </div>
       <nav aria-label="Swappy tools">
         {Object.entries(navigation).map(([key, name]) => <button key={key} aria-pressed={key === page}
-          onClick={() => go({ page: key })}>{name}{key === 'memory' ? memory.value ? ` ${memory.value.learned.length}/3` : ' off' : ''}</button>)}
+          className={key === 'strategies' ? 'sw-market-link' : undefined}
+          onClick={() => go({ page: key })}>{name}{key === 'memory' ? memory.value ? ` ${memory.value.learned.length}/3` : ' off' : ''}
+          {key === 'strategies' && <span aria-hidden="true">Practice &rarr;</span>}</button>)}
       </nav>
       <div className="sw-examples">
         <h3>Try asking</h3>
@@ -218,7 +229,9 @@ export default function Swappy({ onReview, quote, now, from, to, portfolio, onli
       {page === 'help' && <Help />}
       {page === 'memory' && <Memory {...{ memory, go }} />}
       {page === 'boards' && <Boards {...{ request, favorites, go, guided }} onTopic={setTopic} />}
-      {page === 'lab' && <StrategyLab {...{ request, favorites, now }} onTopic={setTopic} />}
+      {page === 'strategies' && <StrategyMarket {...{ request, favorites, openMarket, narrow }} onTopic={setTopic} openAgents={() => go({ page: 'agents' })} />}
+      {page === 'agents' && <AgentDashboard {...{ openMarket, online }} />}
+      {page === 'lab' && <StrategyLab {...{ request, favorites, now, openMarket }} onTopic={setTopic} />}
       {page === 'research' && <Research {...{ request, favorites }} onTopic={setTopic} />}
       {page === 'practice' && <Practice {...{ request, memory, go }} />}
       {page === 'draft' && <Draft draft={request.draft} online={online} editing={!!prompt.trim()} onReview={onReview} cancel={() => go({ page: 'boards' })} />}

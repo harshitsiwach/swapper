@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { PrivyProvider, useCreateWallet, useLogin, usePrivy, useWallets } from '@privy-io/react-auth';
+import { PrivyProvider, useCreateWallet, useLogin, usePrivy, useSignTypedData, useWallets } from '@privy-io/react-auth';
 import {
   useCreateWallet as useCreateSolanaWallet, useSignTransaction, useWallets as useSolanaWallets,
 } from '@privy-io/react-auth/solana';
@@ -31,6 +31,7 @@ function Session({ request, onReady, onEnd }) {
   const { createWallet } = useCreateWallet();
   const { createWallet: createSolana } = useCreateSolanaWallet();
   const { signTransaction } = useSignTransaction();
+  const { signTypedData } = useSignTypedData();
   const [loggingIn, setLoggingIn] = useState(false);
   const { login } = useLogin({
     onComplete: () => setLoggingIn(false),
@@ -82,7 +83,7 @@ function Session({ request, onReady, onEnd }) {
       return;
     }
     opening.current = true;
-    connectEmbedded(accounts, request.chain, () => live.current, signTransaction)
+    connectEmbedded(accounts, request.chain, () => live.current, signTransaction, signTypedData)
       .then(pair => {
         pair.evm.privy.check();
         connected.current = pair;

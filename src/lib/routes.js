@@ -1,13 +1,13 @@
 export const workspaceLinks = new Map([
   ['#swappy', 'brief'], ['#practice', 'practice'], ['#explain', 'quote'], ['#portfolio', 'portfolio'],
-  ['#boards', 'boards'], ['#lab', 'lab'], ['#research', 'research'], ['#alerts', 'alerts'],
-  ['#memory', 'memory'], ['#help', 'help'],
+  ['#boards', 'boards'], ['#strategies', 'strategies'], ['#lab', 'lab'], ['#research', 'research'], ['#alerts', 'alerts'],
+  ['#agents', 'agents'], ['#memory', 'memory'], ['#help', 'help'],
 ]);
 const aliases = new Map([['#markets', '#boards'], ['#brief', '#swappy']]);
 
 // The server and the installed app must agree on which paths launch the SPA.
-const mainPages = ['#swap', '#activity', '#wallets'];
-const pages = ['#index.html', ...mainPages, ...workspaceLinks.keys(), ...aliases.keys()];
+const mainPages = ['#swap', '#activity', '#wallets', '#perps', '#autopilot'];
+const pages = ['#index.html', '#welcome', ...mainPages, ...workspaceLinks.keys(), ...aliases.keys()];
 export const launchPaths = ['/', ...pages.flatMap(page => [`/${page.slice(1)}`, `/${page.slice(1)}/`])];
 
 export function currentRoute() {

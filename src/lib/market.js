@@ -1,8 +1,17 @@
 import { decimalToBaseUnits } from './amount.js';
+import { getAssetById } from './assets.js';
 import { cleanLabel, feedExpiry, headlineLifetime, parseHeadlines } from './headlines.js';
-import { marketName, symbols } from './swappy.js';
 
 export { articleURL } from './headlines.js';
+export const markets = ['bitcoin.btc', 'ethereum.eth', 'solana.sol', 'bsc.bnb', 'ethereum.usdc', 'ethereum.usdt']
+  .map(id => getAssetById(id));
+export const symbols = markets.map(m => m.ticker);
+export function marketName(word) {
+  const aliases = { bitcoin: 'BTC', ether: 'ETH', ethereum: 'ETH', solana: 'SOL', tether: 'USDT' };
+  const name = aliases[word.toLowerCase()] || word.toUpperCase();
+  return symbols.includes(name) ? name : null;
+}
+
 export const periods = { day: '1D', week: '1W', month: '1M', year: '1Y' };
 export const duration = period => ({ day: 1, week: 7, month: 30, year: 365 })[period] * 86_400_000;
 export const scale = 10n ** 18n;
@@ -158,9 +167,9 @@ export function rates(fresh = false) {
   });
 }
 
-export function history(symbol, period) {
+export function history(symbol, period, fresh = false) {
   check(symbols.includes(symbol) && Object.hasOwn(periods, period));
-  return shared(`${symbol}-${period}`, 300_000, async now => {
+  return shared(`${symbol}-${period}`, fresh ? 0 : 300_000, async now => {
     return { points: historyPoints(JSON.parse(await text(historyURL(symbol, period))).data, symbol, period, now) };
   });
 }

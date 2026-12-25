@@ -1,9 +1,9 @@
 import { ASSETS, CHAIN_META, getAssetById } from './assets.js';
 import { baseUnitsToDecimalString, decimalToBaseUnits, isValidAmountString } from './amount.js';
+import { marketName, symbols } from './market.js';
+import { readStrategy } from './strategies.js';
 
-export const markets = ['bitcoin.btc', 'ethereum.eth', 'solana.sol', 'bsc.bnb', 'ethereum.usdc', 'ethereum.usdt']
-  .map(id => getAssetById(id));
-export const symbols = markets.map(m => m.ticker);
+export { marketName, markets, symbols } from './market.js';
 export const sections = {
   sentiment: 'Bitcoin sentiment', trending: 'Trending searches', news: 'Market headlines',
   volume: 'Trading volume', tvl: 'Chain TVL',
@@ -52,12 +52,6 @@ export function boardLibrary(items) {
   return boards;
 }
 
-export function marketName(word) {
-  const aliases = { bitcoin: 'BTC', ether: 'ETH', ethereum: 'ETH', solana: 'SOL', tether: 'USDT' };
-  const name = aliases[word.toLowerCase()] || word.toUpperCase();
-  return symbols.includes(name) ? name : null;
-}
-
 // Bind each network to its ticker. Never strip words from a network name
 // or infer the payment side from the location of a number alone.
 const payment = '(?<raw>[0-9.]+) (?<source>[a-z][a-z0-9.]*)(?: (?:on|from) (?<sourceChain>[a-z0-9]+))?';
@@ -103,6 +97,14 @@ const allowed = new Set(`a about add all an and are assets at been big biggest b
 export function interpret(input, topic, favorites = defaultBoard.symbols) {
   const text = input.trim().toLowerCase().replace(/[?!]$/, '').replace(/\s+/g, ' ').replace("what's", 'what is');
   if (!text || text.length > 180) throw new Error('Use one short request at a time.');
+  if (/^(?:show |open )?(?:swappy )?autopilot$/.test(text)) return { page: 'autopilot' };
+  if (/^(?:show |open )?(?:agent dashboard|my agents|strategy performance)$/.test(text)) return { page: 'agents' };
+  if (/^(?:show |open )?(?:hyperliquid |paper )?(?:perps|perpetuals|perps market)$/.test(text)) return { page: 'perps' };
+  if (text.startsWith('swappy1')) return { page: 'strategies', plan: readStrategy(input) };
+  if (/^(?:show |open )?(?:my copies|my strategies|saved strategies)$/.test(text)) return { page: 'strategies', view: 'copies' };
+  if (/^(?:(?:show (?:me )?|browse |open )?(?:strategies|strategy (?:library|market|marketplace))|copy (?:a strategy|strategy|strategies|trading))$/.test(text)) {
+    return { page: 'strategies' };
+  }
   if (/^(?:show |open |edit |forget )?(?:my |swappy )?(?:memory|preferences)$/.test(text)) return { page: 'memory' };
   if (/^(?:(?:show|give) (?:me )?|open )?(?:my |today's )?(?:daily |morning |market )?brief(?:ing)?$/.test(text)) return { page: 'brief' };
   if (/^(?:explain (?:this |my )?(?:quote|fees)|quote costs)$/.test(text)) return { page: 'quote' };
@@ -144,15 +146,16 @@ export function interpret(input, topic, favorites = defaultBoard.symbols) {
   const move = text.match(/^what if sol (drops|rises|falls|gains) 10%$/);
   if (move) return { page: 'practice', move: ['drops', 'falls'].includes(move[1]) ? '-10' : '10' };
   if (/^(?:strategy lab|open strategy lab|backtest|test |paper )/.test(text)) {
-    const match = text.match(/^(?:open strategy lab|strategy lab|paper (?:buy|trade|trading|portfolio)|backtest|test)(?: (sma|moving average|dca))?(?: on)?(?: \$?(100|500|1,?000)(?: of| in)?)?(?: ([a-z]+))?(?: (?:this |over |last |for )?(week|month|year))?$/);
+    const match = text.match(/^(?:open strategy lab|strategy lab|paper (?:buy|trade|trading|portfolio)|backtest|test)(?: (sma|moving average|dca|dip))?(?: on)?(?: \$?(100|500|1,?000)(?: of| in)?)?(?: ([a-z]+))?(?: (?:this |over |last |for )?(week|month|year))?$/);
     const paper = text.startsWith('paper');
     const focused = topic?.focus || (topic?.symbols?.length === 1 && topic.symbols[0]);
     const symbol = match?.[3] ? match[3] === 'it' ? focused : marketName(match[3]) : focused || favorites[0];
     if (!match || !symbol || (paper && (match[1] || match[4])) || (!match[3] && (match[2] || text.startsWith('paper buy')))) {
       throw new Error('Try "Backtest SMA on SOL this month" or "Paper buy $100 of BTC".');
     }
-    return { page: 'lab', mode: paper ? 'paper' : match[1] && match[1] !== 'dca' ? 'trend' : 'compare',
-      symbol, size: match[2]?.replace(',', '') || '500', period: match[4] || 'month' };
+    const settings = { symbol, size: match[2]?.replace(',', '') || '500', period: match[4] || 'month' };
+    if (match[1] === 'dip') return { page: 'strategies', plan: { ...settings, rule: { kind: 'dip', drop: 5 } } };
+    return { page: 'lab', mode: paper ? 'paper' : match[1] && match[1] !== 'dca' ? 'trend' : 'compare', ...settings };
   }
   if (topic?.draft && /^(?:make it|change amount to) [.\d]+$/.test(text)) {
     const { from, to } = topic.draft;

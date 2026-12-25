@@ -8,6 +8,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createSwapperServer } from '../server.js';
+import { externalWallets } from './external-wallet-smoke.mjs';
 import { workspace } from './workspace-smoke.mjs';
 
 const orderId = '019a3c7e-6d2f-7b41-8c3e-2a9f4d5e6b70';
@@ -83,6 +84,10 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 const writes = () => log.filter(row => row.path === '/order' && row.method === 'POST');
 
 async function checkHost() {
+  const release = await fetch(origin + '/perps-release');
+  assert.equal(release.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await release.json(), { origin: null });
+  assert.doesNotMatch(source, /\/perps-release|\/assets\/Exchange-|\/assets\/PrivySession-/);
   const health = await fetch(`${origin}/rift/health`, {
     headers: { cookie: 'test=only', authorization: 'fixture', 'x-api-key': 'browser-fixture' },
   });
@@ -223,7 +228,7 @@ async function checkDeposit(browser, from) {
   const button = name => page.getByRole('button', { name, exact: true });
   const state = () => page.evaluate(key => localStorage.getItem(key), marker);
   const before = writes().length;
-  await page.goto(origin);
+  await page.goto(origin + '/swap');
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   await page.getByRole('button', { name: /^Choose token to send/ }).click();
   await page.getByLabel('Search tokens and chains').fill(from);
@@ -345,6 +350,7 @@ async function run(engine) {
     }
     await page.goto(origin);
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await button('Skip intro').click();
     await button('Get optimal quote').waitFor();
     assert.deepEqual(await page.evaluate(() => window.foreignReads), []);
     assert.ok(!foreign.some(url => /walletconnect|reown|web3modal|fonts\.google/.test(url)));
@@ -475,7 +481,7 @@ async function run(engine) {
       return (await cache.keys()).map(request => new URL(request.url).pathname);
     });
     assert.ok(cached.includes('/index.html') && cached.some(path => path.endsWith('.woff2')));
-    assert.ok(cached.every(path => /^\/(assets\/[^/]+\.(?:js|css|woff2)|icons\/[^/]+\.png|swappy\w+\.png|index\.html|favicon\.svg|manifest\.webmanifest)$/.test(path)));
+    assert.ok(cached.every(path => /^\/(assets\/[^/]+\.(?:js|css|woff2)|assets\/perp-coins-[\w-]+\.webp|icons\/[^/]+\.png|swappy\w+\.png|index\.html|favicon\.svg|manifest\.webmanifest)$/.test(path)));
     if (engine === chromium) {
       revision = 2;
       await page.evaluate(async () => {
@@ -495,6 +501,7 @@ async function run(engine) {
     assert.deepEqual(errors, []);
     await context.close();
     await workspace(browser, origin);
+    await externalWallets(browser, origin);
     await checkDeposit(browser, 'bitcoin.btc');
     await checkDeposit(browser, 'solana.sol');
     console.log(`${engine.name()}: cold offline launch, practice, routes, QR, contacts, interruption, order, two tabs, restart, transaction checks, offline receipt, portfolio, wallet links, alerts, Bitcoin and Solana passed.`);

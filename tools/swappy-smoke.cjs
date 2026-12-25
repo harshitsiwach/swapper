@@ -14,7 +14,7 @@ const feeds = {
 
 async function exercise(page, origin) {
   const errors = [], rift = [], publishers = [];
-  let online = false, recovered = false;
+  let online = false, recovered = false, replayReads = 0;
   page.on('pageerror', error => errors.push(error.message));
   await page.clock.install({ time: now });
   await page.addInitScript(orderId => {
@@ -25,6 +25,7 @@ async function exercise(page, origin) {
       depositAddress: '0x' + '3'.repeat(40), toAddress: '0x' + '2'.repeat(40), estimatedOut: null,
     }]));
     window.walletCalls = [];
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.copied = text; } } });
     window.ethereum = { request: async ({ method }) => { window.walletCalls.push(method); return []; } };
     window.solana = {
       connect: async options => { window.walletCalls.push(options?.onlyIfTrusted ? 'restore' : 'connect'); },
@@ -47,8 +48,17 @@ async function exercise(page, origin) {
     }
     if (url.origin === origin && request.method() === 'GET') return route.continue();
     if (!online || url.hostname !== 'api.coinbase.com') return route.abort();
-    const rates = { USD: '1', SOL: '0.02', ETH: '0.0005' };
+    const rates = { USD: '1', SOL: '0.02', ETH: '0.0005', ...(replayReads >= 2 && { BTC: '0.02' }) };
     const base = path.split('/')[3]?.split('-')[0];
+    if (base === 'BTC' && path.endsWith('/historic') && url.searchParams.get('period') === 'month') {
+      // The first history is usable for a chart, but far too sparse for a replay.
+      const values = [50, 45, 45, 30, 49, 50];
+      const rows = Array.from({ length: 30 }, (_, i) => ({
+        time: String(now / 1000 - (29 - i) * 86400 - 60), price: String(values[i] ?? 60),
+      }));
+      const prices = ++replayReads === 1 ? [rows[0], rows.at(-1)] : rows;
+      return route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, json: { data: { base, currency: 'USD', prices } } });
+    }
     const prices = [604700, 302400, 60].map(age => ({ time: String(now / 1000 - age), price: '100' }));
     const data = path.endsWith('/historic') ? { base, currency: 'USD', prices } : { currency: 'USD', rates };
     return route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, json: { data } });
@@ -115,6 +125,75 @@ async function exercise(page, origin) {
   await button('Record paper trade').click();
   const paper = await stored('paper');
   assert.equal(paper.length, 1);
+
+  await button('Strategy Market').click();
+  await button('Retry Coinbase history').click();
+  await button('$100').click();
+  const dip = page.getByRole('article', { name: 'Dip and rebound' });
+  await dip.getByText(/Net return\s*\+15\.50%$/).waitFor();
+  await dip.getByText(/Worst dip\s*-17\.00%$/).waitFor();
+  assert.equal(await page.getByText('Net return', { exact: true }).count(), 3);
+  assert.equal(replayReads, 2, 'One successful price history for all three plans and both budgets');
+  await button('Review plan: Dip and rebound').click();
+  await page.getByText('Customize rules').click();
+  await button('10%').click();
+  await page.getByText(/The plan lost \$17.00/).waitFor();
+  await page.getByText('$10,015.50', { exact: true }).waitFor();
+  await page.getByText('Share code', { exact: true }).click();
+  await button('Copy code').click();
+  const code = 'SWAPPY1:BTC:1M:100:DIP:10';
+  assert.equal(await page.evaluate(() => window.copied), code);
+  assert.equal(replayReads, 2, 'Inspecting or editing the rule must reuse the comparison samples');
+  assert.equal(await stored('strategies'), null, 'Sharing is not saving');
+  await button('Copy strategy').click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('swapper-strategies-v1'))[0]?.samples.length === 1);
+  const copied = await stored('strategies');
+  assert.deepEqual(copied.map(item => item.code), [code]);
+  assert.ok(copied[0].since >= now && copied[0].samples[0].time >= copied[0].since);
+  await button('View performance').click();
+  await page.getByRole('heading', { name: 'Agent dashboard' }).waitFor();
+  assert.equal(new URL(page.url()).hash, '#agents');
+  await page.getByText(/In cash. Watching for a 10% drop/).waitFor();
+  await page.getByText(/The chart needs a second scheduled price/).waitFor();
+  assert.equal(await page.getByRole('slider', { name: 'Inspect Copy equity samples' }).count(), 0);
+  await page.getByText('Risk & decisions').click();
+  await page.getByText(/No fills yet/).waitFor();
+  assert.equal(await stored('perps-pilot'), null);
+  await button('Strategy Market').click();
+  await page.reload();
+  await button('My copies').click();
+  await button('Open copy').click();
+  await page.getByText('Customize rules').click();
+  await button('Follow the trend').click();
+  await button('25%').click();
+  await button('Save changes').click();
+  const edited = 'SWAPPY1:BTC:1M:100:TREND:5:20:25';
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('swapper-strategies-v1'))[0]?.samples.length === 1);
+  const changed = await stored('strategies');
+  assert.deepEqual(changed.map(item => item.code), [edited]);
+  assert.ok(changed[0].since > copied[0].since, 'Editing starts a new record');
+  await button('My copies').click();
+  await button('Use a code').click();
+  await page.getByLabel('Strategy code').fill(`${code}:SEND`);
+  await button('Preview code').click();
+  await page.getByRole('alert').filter({ hasText: 'Invalid strategy' }).waitFor();
+  await page.getByLabel('Strategy code').fill(code);
+  await button('Preview code').click();
+  await button('Copy strategy').waitFor();
+  assert.equal(new URL(page.url()).hash, '#strategies', 'No code in the URL');
+  assert.deepEqual(await stored('strategies'), changed, 'Import is preview only');
+  await ask(edited);
+  await page.getByText('Saved in My copies.').waitFor();
+  assert.equal(await button('Copy strategy').count(), 0);
+  await button('My copies').click();
+  await dismiss(button('Remove'));
+  assert.deepEqual(await stored('strategies'), changed);
+  await button('Remove').click();
+  await button('Remove copy').click();
+  assert.deepEqual(await stored('strategies'), []);
+  assert.deepEqual(await stored('paper'), paper, 'Strategy replays cannot spend the practice portfolio');
+  assert.deepEqual(await page.evaluate(() => window.walletCalls), []);
+  assert.deepEqual(rift, []);
 
   await ask('Weekly board: BTC and SOL with news');
   await button('Edit & save').click();
@@ -514,7 +593,7 @@ async function run(engine, origin) {
       console.error(await mobile.locator('.quote-card, .review-card, .deposit-panel').allInnerTexts());
       throw error;
     }
-    console.log(`${engine.name()}: Swappy isolation, reports, local saves, keyboard navigation, optimal review and payment recovery passed.`);
+    console.log(`${engine.name()}: Swappy isolation, strategies, share codes, reports, local saves, keyboard navigation, optimal review and payment recovery passed.`);
   } finally { await browser.close(); }
 }
 

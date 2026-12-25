@@ -144,6 +144,13 @@ code { font-family: var(--font-mono); }
 
 .icon-badge { display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 50%; background: #fff; border: 2px solid var(--ink); overflow: hidden; }
 .icon-badge svg { display: block; }
+.pp-coin {
+  position: relative; width: var(--coin-size); height: var(--coin-size);
+  background: var(--ink); color: var(--card);
+}
+/* Keep a monogram beneath the opaque artwork, including when the sheet can't load. */
+.pp-coin::before { content: attr(data-initials); font: 700 calc(var(--coin-size) * .38) / 1 var(--font-mono); }
+.pp-coin > span { position: absolute; inset: 0; background-repeat: no-repeat; transition-property: none; }
 .icon-tile {
   display: inline-flex; align-items: center; justify-content: center;
   border-radius: 50%; border: 2px solid var(--ink);
@@ -790,7 +797,7 @@ body {
   right: max(16px, env(safe-area-inset-right));
 }
 
-@media (max-width: 1110px) {
+@media (max-width: 1160px) {
   .install-app { min-width: 44px; padding-inline: 8px; }
   .install-app span { display: none; }
   .main-tabs a { padding-inline: 6px; font-size: .85rem; }
@@ -798,6 +805,12 @@ body {
   .main-grid { gap: 24px; }
   .history-item { flex-wrap: wrap; }
   .history-main { min-width: 120px; }
+}
+
+@media (min-width: 981px) and (max-width: 1050px) {
+  .main-tabs a { padding-inline: 5px; gap: 3px; }
+  .topbar { gap: 8px; }
+  .swappy-link img { width: 36px; height: auto; }
 }
 
 @media (max-width: 980px) {
@@ -808,7 +821,7 @@ body {
   .main-grid { grid-template-columns: minmax(0, 1fr); }
   .main-tabs {
     position: fixed; z-index: 50; bottom: 0; left: 0; right: 0; margin: auto;
-    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
     max-width: 680px; border-radius: 18px 18px 0 0; border-bottom: 0;
     padding: 5px max(5px, env(safe-area-inset-right)) calc(7px + env(safe-area-inset-bottom)) max(5px, env(safe-area-inset-left));
     box-shadow: 0 -3px 0 var(--ink);
@@ -824,6 +837,7 @@ body {
 }
 
 @media (max-width: 640px) {
+  .main-tabs a { font-size: clamp(.65rem, 2.85vw, .77rem); }
   /* iOS Safari zooms inputs under 16px — keep form text at 16px */
   input, select, .field-input, .picker-search, .custom-form input, .custom-form select {
     font-size: 16px;
@@ -903,7 +917,7 @@ body {
   .quest-link { margin-top: 19px; }
 }
 @media (max-width: 355px) {
-  .main-tabs a { font-size: .69rem; }
+  .main-tabs a { font-size: .625rem; }
   .swappy-link span { display: none; }
   .swappy-link { padding-inline: 5px; font-size: .74rem; }
   .swap-card { padding: 10px; }
@@ -930,5 +944,6 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .route-connector-line { animation: none; }
   .bouncy-dots span { animation: none; }
-  * { transition-duration: 0.01ms !important; }
+  /* A nonzero duration on every element also animates responsive layout in WebKit. */
+  *, *::before, *::after { transition: none !important; }
 }

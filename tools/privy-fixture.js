@@ -64,4 +64,10 @@ export function useLogin({ onComplete, onError }) {
 }
 export const useWallets = () => ({ ready: true, wallets });
 export const useSignTransaction = () => ({ signTransaction: () => { throw new Error('No signing during login'); } });
+export const useSignTypedData = () => ({
+  signTypedData(typed, options) {
+    window.privyCalls.push('signTypedData');
+    return window.privySign(typed, options);
+  },
+});
 export const useCreateWallet = () => ({ createWallet: () => { throw new Error('Do not create an additional wallet'); } });

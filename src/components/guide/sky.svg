@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 840" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#2ed9ff"/>
+      <stop offset=".68" stop-color="#89f0ff"/>
+      <stop offset="1" stop-color="#ccf8eb"/>
+    </linearGradient>
+    <pattern id="print" patternUnits="userSpaceOnUse" width="14" height="14">
+      <circle cx="3" cy="3" r="1.5" fill="#171410" opacity=".14"/>
+      <circle cx="10" cy="10" r="1.5" fill="#171410" opacity=".14"/>
+    </pattern>
+    <g id="cloud" stroke-linejoin="round">
+      <path d="M4 74Q4 48 34 47C40 -9 122 -13 134 42Q165 29 175 59Q198 55 201 78L195 80H10Z" fill="#b7f4ff"/>
+      <path fill="#fffdf4" d="M4 70Q5 48 34 47C40 -9 122 -13 134 42Q160 30 173 55Q143 43 126 61Q118 55 111 55Q89 25 61 56Q43 53 37 66Z"/>
+      <path d="M4 78Q2 48 34 47C40 -9 122 -13 134 42Q165 29 175 59Q198 55 201 78ZM134 42L135 50M34 47L41 48" fill="none"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H720V840H0Z"/>
+  <path fill="#fffdf4" opacity=".22" d="M370 406L-40 80V-40ZM370 406L180 -40H305ZM370 406L456 -40H568ZM370 406L760 -14V126ZM370 406L760 252V334ZM370 406L760 465V563ZM370 406L760 719V890ZM370 406L566 890H449ZM370 406L289 890H168ZM370 406L-40 880V697ZM370 406L-40 573V465ZM370 406L-40 320V226Z"/>
+  <path fill="url(#print)" d="M0 0H720V840H0Z"/>
+  <g stroke="#171410" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+    <use href="#cloud" transform="translate(-67 108) scale(.96)"/>
+    <use href="#cloud" transform="translate(647 322) scale(.85)"/>
+    <path fill="none" d="M66 199h28m12 0h7M679 402h37"/>
+    <g transform="translate(0 54)">
+    <path fill="#b7f4ff" d="M-20 492Q32 457 70 510Q109 497 126 544C185 501 239 543 236 603Q263 584 290 619L502 629Q506 580 557 584Q568 528 615 538C594 468 693 440 741 482V865H-20Z"/>
+    <path fill="url(#print)" d="M-20 492Q32 457 70 510Q109 497 126 544C185 501 239 543 236 603Q263 584 290 619L502 629Q506 580 557 584Q568 528 615 538C594 468 693 440 741 482V865H-20Z" stroke="none"/>
+    </g>
+    <path fill="#fffdf4" stroke-width="6" d="M-20 550Q41 525 64 578C118 546 183 586 170 660Q199 630 243 655Q271 615 359 638Q420 604 477 679C469 620 545 583 588 637Q602 605 635 607C622 546 689 497 741 548V870H-20Z"/>
+    <path stroke="none" fill="#c3f5ff" d="M-10 590Q65 576 60 657Q128 593 157 659Q111 645 91 690Q168 643 185 730Q206 703 258 748Q239 760 255 789C268 730 318 731 344 758Q363 718 425 744Q431 726 463 729Q467 673 509 682Q528 645 558 665Q513 666 527 710Q571 680 597 721C576 644 648 610 677 641C652 589 686 542 741 566V860H-10Z"/>
+    <path fill="none" d="M170 660l-8 12M476 679l4 15M588 637l8 13M635 607l12 2M104 598q31 4 37 37M655 591q-1-15 14-27"/>
+    <path fill="#fffdf4" stroke-width="6" d="M-30 684Q20 651 72 702Q128 679 155 737Q197 723 216 766Q276 754 292 807Q352 750 389 813Q406 768 463 770Q473 723 524 729Q533 693 574 696Q595 653 651 681C647 633 696 611 741 622V884H-30Z"/>
+    <path fill="none" d="M72 702l9 13M155 737l3 13M292 807l2 12M463 770l12 2M574 696l10 1M651 681l2 12"/>
+  </g>
+</svg>
