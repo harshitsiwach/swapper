@@ -9,6 +9,16 @@
     "scaffold_repo": "harshitsiwach/swapper",
     "physical_device_tested": false
   },
+  "debug": {
+    "issues_resolved": [
+      {
+        "error": "External wallet did not open or a timeout appeared as a decline",
+        "cause": "Empty wc: preflight, no second launch after an intent failed, and a shared MWA failure message",
+        "fix": "Keep both launch formats package-scoped, offer store or QR recovery, distinguish timeouts and discard cancelled MWA results."
+      }
+    ],
+    "last_debug_session": "2026-12-23T23:11:19Z"
+  },
   "pipeline": {
     "ingestion_method": "rpc-polling",
     "data_types": ["order-status", "reference-prices", "historical-prices", "market-volume", "search-trends", "bitcoin-sentiment", "chain-tvl", "news-headlines"],
@@ -16,7 +26,7 @@
     "backfill_implemented": false
   },
   "review": {
-    "scope": "Kotlin client and emulator fixtures, not live settlement",
+    "scope": "Kotlin client and emulator fixtures, not live settlement. Perps unit tests, APK builds and PerpFlowTest on the Android 15 emulator passed.",
     "security_score": "B",
     "quality_score": "B",
     "ready_for_mainnet": false,
@@ -89,6 +99,17 @@ Strategy Lab additionally uses sampled Coinbase history for 1W/1M/1Y
 backtests and fresh references for its separate virtual ledger. Starting cash
 is $10,000, each buy or sale costs $0.50, and no partial total or leverage is
 allowed. Swappy may open a simulation, never confirm a paper or live trade.
+
+Strategy Market and Agent dashboard use bounded, conflict-checked local
+copies. Require a start for undated copies. Only post-copy prices count.
+Check feed freshness at full precision before persisting milliseconds.
+StrategyFlowTest covers offline save and the first price on reconnect.
+
+Perps has separate Paper and foreground-only Autopilot ledgers. SWAPPY1
+codes only preview settings. For Testnet or Live, review and sign each
+HyperCore action with Privy Ethereum; a lost reply requires reconciliation,
+never resubmission. Leave `SWAPPER_PERPS_LIVE_HOST` empty locally. See
+`android/README.md` for the release gate and hardware checks.
 
 Swappy Boards stores up to eight explicitly saved names and validated layouts
 in private preferences. Boards share Market pulse readings, not the swap model.

@@ -1,6 +1,5 @@
 package com.swapper.android
 
-import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -10,6 +9,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -40,14 +41,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
 
-private fun EvmProvider.intent(context: Context, uri: String): Intent? {
-    val links = if (scheme == null) listOf(uri) else listOf(
-        "$scheme://wc".toUri().buildUpon().appendQueryParameter("uri", uri).build().toString(), uri)
-    for (link in links) {
-        val intent = Intent(Intent.ACTION_VIEW, link.toUri()).setPackage(appId)
-        if (intent.resolveActivity(context.packageManager) != null) return intent
-    }
-    return null
+@Composable
+private fun StoreLink(label: String, appId: String) {
+    val browser = LocalUriHandler.current
+    var failed by remember(appId) { mutableStateOf(false) }
+    TextButton(onClick = {
+        failed = runCatching { browser.openUri("https://play.google.com/store/apps/details?id=$appId") }.isFailure
+    }) { Title(label, 16) }
+    if (failed) Text("Couldn't open Google Play. Search for the wallet there.", color = Red)
 }
 
 @Composable
@@ -55,9 +56,12 @@ internal fun WalletPanel(model: SwapModel, sender: ActivityResultSender) {
     val evm = model.evm
     val session = evm.session
     val context = LocalContext.current
-    var missing by remember { mutableStateOf<String?>(null) }
+    var missing by remember { mutableStateOf<EvmProvider?>(null) }
     if (evm.pending) {
-        PairingPanel(evm)
+        PairingPanel(evm) {
+            evm.cancel()
+            missing = it
+        }
         return
     }
     Text("Quotes don't require a wallet. Connecting shares public addresses, not keys. Review and approve each deposit separately in Orders.",
@@ -85,14 +89,31 @@ internal fun WalletPanel(model: SwapModel, sender: ActivityResultSender) {
         Text(evmNetworks.joinToString(" · ") { it.token.network }, fontSize = 14.sp)
         if (!evm.configured) Text("WalletConnect is not configured in this build. Solana is still available.", color = Red)
         else {
-            (missing ?: evm.message)?.let { Text(it, color = Red) }
+            evm.message?.let { Text(it, color = Red) }
+            missing?.let { wallet ->
+                AlertDialog(onDismissRequest = { missing = null }, containerColor = Paper,
+                    title = { Title("Can't open ${wallet.label}", 21) },
+                    text = {
+                        Column {
+                            Text("Install or update ${wallet.label} and open it once. Or use WalletConnect with another app or a second device.")
+                            StoreLink("View in Google Play", requireNotNull(wallet.appId))
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            missing = null
+                            evm.connect(EvmProvider.WalletConnect)
+                        }) { Text("Use WalletConnect") }
+                    },
+                    dismissButton = { TextButton(onClick = { missing = null }) { Text("Cancel") } })
+            }
             Column(Modifier.fillMaxWidth().sticker(Color.White), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 EvmProvider.entries.forEach { provider ->
                     Row(Modifier.fillMaxWidth().clickable(enabled = !model.connecting, role = Role.Button) {
-                        missing = null
-                        if (provider.appId != null && provider.intent(context, "wc:") == null) {
-                            missing = "${provider.label} isn't available on this phone. Try WalletConnect instead."
-                        } else evm.connect(provider)
+                        // An empty wc: probe is not a valid pairing and can miss installed handlers.
+                        if (provider.appId != null && context.packageManager.getLaunchIntentForPackage(provider.appId) == null)
+                            missing = provider
+                        else evm.connect(provider)
                     }.heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         Image(painterResource(provider.icon), null, Modifier.size(32.dp))
@@ -148,9 +169,17 @@ internal fun WalletPanel(model: SwapModel, sender: ActivityResultSender) {
     }
     Title("Solana", 20)
     model.address?.let { OrderField("Mainnet account", it, copy = true) }
-    model.walletMessage?.let { Text(it, color = Red) }
-    if (model.connecting) Busy("Waiting for Solana wallet...")
-    else Action(if (model.address == null) "Connect Solana wallet" else "Disconnect Solana", Aqua) { model.wallet(sender) }
+    model.walletIssue?.let { issue ->
+        Text(issue.message, color = Red)
+        if (issue == SolanaIssue.Missing) {
+            StoreLink("Get Phantom", "app.phantom")
+            StoreLink("Get Solflare", "com.solflare.mobile")
+        }
+    }
+    if (model.connecting) {
+        Busy("Waiting for Solana wallet...")
+        TextButton(onClick = model::stopWalletRequest) { Title("Stop waiting", 17) }
+    } else Action(if (model.address == null) "Connect Solana wallet" else "Disconnect Solana", Aqua) { model.wallet(sender) }
 }
 
 private enum class LoginStep { Start, Email, Code }
@@ -225,16 +254,19 @@ internal fun PrivyPanel(wallet: PrivyWallet, external: Boolean, paying: Boolean)
 }
 
 @Composable
-private fun PairingPanel(evm: EvmWallet) {
+private fun PairingPanel(evm: EvmWallet, unavailable: (EvmProvider) -> Unit) {
     val provider = evm.provider
     val uri = evm.pairingUri
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var missing by remember { mutableStateOf(false) }
+    var missing by remember(uri) { mutableStateOf(false) }
     fun open() {
-        if (uri == null || uri != evm.pairingUri || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
-        val intent = provider.intent(context, uri)
-        missing = intent == null || runCatching { context.startActivity(intent) }.isFailure
+        if (uri == null || uri != evm.pairingUri || provider != evm.provider ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        missing = !provider.openPairing(uri) { link, target ->
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, link.toUri()).setPackage(target)) }.isSuccess
+        }
+        if (missing && provider.appId != null && evm.session == null) unavailable(provider)
     }
     val account = evm.session?.selected
     if (account != null) {
@@ -265,7 +297,8 @@ private fun PairingPanel(evm: EvmWallet) {
             }
             Action("Open a wallet app", Aqua) { open() }
         }
-        if (missing) Text("No compatible app found. Try another wallet or use WalletConnect QR.", color = Red)
+        if (missing) Text(if (account == null) "No compatible app found. Scan the QR with a wallet on another device."
+            else "Couldn't open the wallet. Cancel and retry with the original account.", color = Red)
     }
     evm.message?.let { Text(it, color = Red) }
     TextButton(onClick = { evm.cancel() }, modifier = Modifier.fillMaxWidth()) { Title("Cancel connection", 18) }

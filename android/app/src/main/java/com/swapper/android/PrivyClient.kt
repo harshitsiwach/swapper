@@ -37,6 +37,9 @@ internal interface PrivyClient {
     suspend fun logout()
     suspend fun prepareEvm(accounts: PrivyAccounts, transfer: EvmTransfer): PrivyEvmRequest
     suspend fun sign(accounts: PrivyAccounts, transfer: SolanaTransfer): ByteArray
+    suspend fun perpsChain(accounts: PrivyAccounts): String = error("Privy trading not available")
+    suspend fun signPerps(accounts: PrivyAccounts, chain: String, action: HyperAction, valid: () -> Boolean): String =
+        error("Privy trading not available")
 }
 
 internal fun EvmTransfer.privyRequest() = EthereumRpcRequest.ethSendTransaction(payload().toString())
@@ -125,5 +128,21 @@ internal class AndroidPrivyClient(app: Application) : PrivyClient {
         require(transfer.authorized(accounts.solana))
         val signed = current(accounts).sol.provider.signTransaction(transfer.bytes()).getOrThrow()
         return Base64.getDecoder().decode(signed)
+    }
+
+    override suspend fun perpsChain(accounts: PrivyAccounts): String {
+        val result = current(accounts).evm.provider.request(EthereumRpcRequest("eth_chainId", emptyList())).getOrThrow()
+        check(this.accounts == accounts && result.method == "eth_chainId" && result.data.matches(Regex("0x[0-9a-fA-F]{1,8}")))
+        return result.data
+    }
+
+    override suspend fun signPerps(accounts: PrivyAccounts, chain: String, action: HyperAction, valid: () -> Boolean): String {
+        val provider = current(accounts).evm.provider
+        val request = action.request(accounts.ethereum)
+        check(chain == perpsChain(accounts) && valid())
+        currentCoroutineContext().ensureActive()
+        val result = provider.request(request).getOrThrow()
+        check(result.method == "eth_signTypedData_v4" && valid() && chain == perpsChain(accounts))
+        return result.data
     }
 }

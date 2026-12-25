@@ -33,6 +33,18 @@ internal class PrivyWallet(
 
     fun interruptReview() { revision = UUID.randomUUID() }
 
+    fun perpsSigner(): PerpSigner? {
+        val pair = accounts ?: return null
+        val session = revision
+        return object : PerpSigner {
+            override val user = pair.ethereum.lowercase()
+            override fun current() = revision == session && accounts == pair && progress == null && available()
+            override suspend fun chain() = client.perpsChain(pair)
+            override suspend fun sign(chain: String, action: HyperAction, valid: () -> Boolean) =
+                client.signPerps(pair, chain, action) { current() && valid() }
+        }
+    }
+
     private fun select(pair: PrivyAccounts?) {
         observer?.cancel()
         interruptReview()

@@ -97,6 +97,29 @@ internal fun SwappyPanel(model: SwapModel, close: () -> Unit, apply: (SwapDraft)
     var topic by remember { mutableStateOf<SwappyTopic?>(null) }
     var state by remember { mutableStateOf(NanoState.Checking) }
     var first by remember { mutableIntStateOf(0) }
+    var desk by remember { mutableStateOf<PerpMode?>(null) }
+    var strategies by remember { mutableStateOf<CoachAction.Strategies?>(null) }
+    desk?.let {
+        PerpsPanel(it, model.privy, model.externalWallet) { desk = null }
+        return
+    }
+    strategies?.let {
+        StrategyPanel(it, openPilot = {
+            strategies = CoachAction.Strategies(StrategyPage.Agents)
+            desk = PerpMode.Autopilot
+        }, close = { strategies = null })
+        return
+    }
+    fun openStrategies(request: CoachAction.Strategies) {
+        focus.clearFocus()
+        reply = null
+        strategies = request
+    }
+    val destination = when (input.trim().lowercase()) {
+        "open perps", "perps", "hyperliquid perps", "open hyperliquid perps" -> PerpMode.Paper
+        "swappy autopilot", "open autopilot", "autopilot" -> PerpMode.Autopilot
+        else -> null
+    }
     val question = remember(input) { SwappyQuestion.parse(input) }
     val coach = remember(input, topic) { CoachRequest.parse(input, topic) }
     val exampleText = topic?.example ?: SwappyRequest.example
@@ -128,6 +151,7 @@ internal fun SwappyPanel(model: SwapModel, close: () -> Unit, apply: (SwapDraft)
                         is CoachAction.Boards -> reply = Reply.Boards(action.board, engine)
                         is CoachAction.Practice -> reply = Reply.Practice(action.lesson, engine, action.trade)
                         is CoachAction.Lab -> reply = Reply.Lab(action.query)
+                        is CoachAction.Strategies -> openStrategies(action)
                         is CoachAction.Research -> reply = Reply.Research(action.query)
                         is CoachAction.Price -> reply = Reply.Price(action)
                         is CoachAction.Gas -> reply = Reply.Gas(action)
@@ -231,6 +255,10 @@ internal fun SwappyPanel(model: SwapModel, close: () -> Unit, apply: (SwapDraft)
                 when {
                     working -> Busy("Reading your request...")
                     input.isBlank() -> Action("Use this example", Aqua) { fill(exampleText) }
+                    destination != null -> Action(if (destination == PerpMode.Paper) "Open paper perps" else "Open Autopilot", Aqua) {
+                        focus.clearFocus()
+                        desk = destination
+                    }
                     question != null -> Action("Ask Swappy", Aqua) {
                         focus.clearFocus()
                         reply = Reply.Insight(question)
@@ -239,6 +267,26 @@ internal fun SwappyPanel(model: SwapModel, close: () -> Unit, apply: (SwapDraft)
                 }
             }
             Spacer(Modifier.height(17.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CoachButton("Strategy Market", Gold, Modifier.weight(1f), enabled = !working) {
+                    openStrategies(CoachAction.Strategies())
+                }
+                CoachButton("Agent dashboard", Mint, Modifier.weight(1f), enabled = !working) {
+                    openStrategies(CoachAction.Strategies(StrategyPage.Agents))
+                }
+            }
+            Spacer(Modifier.height(13.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CoachButton("Paper perps", Lime, Modifier.weight(1f), enabled = !working) {
+                    focus.clearFocus()
+                    desk = PerpMode.Paper
+                }
+                CoachButton("Autopilot", Aqua, Modifier.weight(1f), enabled = !working) {
+                    focus.clearFocus()
+                    desk = PerpMode.Autopilot
+                }
+            }
+            Spacer(Modifier.height(13.dp))
             CoachButton("Daily brief", Gold, Modifier.fillMaxWidth(), Icons.Default.DateRange, !working) {
                 focus.clearFocus()
                 reply = Reply.Brief
@@ -387,7 +435,9 @@ internal fun SwappyPanel(model: SwapModel, close: () -> Unit, apply: (SwapDraft)
                             memory = it
                         }
                     }) { reply = null }
-                    is Reply.Lab -> StrategyLabPanel(response.query) { reply = null }
+                    is Reply.Lab -> StrategyLabPanel(response.query, preview = {
+                        openStrategies(CoachAction.Strategies(preview = it))
+                    }) { reply = null }
                     is Reply.Price -> PricePanel(response.preview)
                     is Reply.Gas -> GasPanel(response.preview)
                     is Reply.Ready -> {
@@ -415,6 +465,7 @@ internal fun SwappyPanel(model: SwapModel, close: () -> Unit, apply: (SwapDraft)
                         Text("Ask about a market, then “Compare it with BTC” or “Alert me below $50”. Tap the topic to forget it. Closing Swappy clears context.")
                         Text("Try “What if SOL drops 10%?” in Practice. It uses sample prices. On supported devices, AI helps select chart metrics and lessons. Swapper calculates every figure.")
                         Text("Try \"Research SOL this month\" for a report with sources. \"Backtest SMA on BTC\" opens Strategy Lab. Ask \"Where is my swap?\" for your last saved order status.")
+                        Text("Copy a rule in Strategy Market, then ask for \"Agent dashboard\" to see paper results since saving. A SWAPPY1 code only previews rules.")
                         Text("For a swap, include an amount, token symbols and their networks. Voice input is optional and stays on device.")
                         Text("Tap “Get live quote” to send only the pair and amount to Rift. I can't access keys, sign or send payments.",
                             Modifier.fillMaxWidth().sticker(Mint).padding(16.dp))

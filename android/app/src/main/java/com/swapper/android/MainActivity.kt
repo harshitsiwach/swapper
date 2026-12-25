@@ -1,5 +1,6 @@
 package com.swapper.android
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.core.content.edit
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.solana.mobilewalletadapter.clientlib.ActivityResultSender
 import kotlinx.coroutines.delay
@@ -71,32 +73,61 @@ internal val Display = FontFamily(Font(R.font.fredoka, weight = FontWeight.Bold,
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<SwapModel>()
+    private val guide by lazy { getSharedPreferences("swapper.guide", MODE_PRIVATE) }
+    private var welcome by mutableStateOf(false)
+
+    // Check local state before creating the model, which starts a live quote.
+    private fun firstVisit(): Boolean {
+        if (intent.data != null || intent.action == Intent.ACTION_VIEW || guide.contains("seen.v1")) return false
+        val app = application as SwapperApplication
+        if (!app.orders.readable || app.orders.orders.value.isNotEmpty() || app.evm.hasSavedConnection) return false
+        if (getSharedPreferences("pairs", MODE_PRIVATE).all.isNotEmpty() ||
+            getSharedPreferences(PaperBook.KEY, MODE_PRIVATE).contains(PaperBook.KEY) ||
+            noBackupFilesDir.list()?.none { it == strategyFile || it.startsWith("perps-") } != true) return false
+        GasTracker.restore(this)
+        PriceTracker.restore(this)
+        return GasTracker.watches.value.isEmpty() && PriceTracker.watches.value.isEmpty() && !BriefReminder.enabled(this)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.light(0, 0), SystemBarStyle.light(0, 0))
         val sender = ActivityResultSender(this)
+        welcome = firstVisit()
         setContent {
-            if (model.viewingOrders) DisposableEffect(window) {
+            if (!welcome && model.viewingOrders) DisposableEffect(window) {
                 val secure = WindowManager.LayoutParams.FLAG_SECURE
                 val alreadySecure = window.attributes.flags and secure != 0
                 window.addFlags(secure)
                 onDispose { if (!alreadySecure) window.clearFlags(secure) }
             }
             MaterialTheme(colorScheme = lightColorScheme(primary = Ink, surface = Paper, onSurface = Ink)) {
-                Swapper(model, sender)
+                if (welcome) SwapGuide(replay = false) {
+                    guide.edit { putBoolean("seen.v1", true) }
+                    welcome = false
+                } else Swapper(model, sender)
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == Intent.ACTION_VIEW) {
+            setIntent(intent)
+            if (!welcome) model.showingIntro = false
+            welcome = false
         }
     }
 
     override fun onResume() {
         super.onResume()
+        if (welcome) return
         model.expire()
-        if (!model.showingSwappy && model.privy?.accounts == null) model.evm.refresh()
+        if (!model.showingIntro && !model.showingSwappy && model.privy?.accounts == null) model.evm.refresh()
     }
 
     override fun onPause() {
-        model.pausePrivyReview()
+        if (!welcome) model.pausePrivyReview()
         super.onPause()
     }
 }
@@ -139,7 +170,7 @@ internal fun Action(text: String, color: Color = Gold, enabled: Boolean = true, 
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .heightIn(min = 56.dp).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically) {
-        Title(text, 20)
+        Title(text, 20, Modifier.weight(1f, fill = false))
         if (enabled) Icon(Icons.AutoMirrored.Filled.ArrowForward, null)
     }
 }
@@ -151,6 +182,15 @@ private enum class Sheet { Send, Receive, Saved, Wallet, Gas }
 private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
     val focus = LocalFocusManager.current
     var modal by rememberSaveable { mutableStateOf<Sheet?>(null) }
+    var desk by remember { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    if (model.showingSwappy && desk) {
+        PerpsPanel(PerpMode.Paper, model.privy, model.externalWallet) {
+            desk = false
+            model.closeSwappy()
+        }
+        return
+    }
     val pair = model.pair
     val evm = model.evm
     val active = evm.session?.selected
@@ -159,6 +199,10 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
     WatchGas(modal == Sheet.Gas)
     WatchPrices()
     WatchOrders(model)
+    if (model.showingIntro) {
+        SwapGuide(replay = true) { model.showingIntro = false }
+        return
+    }
     fun open(sheet: Sheet) {
         focus.clearFocus()
         modal = sheet
@@ -174,7 +218,7 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
     } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         PaperBackground()
         Column(Modifier.widthIn(max = 540.dp).fillMaxWidth().safeDrawingPadding().imePadding()
-            .verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 21.dp, top = 14.dp, bottom = 28.dp),
+            .verticalScroll(scroll).padding(start = 18.dp, end = 21.dp, top = 14.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(15.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Swapper", Modifier.weight(1f).rotate(-3f), style = TextStyle(color = Ink,
@@ -195,7 +239,7 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
                         embedded != null -> "Privy"
                         both -> "2 wallets"
                         address != null -> address.take(4) + "..." + address.takeLast(4)
-                        evm.pending || model.privy?.progress != null -> "Connecting"
+                        evm.pending || model.connecting || model.privy?.progress != null -> "Connecting"
                         else -> "Connect"
                     }, 17)
                 }
@@ -281,17 +325,27 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
                     Action("Review best route", Aqua) { focus.clearFocus(); model.fetch(optimal = true) }
                 }
             }
+            CoachButton("Perps  /  Swappy Autopilot", Mint, Modifier.fillMaxWidth()) {
+                focus.clearFocus()
+                model.openSwappy()
+                desk = model.showingSwappy
+            }
             OrdersShortcut(model) {
                 focus.clearFocus()
                 model.openOrders()
             }
             Text("Rift estimates can change. Review an order before depositing.",
                 fontSize = 13.sp, lineHeight = 18.sp, color = Muted)
+            TextButton(onClick = { focus.clearFocus(); model.showingIntro = true },
+                enabled = !evm.pending && !evm.restoring && !model.connecting && model.privy?.progress == null) {
+                Icon(Icons.Default.Refresh, null)
+                Text("Replay intro", Modifier.padding(start = 8.dp), fontWeight = FontWeight.Bold)
+            }
         }
     }
     if (modal != null || model.reviewing) {
         val close = {
-            if (modal == Sheet.Wallet) evm.cancel()
+            if (modal == Sheet.Wallet) model.stopWalletRequest()
             if (model.reviewing) model.closeReview() else modal = null
         }
         ModalBottomSheet(onDismissRequest = close, containerColor = Paper,

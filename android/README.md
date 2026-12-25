@@ -28,37 +28,61 @@ and health only.
 `BoardTest` and `MarketIntelTest` check commands, storage, pricing and feed
 failures locally. Run `BoardFlowTest` on the emulator for the editor, news
 retries, chart handoffs and research export availability. It uses fixtures
-without a wallet or swap model. With only the test emulator connected,
-`./gradlew connectedDebugAndroidTest` runs both instrumentation suites.
+without a wallet or swap model. `PerpFlowTest` covers bundled artwork,
+contract search through review, manual fills, separate Autopilot funds,
+code previews and the Live lock using an in-memory feed.
+`StrategyPerformanceTest` and `StrategyFlowTest` cover accounting, storage
+conflicts, offline copies and the first price on reconnect.
+With only the test emulator connected, `./gradlew connectedDebugAndroidTest`
+runs the instrumentation suites.
 `assembleRelease` outputs an unsigned APK, not a Play-ready signed build.
 
 `IntentBenchmarkTest` uses the same 24 synthetic cases as iPhone and web.
 The `web` branch documents the offline DMind trial in
 `tools/intent-evaluation.md`. No experimental weights or actions ship here.
 
+## First swap tutorial
+
+On a fresh launch, **Try a practice swap** walks through an ETH to USDC
+estimate, a receiving-network check and deposit safety. The examples are
+fixed and offline. The first-run guide opens before the swap model requests
+any quote. **Skip intro** or finish once, then use **Replay intro** below
+Orders to revisit the guide without replacing your current swap.
+
+The circular arrow replays Swappy's landing. With Android animations
+disabled the scene stays still. Saved connections, existing or unreadable
+orders, trading records and alerts bypass the guide. A wallet return also
+closes an open replay. `GuideFlowTest` covers practice, restoring a step,
+skipping and closing a replay.
+
 ## Wallet connections
 
 ### Privy (email code)
 
-In [Privy app clients](https://docs.privy.io/basics/get-started/dashboard/app-clients),
-use the same app as web and iPhone. Verify email branding, enable email codes
-and user-owned Ethereum and Solana wallets, and add an Android app client.
-Register application ID `com.swapper.android` and allowed URL scheme
-`swapper-android`. Use the actual release identifiers if you change them.
+Select the same Privy app as web and iPhone. Verify the app name and enable
+**Email** under [User management > Authentication](https://dashboard.privy.io/apps?page=login-methods).
+In [App settings > Basics > Domains and clients](https://dashboard.privy.io/apps?setting=domains&page=settings),
+find the mobile ID under **Configure by client** and choose **Edit > Mobile**.
+Add `com.swapper.android` to **Allowed app identifiers** and click **Save Changes**.
+An empty list blocks native requests. The same
+[mobile client](https://docs.privy.io/basics/get-started/dashboard/app-clients)
+can also allow `com.swapper.ios` as a separate entry. For redirect flows,
+register `swapper-android` under **Allowed app URL schemes**.
 Set **public** IDs in the ignored `android/local.properties` or the build
 environment (which takes precedence), then rebuild:
 
 ```properties
 PRIVY_APP_ID=your_public_app_id
-PRIVY_CLIENT_ID=your_public_android_client_id
+PRIVY_CLIENT_ID=your_public_mobile_client_id
 ```
 
-Never supply an app secret or a web or iOS client ID. Without both IDs the
+Never supply an app secret or a web client ID. Without both IDs the
 app offers external wallets and quotes. The Privy SDK requires API 28+ and
 WebView 76+ for WebView-backed wallet operations. Test on hardware before release.
 
-**Continue with Privy** opens an existing session or requests an email code.
-The app connects the user's primary embedded EVM and Solana wallets. A silent
+**Continue with Privy** opens an existing session or shows the email form.
+Only **Send email code** requests the first code. After verification the SDK
+opens or creates the user's primary embedded EVM and Solana wallets. A silent
 restore cannot create more wallets or send funds. Disconnect external wallets
 before switching. **Sign out of Privy** disconnects both accounts, not your
 order history. Bitcoin is still manual.
@@ -76,9 +100,16 @@ environment takes precedence. The ID is bundled with the app; it is not a
 server secret. Allow `com.swapper.android` in your Reown project. Omitting the
 ID disables Reown pairing without disabling Privy, Solana or quotes.
 
-- **Connect** offers MetaMask, Rainbow and Coinbase Wallet via Android deep
-  links scoped to their packages. **WalletConnect** can open another compatible
-  wallet on this phone or show a QR code to scan on a second device.
+- **Connect** offers MetaMask, Rainbow and Coinbase Wallet. Both the app link
+  and the `wc:` fallback target only the selected package. If neither opens,
+  **View in Google Play** takes you to that wallet's listing. **Use
+  WalletConnect** starts a fresh pairing for another compatible app or
+  a QR code to scan on a second device. It never redirects a deposit request.
+- **Connect Solana wallet** opens Android's Mobile Wallet Adapter (MWA).
+  If there is no compatible app, install and set up Phantom or Solflare,
+  return to Swapper and tap **Connect Solana wallet** again. **Stop waiting**
+  or closing the sheet cancels a pending connection, not a payment. A fresh
+  connection rediscovers wallets rather than reusing a failed app link.
 - **Connect** requests only `eth_accounts`, `eth_chainId`, `accountsChanged`
   and `chainChanged` for Ethereum (1), Base (8453), Arbitrum One (42161)
   and BNB Chain (56). Only approved chain/address combinations are shown.
@@ -307,6 +338,20 @@ Open **Ask Swappy** on Swap. The following examples work without a model.
   USDC, $50 per SOL, a $1 route cost and a separate $0.50 wallet fee. Three
   questions cover costs, gas and the receiving network. Practice never
   requests a quote, opens a wallet, changes the swap or moves funds.
+- **Strategy Market** compares Steady buys, Follow the trend and Dip and
+  rebound. Try `SWAPPY1:SOL:1W:100:DIP:5` in **Use a code** or Ask Swappy.
+  This previews rules only. Tap **Copy strategy** to save up to 12 distinct
+  plans in **My copies** on this device. Codes work on web and iPhone too;
+  they contain no account, prices or results.
+- **Agent dashboard** compares each copy with buying once using its own
+  paper budget and post-copy Coinbase prices. An offline save waits for
+  a price. Older, undated copies require **Track from today**. Editing a
+  copy starts a new record for that copy alone. After the opening price,
+  spot checks update valuations without triggering fills. The chart needs
+  two decision samples at least 30 minutes (1W), two hours (1M) or one day
+  (1Y) apart. **Risk & decisions** shows fees, drawdown, realised and open
+  P&L and skipped signals. Only profitable exits count as wins. Checking
+  Autopilot's separate balance and journal never starts or resumes a run.
 - **Strategy Lab** compares one buy with four equal buys over 1W, 1M or 1Y.
   Try `Backtest $500 of SOL this month` or `Backtest it this week` after
   discussing a market. Each buy uses the first Coinbase sample at or after
@@ -353,6 +398,53 @@ For open-ended teaching questions, an available on-device model can select
 a chart metric or a lesson. App code fixes the markets and period, validates
 drafts and computes the figures. Alert targets never go to the model.
 
+## Hyperliquid Perps and Swappy Autopilot
+
+Open **Perps / Swappy Autopilot** on Swap or choose the paper tools in
+**Ask Swappy**. The four modes are separate:
+
+- **Paper** starts with $10,000 virtual cash, independent of Strategy Lab.
+  Review a long, short or close without a wallet. A newer public mainnet
+  book must fill the whole size within the reviewed 0.50% limit. Fees are
+  0.045% per fill; funding and liquidation use observed prices only.
+- **Autopilot** uses a separate virtual budget. Choose **Use words or a
+  strategy code**, paste `SWAPPY1:SOL:1W:100:DIP:5` and tap **Preview rules**.
+  Only market, window, budget and rule transfer. A code resets leverage to
+  1x, loss to 10% and take profit to Off. Review and start separately.
+  Replays use candle closes and 0.05% adverse fills, not historical funding.
+  Leaving the screen, stale data or restarting pauses the run. The clock
+  continues, positions stay open and missed signals are skipped on resume.
+  This is not a WorkManager task and cannot sign.
+- **Testnet** uses test funds on an already-funded Standard account for the
+  [Privy](#privy-email-code) embedded Ethereum address. Set the public
+  `PRIVY_APP_ID` and mobile `PRIVY_CLIENT_ID`, never an app secret. Checking
+  the account sends its address to the selected Hyperliquid network.
+- **Live** risks real money and is locked in local builds. The Gradle build
+  environment variable `SWAPPER_PERPS_LIVE_HOST` is empty by default.
+  A release requires a bare hostname and a fresh, uncached
+  `https://<host>/perps-release` response with that exact HTTPS `origin`.
+  The server's `SWAPPER_PERPS_LIVE_ORIGIN` controls release, not a user setting.
+
+Testnet and Live require separate review, consent and Privy signature for
+each HyperCore order, reduce-only close or leverage change. No agent grant,
+deposits, withdrawals or automatic exits. New entries require no positions
+or open orders, BTC/ETH/SOL, at most 3x isolated and $250 notional including
+the buffer. The $100 check includes new margin and fee reserve plus 24h
+losses, fees and funding paid. It does not guarantee a maximum loss.
+
+After an uncertain reply, **Check original action** on the same account
+and network. The app saves matching terms before dispatch in private,
+backup-excluded storage, not the signature. Never clear app data or resend
+to resolve uncertainty. A matching final order status or verified leverage
+is required. Check Hyperliquid directly for partial fills.
+
+**Release checks (2026-12-24 UTC):** Unit tests, lint and debug, test and unsigned
+release APK builds passed. The Android 15 emulator passed the instrumentation
+suites, including `GuideFlowTest`, `StrategyFlowTest` and `PerpFlowTest`.
+Verify Privy, backgrounding, interruption and recovery on hardware. Public
+testnet metadata responded; wallet dispatch used fixtures. Keep Live locked
+through testnet and release review. Never use real funds in development.
+
 ## Scope
 
 - Choose from 12 registered asset/network combinations across Ethereum, Base,
@@ -373,5 +465,8 @@ timeout and disconnection on a physical phone before release.
 
 Fredoka is distributed under the SIL Open Font Licence (`Fredoka-OFL.txt`).
 The token, chain, wallet and venue artwork comes from Swapper's iPhone catalogue,
-including Web3Icons (`Web3Icons-LICENSE.txt`). Provider marks belong to their
-respective owners.
+including Web3Icons (`Web3Icons-LICENSE.txt`). Perps also uses Hyperliquid
+and CoinGecko artwork. `drawable-nodpi/perp_coins.webp` and `raw/perp_symbols.txt`
+are the same 96 px cells and exact-case labels as the web and iPhone sheets.
+Update the two resources together. Unknown contracts show initials; artwork
+never determines trading permissions or asset IDs. Marks belong to their owners.

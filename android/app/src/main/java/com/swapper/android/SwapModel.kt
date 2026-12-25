@@ -19,6 +19,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
@@ -39,6 +41,7 @@ class SwapModel internal constructor(
     internal val lastChecks = mutableStateMapOf<String, Instant>()
     internal var viewingOrders by mutableStateOf(false)
         private set
+    internal var showingIntro by mutableStateOf(false)
     internal var showingSwappy by mutableStateOf(false)
         private set
     internal var selectedOrder by mutableStateOf<String?>(null)
@@ -52,8 +55,8 @@ class SwapModel internal constructor(
         private set
     var address by mutableStateOf<String?>(null)
         private set
-    var connecting by mutableStateOf(false)
-        private set
+    private var pendingSolana by mutableStateOf<Job?>(null)
+    val connecting get() = pendingSolana != null
     internal val externalWallet get() = evm.pending || evm.restoring || evm.session != null || connecting || address != null
     internal val privy = privyClient?.let { client ->
         PrivyWallet(client, viewModelScope, { !externalWallet && deposits.stage !is DepositStage.Waiting }) {
@@ -252,10 +255,11 @@ class SwapModel internal constructor(
         false
     }
 
-    private val adapter = MobileWalletAdapter(ConnectionIdentity(
+    private fun newAdapter() = MobileWalletAdapter(ConnectionIdentity(
         "https://github.com/harshitsiwach/swapper".toUri(), "/favicon.ico".toUri(), "Swapper"
     )).apply { blockchain = Solana.Mainnet }
-    var walletMessage by mutableStateOf<String?>(null)
+    private var adapter = newAdapter()
+    internal var walletIssue by mutableStateOf<SolanaIssue?>(null)
         private set
 
     private fun payingAccount(item: TrackedOrder): PaymentAccount? = when {
@@ -280,38 +284,47 @@ class SwapModel internal constructor(
         }
     }
 
+    internal fun stopWalletRequest() {
+        evm.cancel()
+        pendingSolana?.cancel()
+    }
+
     fun wallet(sender: ActivityResultSender) {
-        if (connecting || privy?.accounts != null || privy?.progress != null || deposits.stage is DepositStage.Waiting) return
+        if (connecting || evm.pending || privy?.accounts != null || privy?.progress != null ||
+            deposits.stage is DepositStage.Waiting) return
         endDepositReview()
-        connecting = true
-        walletMessage = null
+        walletIssue = null
         val disconnect = address != null
         viewModelScope.launch {
+            pendingSolana = coroutineContext.job
             try {
                 val result = withTimeoutOrNull(60_000) {
                     if (disconnect) adapter.disconnect(sender) else adapter.connect(sender)
                 }
+                // MWA can return a result even after the user closes the sheet.
+                ensureActive()
                 when (result) {
                     is TransactionResult.Success -> if (!disconnect) {
                         val account = result.authResult.accounts.firstOrNull()
                         address = mainnetAccount(account?.publicKey, account?.chains)
-                        if (address == null) walletMessage = "Choose a mainnet Solana account and connect again."
+                        if (address == null) walletIssue = SolanaIssue.WrongAccount
                     }
-                    is TransactionResult.NoWalletFound -> walletMessage =
-                        "No compatible wallet found. Install a Solana Mobile Wallet Adapter wallet, then retry."
-                    is TransactionResult.Failure -> walletMessage = "Wallet request cancelled or declined."
-                    null -> walletMessage = "Wallet timed out. Return here and retry."
+                    is TransactionResult.NoWalletFound -> walletIssue = SolanaIssue.Missing
+                    is TransactionResult.Failure -> walletIssue = solanaFailure(result.e)
+                    null -> walletIssue = SolanaIssue.Timeout
                 }
             } catch (e: Exception) {
                 ensureActive()
-                walletMessage = "Couldn't complete the wallet request. Please retry."
+                walletIssue = solanaFailure(e)
             } finally {
+                if (!isActive) walletIssue = SolanaIssue.Cancelled
                 if (disconnect) {
                     address = null
-                    if (walletMessage != null) walletMessage = "Disconnected locally. Revoke access in your wallet too."
+                    if (walletIssue != null) walletIssue = SolanaIssue.Disconnected
                 }
-                if (address == null) adapter.authToken = null
-                connecting = false
+                // MWA remembers the wallet URL as well as the auth token. Retry with fresh discovery.
+                if (address == null) adapter = newAdapter()
+                pendingSolana = null
             }
         }
     }

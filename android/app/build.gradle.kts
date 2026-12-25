@@ -21,6 +21,8 @@ val walletConnectProject = providers.environmentVariable("WALLETCONNECT_PROJECT_
 require(walletConnectProject.isEmpty() || walletConnectProject.matches(Regex("[a-fA-F0-9]{32}"))) {
     "WALLETCONNECT_PROJECT_ID must be a 32-character hexadecimal Reown project ID."
 }
+val perpsLiveHost = providers.environmentVariable("SWAPPER_PERPS_LIVE_HOST").orNull.orEmpty()
+require(perpsLiveHost.isEmpty() || perpsLiveHost.matches(Regex("[a-z0-9.-]+\\.[a-z]{2,}")))
 
 android {
     namespace = "com.swapper.android"
@@ -33,6 +35,7 @@ android {
         versionName = "0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "WALLETCONNECT_PROJECT_ID", "\"$walletConnectProject\"")
+        buildConfigField("String", "PERPS_LIVE_HOST", "\"$perpsLiveHost\"")
         privyIds.forEach { (name, value) -> buildConfigField("String", name, "\"$value\"") }
     }
     buildFeatures { compose = true; buildConfig = true }
@@ -62,6 +65,9 @@ dependencies {
     ksp("com.google.mlkit:genai-schema-compiler:1.0.0")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("org.bouncycastle:bcprov-jdk18on:1.79")
+    implementation("com.squareup.okhttp3:okhttp:5.1.0")
+    implementation("org.msgpack:msgpack-core:0.9.11")
+    implementation("org.web3j:crypto:4.9.8-hotfix")
     implementation("androidx.work:work-runtime-ktx:2.10.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     testImplementation("junit:junit:4.13.2")

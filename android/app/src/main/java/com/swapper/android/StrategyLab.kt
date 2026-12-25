@@ -55,13 +55,13 @@ internal data class LabRun(
     val fees get() = labMoney((entries.size + exits.size).toBigInteger() * tradeCost)
 }
 
-private sealed interface Decision {
+internal sealed interface Decision {
     data class Buy(val ticket: BigInteger) : Decision
     data object Exit : Decision
     data object Hold : Decision
 }
 
-private fun simulate(
+internal fun simulate(
     points: List<MarketPoint>, start: BigInteger, decide: (Int, BigInteger, Boolean, Int) -> Decision
 ): LabRun {
     var cash = start
@@ -93,15 +93,32 @@ private fun simulate(
             Decision.Hold -> Unit
         }
         if (position.signum() > 0 && index < points.lastIndex)
-            invested += Duration.between(point.time, points[index + 1].time).seconds
+            invested += Duration.between(point.time, points[index + 1].time).toMillis()
         val value = cash + mark(position, point.value)
         peak = maxOf(peak, value)
         if (value * worstPeak < worst * peak) { worst = value; worstPeak = peak }
         value
     }
-    val seconds = Duration.between(points.first().time, points.last().time).seconds.toBigInteger()
-    val exposure = labChange(seconds + invested.toBigInteger(), seconds).removePrefix("+")
+    val span = Duration.between(points.first().time, points.last().time).toMillis().toBigInteger()
+    val exposure = if (span.signum() == 0) "--" else labChange(span + invested.toBigInteger(), span).removePrefix("+")
     return LabRun(curve, labChange(worst, worstPeak), entries, exits, exposure)
+}
+
+internal class TrendSignal(points: List<MarketPoint>, private val rule: TrendRule) {
+    private val sums = points.runningFold(BigDecimal.ZERO) { sum, point -> sum + point.value }
+
+    // Prefix i excludes the fill price, including when checking the next pending signal.
+    fun above(i: Int): Boolean {
+        val fast = (sums[i] - sums[i - rule.fast]) * rule.slow.toBigDecimal()
+        val slow = (sums[i] - sums[i - rule.slow]) * rule.fast.toBigDecimal()
+        return fast > slow
+    }
+
+    fun decide(i: Int, cash: BigInteger, held: Boolean) = when {
+        above(i) == held -> Decision.Hold
+        held -> Decision.Exit
+        else -> Decision.Buy(cash * rule.allocation.toBigInteger() / 100.toBigInteger())
+    }
 }
 
 internal class Backtest private constructor(
@@ -116,17 +133,9 @@ internal class Backtest private constructor(
 
     fun trend(rule: TrendRule): LabRun? {
         if (!rule.valid || points.size <= rule.slow) return null
-        val sums = points.runningFold(BigDecimal.ZERO) { sum, point -> sum + point.value }
+        val signal = TrendSignal(points, rule)
         return simulate(points, start) { i, cash, held, _ ->
-            if (i < rule.slow) return@simulate Decision.Hold
-            // Prefix i only includes observations before the simulated fill.
-            val fast = (sums[i] - sums[i - rule.fast]) * rule.slow.toBigDecimal()
-            val slow = (sums[i] - sums[i - rule.slow]) * rule.fast.toBigDecimal()
-            when {
-                (fast > slow) == held -> Decision.Hold
-                held -> Decision.Exit
-                else -> Decision.Buy(cash * rule.allocation.toBigInteger() / 100.toBigInteger())
-            }
+            if (i < rule.slow) Decision.Hold else signal.decide(i, cash, held)
         }
     }
 

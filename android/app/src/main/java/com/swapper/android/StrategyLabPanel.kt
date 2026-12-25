@@ -42,7 +42,7 @@ private val labDate = DateTimeFormatter.ofPattern("MMM d, yyyy").withZone(ZoneId
 private val labTime = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault())
 
 @Composable
-internal fun StrategyLabPanel(initial: LabQuery, close: () -> Unit) {
+internal fun StrategyLabPanel(initial: LabQuery, preview: ((PracticeStrategy) -> Unit)? = null, close: () -> Unit) {
     var query by remember { mutableStateOf(initial) }
     var retry by remember { mutableIntStateOf(0) }
     var moving by remember { mutableStateOf(initial.moving) }
@@ -108,6 +108,12 @@ internal fun StrategyLabPanel(initial: LabQuery, close: () -> Unit) {
         query = query.copy(dollars = LabQuery.sizes[it])
     }
     if (moving) RuleEditor(rule) { rule = it }
+    if (!query.paper && preview != null) {
+        CoachButton("Review in Strategy Market", Gold, Modifier.fillMaxWidth()) {
+            preview(PracticeStrategy(query.asset, query.period, query.dollars,
+                if (moving) PilotRule.Trend else PilotRule.Split, trend = rule))
+        }
+    }
     if (loading) Busy(if (query.paper) "Checking Coinbase prices..." else "Replaying price history...")
     else if (if (query.paper) prices[query.asset] == null else report == null) {
         Text("Not enough recent Coinbase data. Try another market or refresh.", color = Red)
@@ -128,7 +134,7 @@ internal fun StrategyLabPanel(initial: LabQuery, close: () -> Unit) {
                 Score("Buy once", result.once, result.start, Gold, Modifier.weight(1f))
                 Score(label, other, result.start, Aqua, Modifier.weight(1f))
             }
-            EquityChart(result, other, !moving)
+            EquityChart(result.points, result.start, result.once, other, !moving)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(labDate.format(result.points.first().time), fontSize = 12.sp, color = Muted)
                 Text(labDate.format(result.points.last().time), fontSize = 12.sp, color = Muted)
@@ -194,7 +200,7 @@ private fun RulePicker(label: String, options: List<Int>, selected: Int, suffix:
 }
 
 @Composable
-private fun RiskRow(name: String, once: String, other: String) {
+internal fun RiskRow(name: String, once: String, other: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Title(name, 14, Modifier.weight(1.4f))
         Text(once, Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = 13.sp)
@@ -203,7 +209,7 @@ private fun RiskRow(name: String, once: String, other: String) {
 }
 
 @Composable
-private fun Score(name: String, run: LabRun, start: BigInteger, fill: Color, modifier: Modifier) {
+internal fun Score(name: String, run: LabRun, start: BigInteger, fill: Color, modifier: Modifier) {
     Column(modifier.sticker(fill, 14, 2).padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Title(name, 16)
         Text(labMoney(run.end), fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
@@ -212,22 +218,22 @@ private fun Score(name: String, run: LabRun, start: BigInteger, fill: Color, mod
 }
 
 @Composable
-private fun EquityChart(result: Backtest, other: LabRun, showBuys: Boolean) {
+internal fun EquityChart(points: List<MarketPoint>, start: BigInteger, once: LabRun, other: LabRun, showBuys: Boolean) {
     Canvas(Modifier.fillMaxWidth().height(122.dp)) {
-        val values = result.once.curve + other.curve + result.start
+        val values = once.curve + other.curve + start
         val high = values.max()
         val range = maxOf(BigInteger.ONE, high - values.min()).toDouble()
-        val first = result.points.first().time.epochSecond
-        val span = result.points.last().time.epochSecond - first
+        val first = points.first().time.toEpochMilli()
+        val span = points.last().time.toEpochMilli() - first
         val gap = 6.dp.toPx()
         fun point(index: Int, value: BigInteger): Offset {
-            val x = (result.points[index].time.epochSecond - first).toFloat() / span
+            val x = (points[index].time.toEpochMilli() - first).toFloat() / span
             val y = ((high - value).toDouble() / range).toFloat()
             return Offset(gap + x * (size.width - 2 * gap), gap + y * (size.height - 2 * gap))
         }
-        drawLine(Muted, point(0, result.start), point(result.points.lastIndex, result.start),
+        drawLine(Muted, point(0, start), point(points.lastIndex, start),
             strokeWidth = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 5.dp.toPx())))
-        for ((run, fill) in listOf(result.once to Gold, other to Aqua)) {
+        for ((run, fill) in listOf(once to Gold, other to Aqua)) {
             val path = Path()
             run.curve.forEachIndexed { i, value ->
                 val p = point(i, value)

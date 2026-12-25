@@ -19,6 +19,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.net.URLEncoder
 import java.time.Instant
 
 class SwapperApplication : Application() {
@@ -41,7 +42,14 @@ internal enum class EvmProvider(val label: String, val icon: Int, val appId: Str
     MetaMask("MetaMask", R.drawable.walletmetamask, "io.metamask", "metamask"),
     Rainbow("Rainbow", R.drawable.walletrainbow, "me.rainbow", "rainbow"),
     Coinbase("Coinbase Wallet", R.drawable.walletcoinbase, "org.toshi", "cbwallet"),
-    WalletConnect("WalletConnect", R.drawable.walletwalletconnect)
+    WalletConnect("WalletConnect", R.drawable.walletwalletconnect);
+
+    fun openPairing(uri: String, launch: (String, String?) -> Boolean): Boolean {
+        if (!uri.startsWith("wc:") || uri.length == 3) return false
+        if (scheme != null && launch("$scheme://wc?uri=${URLEncoder.encode(uri, "UTF-8")}", appId)) return true
+        // Some versions handle only wc:. Keep the fallback scoped to the selected app.
+        return launch(uri, appId)
+    }
 }
 
 // The SDK has a single process-wide delegate. Keep it independent of activity recreation and wallet app switches.
@@ -61,6 +69,7 @@ internal class EvmWallet(private val app: Application) : SignClient.DappDelegate
     private var attempt = 0
     private val now get() = Instant.now().epochSecond
     private val storedTopic get() = prefs.getString("session", null)
+    val hasSavedConnection get() = storedTopic != null || prefs.contains("pairing") || restoring || pending || session != null
     val configured get() = BuildConfig.WALLETCONNECT_PROJECT_ID.isNotEmpty()
     var provider by mutableStateOf(EvmProvider.WalletConnect)
         private set
