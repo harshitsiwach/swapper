@@ -14,9 +14,6 @@ packages:
   Coinbase:
     url: https://github.com/MobileWalletProtocol/wallet-mobile-sdk
     exactVersion: 1.1.2
-  Starscream:
-    url: https://github.com/daltoniam/Starscream
-    exactVersion: 3.1.2
   CryptoSwift:
     url: https://github.com/krzyzanowskim/CryptoSwift.git
     exactVersion: 1.9.0
@@ -48,7 +45,6 @@ targets:
         product: WalletConnect
       - package: Coinbase
         product: CoinbaseWalletSDK
-      - package: Starscream
       - package: CryptoSwift
       - package: secp256k1
       - package: SolanaSwift
