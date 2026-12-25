@@ -11,6 +11,21 @@ enum WalletChoice: String, CaseIterable {
     var isBitcoin: Bool { self == .bifrost || self == .bitcoinQR }
     var isQR: Bool { self == .qr || self == .bitcoinQR }
 
+    var appStoreURL: URL? {
+        let id: String
+        switch self {
+        case .coinbase: id = "1278383455"
+        case .metamask: id = "1438144202"
+        case .rainbow: id = "1457119021"
+        case .phantom: id = "1598432977"
+        case .solflare: id = "1580902717"
+        case .backpack: id = "6445964121"
+        case .bifrost: id = "1577198351"
+        case .apple, .google, .email, .qr, .bitcoinQR: return nil
+        }
+        return URL(string: "https://apps.apple.com/app/id\(id)")
+    }
+
     var isSocial: Bool {
         switch self {
         case .apple, .google, .email: return true
@@ -27,6 +42,11 @@ enum WalletChoice: String, CaseIterable {
         case .bifrost: return "bifrostwallet://wc"
         case .phantom, .solflare, .backpack, .coinbase, .qr, .bitcoinQR: return nil
         }
+    }
+
+    var nativeRelayEndpoint: URL? {
+        guard !isSocial, let endpoint else { return nil }
+        return URL(string: endpoint)
     }
 
     func pairingURL(_ uri: String) -> URL? {
@@ -52,18 +72,21 @@ final class WalletStore: ObservableObject {
     @Published private(set) var pairingURI: String?
     @Published private(set) var signingIn: WalletChoice?
     @Published private(set) var privyAccounts: PrivyAccounts?
+    @Published private(set) var privySessionOnly = false
     @Published private(set) var checkingPrivy = false
     @Published private(set) var progress: String?
     @Published private(set) var canCancel = false
+    @Published var unavailableWallet: WalletChoice?
     @Published var error: String?
 
     private let relay: WalletConnectBridge?
-    private let privy: PrivyWalletClient?
+    @Published private var privy: PrivyWalletClient?
     private let broadcast: (Data, String) async throws -> Void
     private let preferences: UserDefaults
     private let restoreKey = "swapper.wallet.privy"
     private var privyRevision = 0
     private var previewID: UUID?
+    private var perpPrompt: UUID?
     private let coinbaseKey = "swapper.wallet.coinbase"
     private var coinbase: String? {
         guard CoinbaseWalletSDK.shared.isConnected() else { return nil }
@@ -82,6 +105,10 @@ final class WalletStore: ObservableObject {
     var solanaAddress: String? { privyAccounts?.solana ?? solana?.address }
     var busy: Bool { progress != nil }
     var connected: Bool { evmName != nil || solana != nil || bitcoinName != nil }
+    static func hasWalletHistory(in preferences: UserDefaults) -> Bool {
+        preferences.dictionaryRepresentation().keys.contains { $0.hasPrefix("swapper.wallet.") }
+            || SolanaSession.hasStoredSession
+    }
     var supportsDiscovery: Bool { relay?.supportsDiscovery == true }
     var portfolioAddresses: BitcoinAddresses? { relay?.portfolioAddresses }
 
@@ -134,12 +161,33 @@ final class WalletStore: ObservableObject {
             CoinbaseWalletSDK.configure(callback: URL(string: "swapper-ios://coinbase/wsegue")!)
         }
         relay?.onChange = { [weak self] in self?.refresh() }
-        privy?.onChange = { [weak self] accounts in
-            guard let self, let existing = self.privyAccounts, accounts != existing else { return }
-            self.setPrivy(nil)
-            self.error = "Your Privy session changed. Reconnect before reviewing a deposit."
-        }
+        observePrivy()
         refresh()
+    }
+
+    #if DEBUG || PRIVY_DEVICE_SETUP
+    func useLocalPrivyClient(_ input: String) {
+        guard !busy, privy == nil, let client = PrivyWallet.useLocalClient(input) else { return }
+        privy = client
+        observePrivy()
+        error = nil
+    }
+    #endif
+
+    private func observePrivy() {
+        privy?.onChange = { [weak self] accounts in
+            guard let self else { return }
+            if let existing = self.privyAccounts, accounts != existing {
+                self.setPrivy(nil)
+                self.error = "Your Privy session changed. Reconnect before reviewing a deposit."
+            }
+            if !self.checkingPrivy { self.updatePrivySession() }
+        }
+    }
+
+    // Reading SDK state initializes Privy. Only do so after a login action or SDK event.
+    private func updatePrivySession() {
+        privySessionOnly = privyAccounts == nil && privy?.signedIn == true
     }
 
     func refresh() {
@@ -171,9 +219,41 @@ final class WalletStore: ObservableObject {
         guard privyAccounts != nil else { return }
         privyRevision += 1
         previewID = nil
+        cancelPerpSignature()
+    }
+
+    func cancelPerpSignature() {
+        if perpPrompt != nil { cancelRequest() }
+    }
+
+    func perpSigner() throws -> PerpSigner {
+        guard !busy, previewID == nil, let pair = privyAccounts, let privy, privy.accounts == pair else {
+            throw PerpError("Verify your Privy account before reviewing.")
+        }
+        let provider = try privy.perpProvider(for: pair)
+        let session = privyRevision, prompt = UUID()
+        let current = { [weak self] in
+            guard let self else { return false }
+            return self.privyRevision == session && self.privyAccounts == pair && privy.accounts == pair &&
+                self.previewID == nil && (!self.busy || self.perpPrompt == prompt)
+        }
+        return PerpSigner(user: pair.ethereum.lowercased(), current: current, chain: { await provider.chain() }) {
+            [weak self] chain, action, valid in
+            guard let self, !self.busy, current(), valid() else { throw WalletError.network }
+            self.perpPrompt = prompt
+            self.progress = "Signing one Hyperliquid action with Privy"
+            defer { self.perpPrompt = nil; self.progress = nil }
+            return try await self.waitForPrivy(seconds: 42) {
+                guard await provider.chain() == chain, !Task.isCancelled, current(), valid() else { throw WalletError.network }
+                let result = try await provider.sign(action)
+                guard await provider.chain() == chain, !Task.isCancelled, current(), valid() else { throw WalletError.network }
+                return result
+            }
+        }
     }
 
     private func setPrivy(_ accounts: PrivyAccounts?) {
+        cancelPerpSignature()
         privyRevision += 1
         endDepositReview()
         privyAccounts = accounts
@@ -188,12 +268,22 @@ final class WalletStore: ObservableObject {
     @discardableResult
     func performPrivy(_ action: PrivyAction) async -> Bool {
         guard !busy, let privy else { return false }
+        if privySessionOnly {
+            switch action {
+            case .send, .verify: return false
+            case .open, .restore, .logout: break
+            }
+        }
         if case .logout = action { setPrivy(nil) }
         else if !canOpenPrivy { return false }
         checkingPrivy = true
         progress = "Checking Privy wallets"
         error = nil
-        defer { progress = nil; checkingPrivy = false }
+        defer {
+            updatePrivySession()
+            progress = nil
+            checkingPrivy = false
+        }
         var failure = "Couldn't verify Privy. Check your connection and try again."
         do {
             let pair: PrivyAccounts?
@@ -217,20 +307,25 @@ final class WalletStore: ObservableObject {
             case .verify(let email, let code):
                 guard code.count == 6, code.allSatisfy({ $0.isASCII && $0.isNumber }) else { throw WalletError.invalid }
                 progress = "Verifying code and opening wallets"
-                failure = "Couldn't finish sign-in. Check the latest code or go back and reconnect to finish setup."
+                failure = "Couldn't verify that code. Check your connection and use the latest code, or request a new one."
                 pair = try await waitForPrivy { try await privy.verify(email: email, code: code) }
             }
             guard let pair, canOpenPrivy, privy.accounts == pair else { throw WalletError.network }
             setPrivy(pair)
             return true
         } catch WalletError.stopped { return false }
-        catch { self.error = failure; return false }
+        catch {
+            if case .logout = action { self.error = failure }
+            else if privy.signedIn { self.error = "Couldn't open both Privy wallets. Check your connection and try again." }
+            else { self.error = failure }
+            return false
+        }
     }
 
-    private func waitForPrivy<T>(_ operation: @escaping @MainActor () async throws -> T) async throws -> T {
+    private func waitForPrivy<T>(seconds: Int = 90, _ operation: @escaping @MainActor () async throws -> T) async throws -> T {
         var work: Task<Void, Never>?
         defer { work?.cancel() }
-        return try await wait(seconds: 90) { id, finish in
+        return try await wait(seconds: seconds) { id, finish in
             work = Task {
                 guard self.outstanding == id, !Task.isCancelled else { return }
                 do { finish(.success(try await operation())) }
@@ -297,6 +392,7 @@ final class WalletStore: ObservableObject {
                     guard outstanding == id else { return }
                     if choice.isQR {
                         pairingURI = uri.absoluteString
+                        if deposit == nil { progress = "WalletConnect QR" }
                     } else {
                         guard let url = choice.pairingURL(uri.absoluteString) else { throw WalletError.invalid }
                         if choice.isSocial && deposit == nil { progress = "Continue with \(choice.rawValue)" }
@@ -317,8 +413,16 @@ final class WalletStore: ObservableObject {
             guard solana == nil else { return }
         } else if evmName != nil { return }
         error = nil
+        unavailableWallet = nil
+        // Check only the selected native scheme, before creating a private pairing.
+        // Solana uses verified universal links; canOpenURL(https:) would only detect Safari.
+        if let endpoint = choice.nativeRelayEndpoint, !UIApplication.shared.canOpenURL(endpoint) {
+            unavailableWallet = choice
+            return
+        }
         signingIn = choice.isSocial ? choice : nil
-        progress = choice.isSocial ? "Opening Reown Wallet" : "Waiting for \(choice.rawValue)"
+        progress = choice.isSocial ? "Opening Reown Wallet" :
+            choice.isQR ? "Preparing WalletConnect QR" : "Waiting for \(choice.rawValue)"
         defer { progress = nil; signingIn = nil }
         do {
             switch choice {
@@ -333,12 +437,15 @@ final class WalletStore: ObservableObject {
                 try SolanaSession.save(session)
                 solana = session
             case .coinbase:
-                guard CoinbaseWalletSDK.isCoinbaseWalletInstalled() else { throw WalletError.unavailable }
+                guard CoinbaseWalletSDK.getCoinbaseWalletMWPVersion() != nil else { throw WalletError.unavailable }
                 UserDefaults.standard.removeObject(forKey: coinbaseKey)
                 _ = CoinbaseWalletSDK.shared.resetSession()
                 let address: String = try await wait { _, finish in
                     expectingCoinbase = true
                     CoinbaseWalletSDK.shared.initiateHandshake { result, account in
+                        if case .failure(CoinbaseWalletSDK.Error.openUrlFailed) = result {
+                            finish(.failure(WalletError.unavailable)); return
+                        }
                         guard case .success = result, let address = account?.address,
                               AddressValidator.isEVMAddress(address) else { finish(.failure(WalletError.rejected)); return }
                         finish(.success(address))
@@ -351,6 +458,8 @@ final class WalletStore: ObservableObject {
             }
         } catch WalletError.stopped {
             // The user is already back in the picker. A late response can't select this wallet.
+        } catch WalletError.unavailable where choice.appStoreURL != nil {
+            unavailableWallet = choice
         } catch WalletError.timeout {
             self.error = "Connection timed out. Check your network and try connecting again."
         } catch WalletError.rejected {

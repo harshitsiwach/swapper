@@ -6,6 +6,7 @@ import UserNotifications
 final class SwapUpdates: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     let store = GameStore()
     lazy var model = SwapViewModel(store: store)
+    lazy var wallets = WalletStore()
     let market = MarketStore()
     let gas = GasTracker()
     lazy var remote = RemoteUpdates(market: market, store: store)

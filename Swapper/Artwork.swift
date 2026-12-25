@@ -60,13 +60,13 @@ struct LevelBanner: View {
                     .font(.mono(12)).contentTransition(.numericText())
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            CoinArt(mood: mood).frame(width: 138, height: 92)
+            CoinArt(mood: mood).frame(width: 108, height: 72)
                 .rotationEffect(.degrees(mood == .looking ? 12 : mood == .concerned ? -8 : 0))
                 .animation(reduced ? nil : .easeOut(duration: 0.2), value: mood)
                 .offset(x: launched || reduced ? 0 : -25)
                 .rotationEffect(.degrees(launched || reduced ? 0 : -14))
                 .onAppear { withAnimation(reduced ? nil : .spring(response: 0.55, dampingFraction: 0.6)) { launched = true } }
-        }.frame(height: 80).accessibilityElement(children: .combine)
+        }.frame(height: 64).accessibilityElement(children: .combine)
     }
 }
 

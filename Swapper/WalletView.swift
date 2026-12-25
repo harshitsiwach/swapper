@@ -4,6 +4,7 @@ struct WalletView: View {
     @AppStorage(Preferences.hideBalances) private var hidden = false
     @EnvironmentObject private var wallets: WalletStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @State private var selectedChain: String?
     @State private var email = ""
     @State private var code = ""
@@ -22,7 +23,7 @@ struct WalletView: View {
                             if wallets.checkingPrivy {
                                 Text("Connecting never sends a deposit.").font(.subheadline)
                             } else if let uri = wallets.pairingURI {
-                                QRCodeView(value: uri)
+                                QRCodeView(value: uri).accessibilityLabel("WalletConnect pairing code")
                                 Text("Scan in WalletConnect on another device. Keep this code private.")
                             } else if wallets.signingIn != nil {
                                 Text("Sign in and approve the connection in your browser. Come back here when you're done.")
@@ -44,11 +45,13 @@ struct WalletView: View {
                             Label(error, systemImage: "exclamationmark.circle.fill")
                                 .foregroundStyle(Palette.danger).font(.subheadline.bold())
                         }
-                        if wallets.supportsPrivy { privyCard }
-                        switch preferred?.chain {
-                        case "bitcoin": bitcoin; solana; evm
-                        case "solana": solana; bitcoin; evm
-                        default: evm; solana; bitcoin
+                        privyCard
+                        if step == .start || !wallets.canOpenPrivy {
+                            switch preferred?.chain {
+                            case "bitcoin": bitcoin; solana; evm
+                            case "solana": solana; bitcoin; evm
+                            default: evm; solana; bitcoin
+                            }
                         }
                         Label("Connecting never authorizes a deposit. Check the sending account, amount, address and fees in swap details.",
                               systemImage: "lock.shield.fill")
@@ -64,45 +67,92 @@ struct WalletView: View {
         }
         .tint(Palette.ink)
         .onAppear { wallets.error = nil }
+        .alert("Can't open \(wallets.unavailableWallet?.rawValue ?? "wallet")", isPresented: Binding(
+            get: { wallets.unavailableWallet != nil },
+            set: { if !$0 { wallets.unavailableWallet = nil } }
+        ), presenting: wallets.unavailableWallet) { choice in
+            if let url = choice.appStoreURL {
+                Button("View in App Store") { openURL(url) }
+            }
+            if wallets.supportsRelay && (choice.nativeRelayEndpoint != nil || choice == .coinbase) {
+                Button("Use WalletConnect QR") {
+                    Task { await wallets.connect(choice.isBitcoin ? .bitcoinQR : .qr) }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { choice in
+            Text("Install or update \(choice.rawValue) on this iPhone. If it's already installed, check that it isn't hidden, open it once, then try again.")
+        }
+        .onChange(of: wallets.privySessionOnly) { _, signedIn in
+            if signedIn { clearLogin() }
+        }
         .interactiveDismissDisabled(wallets.busy)
-        .presentationDetents(wallets.supportsPrivy || wallets.supportsRelay || wallets.connected ? [.large] : [.fraction(0.68), .large])
+        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+    }
+
+    private func clearLogin() {
+        email = ""
+        code = ""
+        step = .start
+    }
+
+    private func openPrivy() {
+        Task {
+            if await wallets.performPrivy(.open), wallets.privyAccounts == nil { step = .email }
+        }
     }
 
     private var privyCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if wallets.privyAccounts != nil {
-                Label("Privy connected", systemImage: "checkmark.circle.fill").font(.display(20))
-                Text("Sign out to disconnect both accounts. Your orders stay on this iPhone.")
-                Button("Sign out of Privy") {
-                    Task { await wallets.performPrivy(.logout) }
-                }.buttonStyle(.brutal())
+            HStack(spacing: 9) {
+                Image(systemName: wallets.privyAccounts == nil ? "envelope.fill" : "checkmark.circle.fill")
+                    .font(.title3).accessibilityHidden(true)
+                Text(wallets.privyAccounts == nil ? "Privy wallet" : "Privy connected")
+                    .font(.display(21)).accessibilityIdentifier("privy-title")
+            }
+            if !wallets.supportsPrivy {
+                Text(PrivySettings.bundled.appID == nil
+                     ? "Privy email sign-in isn't set up for this build. You can still use the wallets below."
+                     : "Email sign-in needs a public mobile client ID from Privy. You can still use the wallets below.")
+                    .accessibilityIdentifier("privy-unavailable")
+                #if DEBUG || PRIVY_DEVICE_SETUP
+                if PrivySettings.bundled.localKey != nil { LocalPrivySetup() }
+                #endif
+            } else if wallets.privyAccounts != nil {
+                Text("Sign out to use an external Ethereum or Solana wallet. Your orders stay on this iPhone.")
             } else if !wallets.canOpenPrivy {
-                Text("Disconnect external EVM and Solana wallets first to use Privy.")
+                Text("Disconnect your other Ethereum or Solana wallet below to use Privy. Bitcoin can stay connected.")
+            } else if wallets.privySessionOnly {
+                Text("You're signed in, but your Ethereum and Solana wallets aren't connected. Finish setup or sign out.")
+                ActionButton(title: "Finish connecting", action: openPrivy)
             } else {
-                Text("One sign-in, two wallets").font(.display(21))
                 switch step {
                 case .start:
-                    Text("Use an email code to open or create your EVM and Solana wallets. This won't import funds from another wallet.")
-                    Button("Continue with Privy") {
-                        Task {
-                            if await wallets.performPrivy(.open), wallets.privyAccounts == nil { step = .email }
-                        }
-                    }.buttonStyle(.brutal(fill: Palette.yellow))
+                    Text("Use an email code to open or create Ethereum and Solana wallets. This won't import another wallet.")
+                    ActionButton(title: "Continue with Privy", action: openPrivy)
+                    #if DEBUG || PRIVY_DEVICE_SETUP
+                    if let key = PrivySettings.bundled.localKey, UserDefaults.standard.string(forKey: key) == nil {
+                        Text("Test client selected. To change it before sign-in, quit and reopen Swapper.")
+                            .font(.footnote).foregroundStyle(Palette.muted)
+                    }
+                    #endif
                 case .email:
                     Text("Email address").font(.headline)
                     TextField("you@example.com", text: $email)
                         .keyboardType(.emailAddress).textContentType(.emailAddress)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().brutalField()
+                        .accessibilityLabel("Email address").privacySensitive()
                     let address = email.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let parts = address.split(separator: "@", omittingEmptySubsequences: false)
                     Button("Send email code") {
                         Task {
                             if await wallets.performPrivy(.send(address)) { email = address; step = .code }
                         }
                     }.buttonStyle(.brutal(fill: Palette.yellow))
-                        .disabled(!address.contains("@") || address.contains(where: \.isWhitespace) || address.count > 254)
+                        .disabled(parts.count != 2 || parts.contains(where: \.isEmpty) || address.contains(where: \.isWhitespace) || address.count > 254)
                 case .code:
-                    Text("Enter the six-digit code sent to \(email).")
+                    Text("Enter the six-digit code sent to \(email).").privacySensitive()
                     SecureField("Email code", text: $code)
                         .textContentType(.oneTimeCode).keyboardType(.numberPad).brutalField()
                         .onChange(of: code) { _, value in code = String(value.filter { $0.isASCII && $0.isNumber }.prefix(6)) }
@@ -110,7 +160,7 @@ struct WalletView: View {
                         let entered = code
                         code = ""
                         Task {
-                            if await wallets.performPrivy(.verify(email, entered)) { email = ""; step = .start }
+                            if await wallets.performPrivy(.verify(email, entered)) { clearLogin() }
                         }
                     }.buttonStyle(.brutal(fill: Palette.yellow)).disabled(code.count != 6)
                     Button("Resend code") {
@@ -120,11 +170,15 @@ struct WalletView: View {
                 }
                 if step != .start {
                     Button("Back to wallets") {
-                        code = ""
-                        step = .start
+                        clearLogin()
                         wallets.error = nil
                     }.frame(minHeight: 44)
                 }
+            }
+            if wallets.privyAccounts != nil || wallets.privySessionOnly {
+                Button("Sign out of Privy") {
+                    Task { await wallets.performPrivy(.logout) }
+                }.buttonStyle(.brutal())
             }
         }
         .font(.subheadline.weight(.semibold))
@@ -181,9 +235,9 @@ struct WalletView: View {
 
     @ViewBuilder private var evm: some View {
         if wallets.supportsRelay && wallets.evmName == nil {
-            if wallets.supportsPrivy {
-                DisclosureGroup("Existing Reown Wallet") { quickStart }.font(.headline)
-            } else { quickStart }
+            DisclosureGroup { quickStart } label: {
+                Text("Existing Reown Wallet").font(.headline).frame(minHeight: 44)
+            }
         }
         VStack(alignment: .leading, spacing: 10) {
             Sticker(text: "ETHEREUM & EVM", fill: Palette.yellow)
@@ -213,8 +267,8 @@ struct WalletView: View {
         VStack(spacing: 10) {
             HStack(spacing: 6) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("No wallet yet?").font(.system(.title2, design: .rounded, weight: .black))
-                    Text("Sign in to Reown Wallet for Ethereum, Base and more.")
+                    Text("Reown Wallet").font(.system(.title2, design: .rounded, weight: .black))
+                    Text("Sign in through your browser for Ethereum, Base and more.")
                         .font(.subheadline.weight(.semibold))
                 }
                 Spacer(minLength: 0)
@@ -294,15 +348,52 @@ struct WalletView: View {
                 Image(icon).resizable().scaledToFit().frame(width: 34, height: 34)
                     .background(choice == .solflare ? Palette.ink : Color.clear)
                     .clipShape(RoundedRectangle(cornerRadius: 8)).accessibilityHidden(true)
-                Text(choice.rawValue).font(.display(18))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(choice.rawValue).font(.display(18))
+                    if choice.isQR {
+                        Text("Scan from another device").font(.footnote).foregroundStyle(Palette.muted)
+                    }
+                }
                 Spacer()
                 Image(systemName: choice.isQR ? "qrcode" : "arrow.up.right").font(.headline.bold())
             }
             .padding(.horizontal, 14).padding(.vertical, 9).brutalCard(fill: .white, radius: 16, shadow: 3)
         }
         .buttonStyle(.plain).accessibilityLabel(choice.rawValue)
+        .accessibilityHint(choice.isQR ? "Scan from another device" : "Opens the app on this iPhone")
     }
 }
+
+#if DEBUG || PRIVY_DEVICE_SETUP
+private struct LocalPrivySetup: View {
+    @EnvironmentObject private var wallets: WalletStore
+    @State private var expanded = false
+    @State private var clientID = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { expanded.toggle() } label: {
+                Label("Set up Privy on this iPhone", systemImage: expanded ? "chevron.up" : "chevron.down")
+                    .frame(minHeight: 44)
+            }.accessibilityIdentifier("privy-setup").accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            if expanded {
+                Text("Test build only. In Privy, open App settings > Basics > Domains and clients. Edit the Mobile client, add \(Bundle.main.bundleIdentifier ?? "this app") to Allowed app identifiers and save.")
+                Text("Public mobile client ID").font(.headline)
+                TextField("Paste client ID", text: $clientID)
+                    .keyboardType(.asciiCapable).textInputAutocapitalization(.never).autocorrectionDisabled().brutalField()
+                    .accessibilityLabel("Public mobile client ID")
+                    .accessibilityIdentifier("privy-client-id")
+                Text("Never enter a secret. The ID is saved on this iPhone only after you sign in.")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+                Button("Use client ID") { wallets.useLocalPrivyClient(clientID) }
+                    .buttonStyle(.brutal(fill: Palette.yellow))
+                    .disabled(PrivySettings.bundled.withLocalClient(clientID).clientID == nil)
+                    .accessibilityIdentifier("privy-use-client")
+            }
+        }
+    }
+}
+#endif
 
 private struct WalletBalances: View {
     let assets: [Asset]

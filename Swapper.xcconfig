@@ -4,4 +4,7 @@ PRIVY_CLIENT_ID =
 WALLETCONNECT_PROJECT_ID =
 RIFT_API_URL =
 PUSH_SERVICE_URL =
+SWAPPER_PERPS_LIVE_HOST =
+// Optional local test flags apply to Swapper only, not its packages or widget.
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(SWAPPER_DEVELOPMENT_FLAGS)
 #include? "Local.xcconfig"

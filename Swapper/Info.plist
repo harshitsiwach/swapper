@@ -28,6 +28,8 @@
 	<string>$(WALLETCONNECT_PROJECT_ID)</string>
 	<key>RiftAPIURL</key>
 	<string>$(RIFT_API_URL)</string>
+	<key>PerpsLiveHost</key>
+	<string>$(SWAPPER_PERPS_LIVE_HOST)</string>
 	<key>WalletAccessGroup</key>
 	<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>LSApplicationQueriesSchemes</key>
@@ -36,6 +38,7 @@
 		<string>mwp+1.1</string>
 		<string>metamask</string>
 		<string>rainbow</string>
+		<string>bifrostwallet</string>
 	</array>
 	<key>CFBundleURLTypes</key>
 	<array>

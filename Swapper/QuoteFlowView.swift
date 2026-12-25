@@ -28,6 +28,13 @@ struct QuoteFlowView: View {
                     }
                 }
             } else {
+                // Reserve the collapsed route row so Review never replaces Ask Swappy mid-tap.
+                HStack {
+                    Capsule().fill(Palette.ink.opacity(0.10)).frame(width: 150, height: 18)
+                    Spacer()
+                    Capsule().fill(Palette.ink.opacity(0.10)).frame(width: 64, height: 18)
+                }
+                .frame(height: 44).accessibilityHidden(true)
                 ActionButton(title: "Finding a route", busy: true) {}
             }
         }

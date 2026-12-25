@@ -1,7 +1,7 @@
 import BigInt
 import Foundation
 
-enum HistoryPeriod: String, CaseIterable {
+enum HistoryPeriod: String, CaseIterable, Codable {
     case day = "1D", week = "1W", month = "1M", year = "1Y"
 
     var query: String {

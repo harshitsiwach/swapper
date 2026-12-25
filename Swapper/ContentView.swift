@@ -16,6 +16,7 @@ struct ContentView: View {
     @State private var showWallets = false
     @State private var showSettings = false
     @State private var showGuide = false
+    @State private var guideLink: URL?
     @State private var widgetDetail: Asset?
 
     private var needsPrices: Bool {
@@ -53,11 +54,22 @@ struct ContentView: View {
                 tab = 0
             }
         }
-        .fullScreenCover(isPresented: $showGuide) {
+        .fullScreenCover(isPresented: $showGuide, onDismiss: {
+            if let url = guideLink {
+                guideLink = nil
+                openLink(url)
+            }
+        }) {
             SwapGuide(isReplay: true) { showGuide = false }
         }
         .fullScreenCover(isPresented: $viewModel.showingSwappy) {
             SwappyView(viewModel: viewModel)
+        }
+        .fullScreenCover(isPresented: $viewModel.showingPerps) {
+            PerpsView()
+        }
+        .fullScreenCover(isPresented: $viewModel.showingAgents) {
+            StrategyLabView(initial: nil, dashboard: true)
         }
         .task(id: needsPrices) {
             guard needsPrices else { return }
@@ -108,24 +120,17 @@ struct ContentView: View {
         } : []) { _, _ in
             remote.refresh(prices: false)
         }
-        .onOpenURL { url in
-            if url.host == "market" {
-                market.openedMarket = WidgetMarket.destination(url)
-                return
-            }
-            if url.host != "activity" { wallets.handle(url); return }
-            guard let id = LiveSwap.destination(url), store.order(localId: id) != nil,
-                  !wallets.busy, !showWallets, !showGuide, !showSettings, depositLocalId == nil else { return }
-            tab = 1
-            depositLocalId = id
-        }
+        .onOpenURL(perform: openLink)
         .onChange(of: market.lastHit?.id) { _, _ in
             if let hit = market.lastHit, scene == .active {
                 viewModel.addToast(.success, "Price target reached: \(hit.summary)")
             }
         }
         .onChange(of: market.openedAlertID, initial: true) { _, id in
-            if id != nil && !wallets.busy && depositLocalId == nil { tab = 3 }
+            if id != nil && !wallets.busy && depositLocalId == nil {
+                showGuide = false
+                tab = 3
+            }
         }
         .onChange(of: market.openedMarket, initial: true) { _, target in
             guard let target else { return }
@@ -146,6 +151,32 @@ struct ContentView: View {
             DepositView(viewModel: viewModel, localId: wrapper.id, repeatSwap: { tab = 0 })
                 .presentationDetents([.large])
         }
+    }
+
+    private func openLink(_ url: URL) {
+        // Read-only shortcuts never carry a strategy, market or execution mode.
+        if url.absoluteString == "swapper-ios://agents" || url.absoluteString == "swapper-ios://perps" {
+            guard !viewModel.foregroundReadsPaused, store.activeOrder == nil, !wallets.busy, !showGuide,
+                  !showWallets, !showSettings, widgetDetail == nil, depositLocalId == nil else { return }
+            if url.host == "agents" { viewModel.showingAgents = true }
+            else { viewModel.showingPerps = true }
+            return
+        }
+        // A details sheet cannot be presented until the replay has dismissed.
+        if showGuide, WidgetMarket.destination(url) != nil || LiveSwap.destination(url) != nil {
+            guideLink = url
+            showGuide = false
+            return
+        }
+        if url.host == "market" {
+            market.openedMarket = WidgetMarket.destination(url)
+            return
+        }
+        if url.host != "activity" { wallets.handle(url); return }
+        guard let id = LiveSwap.destination(url), store.order(localId: id) != nil,
+              !viewModel.exploring, !wallets.busy, !showWallets, !showSettings, depositLocalId == nil else { return }
+        tab = 1
+        depositLocalId = id
     }
 
     private var depositBinding: Binding<IdentifiableID?> {
@@ -201,6 +232,7 @@ struct ContentView: View {
     private var navigation: some View {
         HStack(spacing: 4) {
             navButton(0, "Swap", "arrow.left.arrow.right")
+            navButton(nil, "Perps", "chart.line.uptrend.xyaxis")
             navButton(3, "Portfolio", "chart.pie.fill")
             navButton(1, "Activity", "clock.arrow.circlepath")
             navButton(2, "Awards", "trophy.fill")
@@ -210,8 +242,11 @@ struct ContentView: View {
         .sensoryFeedback(.selection, trigger: tab)
     }
 
-    private func navButton(_ index: Int, _ title: String, _ icon: String) -> some View {
-        Button { tab = index } label: {
+    private func navButton(_ index: Int?, _ title: String, _ icon: String) -> some View {
+        Button {
+            if let index { tab = index }
+            else { viewModel.showingPerps = true }
+        } label: {
             VStack(spacing: 3) {
                 Image(systemName: icon).font(.system(size: 16, weight: .bold))
                 Text(title).font(.display(12)).lineLimit(1).minimumScaleFactor(0.72)

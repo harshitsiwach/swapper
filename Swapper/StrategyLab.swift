@@ -8,10 +8,10 @@ struct LabQuery: Equatable {
     var dollars = 500
     var period: HistoryPeriod = .month
     var paper = false
-    var moving = false
+    var rule: StrategyRule = .split
 }
 
-struct TrendRule: Equatable {
+struct TrendRule: Equatable, Codable {
     static let fastOptions = [2, 5, 10]
     static let slowOptions = [12, 20, 50]
     static let allocations = [25, 50, 100]
@@ -20,6 +20,46 @@ struct TrendRule: Equatable {
     var allocation = 100
     var valid: Bool {
         Self.fastOptions.contains(fast) && Self.slowOptions.contains(slow) && Self.allocations.contains(allocation)
+    }
+}
+
+enum StrategyRule: Equatable, Codable {
+    case split, trend(TrendRule), dip(Int)
+
+    static let drops = [3, 5, 10]
+
+    var name: String {
+        switch self {
+        case .split: "Steady buys"
+        case .trend: "Follow the trend"
+        case .dip: "Dip and rebound"
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .split: "Four buys"
+        case .trend(let rule): "Trend \(rule.fast)/\(rule.slow)"
+        case .dip(let drop): "\(drop)% dip"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .split: "Make four equal buys, one at the start of each quarter of the period. Hold to the end."
+        case .trend(let rule):
+            "Buy with \(rule.allocation)% of cash when the last \(rule.fast) prices average more than the last \(rule.slow). Sell all when they no longer do."
+        case .dip(let drop):
+            "Buy with half the cash after a \(drop)% drop from a high. Sell when the price returns to that high."
+        }
+    }
+
+    var risk: String {
+        switch self {
+        case .split: "The full budget is at risk after the fourth buy."
+        case .trend: "Repeated price reversals can pile up fees."
+        case .dip: "There's no stop-loss. The price might never recover."
+        }
     }
 }
 
@@ -94,7 +134,7 @@ struct LabRun {
         exits = sales
         drawdown = labChange(worst, from: worstPeak)
         let span = BigUInt(Int(points[points.count - 1].date.timeIntervalSince(points[0].date)))
-        exposure = labChange(span + BigUInt(invested), from: span).replacingOccurrences(of: "+", with: "")
+        exposure = span == 0 ? "--" : labChange(span + BigUInt(invested), from: span).replacingOccurrences(of: "+", with: "")
     }
 }
 
@@ -102,6 +142,11 @@ struct Backtest {
     let points: [ValuePoint]
     let start: BigUInt
     let once, split: LabRun
+
+    // Give every replay the same starting cash, independent of any saved paper trades.
+    func practiceTotal(_ run: LabRun) -> BigUInt {
+        PaperBook.start - start + run.end
+    }
 
     var lesson: String {
         if once.end == split.end { return "Both plans finished at the same value after entry costs." }
@@ -124,11 +169,35 @@ struct Backtest {
         }
     }
 
-    func trendLesson(_ run: LabRun) -> String {
-        let winner = once.end > run.end ? "Buying once" : "The moving average"
+    func simulate(_ rule: StrategyRule) -> LabRun? {
+        switch rule {
+        case .split: return split
+        case .trend(let rule): return trend(rule)
+        case .dip(let drop):
+            guard StrategyRule.drops.contains(drop) else { return nil }
+            var high = points[0].value
+            return LabRun(points: points, start: start) { i, cash, held, _ in
+                guard i > 0 else { return .hold }
+                // Freeze the pre-dip high while invested. Signals fill one sample later.
+                let previous = points[i - 1].value
+                if held {
+                    guard previous >= high else { return .hold }
+                    high = previous
+                    return .exit
+                }
+                high = max(high, previous)
+                return previous * 100 <= high * BigUInt(100 - drop) ? .buy(cash / 2) : .hold
+            }
+        }
+    }
+
+    func lesson(for rule: StrategyRule, run: LabRun) -> String {
+        if rule == .split { return lesson }
+        if run.entries.isEmpty { return "No buy signal triggered a trade in this period. The full budget stayed in cash." }
+        let winner = once.end > run.end ? "Buying once" : rule.name
         let gap = max(once.end, run.end) - min(once.end, run.end)
         let lead = gap == 0 ? "Both plans finished even." : "\(winner) ended \(labMoney(gap)) ahead."
-        return "\(lead) The rule held the coin for \(run.exposure) of the period. Time in cash can miss rebounds."
+        return "\(lead) The rule held the coin for \(run.exposure) of the period."
     }
 
     init?(_ query: LabQuery, points: [ValuePoint], now: Date) {
@@ -142,6 +211,7 @@ struct Backtest {
               zip(points, points.dropFirst()).allSatisfy({ (1...(window / 8)).contains($1.date.timeIntervalSince($0.date)) })
         else { return nil }
         let start = BigUInt(query.dollars * 100)
+        guard start <= PaperBook.start else { return nil }
         func plan(_ count: Int) -> LabRun {
             let ticket = start / BigUInt(count)
             return LabRun(points: points, start: start) { i, _, _, buys in

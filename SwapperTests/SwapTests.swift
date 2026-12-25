@@ -81,12 +81,17 @@ private final class DepositPeer {
 private final class PrivyPeer: PrivyWalletClient {
     private let signer = Curve25519.Signing.PrivateKey()
     let pair: PrivyAccounts
-    var accounts: PrivyAccounts? { didSet { onChange?(accounts) } }
+    var signedIn = false
+    var accounts: PrivyAccounts? { didSet { signedIn = accounts != nil; onChange?(accounts) } }
+    var interruptSetup = false
+    var onOpen: (() -> Void)?
     var onChange: ((PrivyAccounts?) -> Void)?
     var opened = [Bool]()
     var requests = 0
     var onSend: ((EVMTransfer) throws -> String)?
     var onSign: (() -> Void)?
+    var onPerpSign: ((HyperAction) async throws -> String)?
+    var network = 1
 
     init(_ address: String) throws {
         pair = try XCTUnwrap(PrivyAccounts(owner: "fixture", ethereum: address,
@@ -95,15 +100,29 @@ private final class PrivyPeer: PrivyWalletClient {
 
     func open(createMissing: Bool) async throws -> PrivyAccounts? {
         opened.append(createMissing)
+        onOpen?()
+        if signedIn, accounts == nil {
+            guard createMissing else { throw WalletError.invalid }
+            accounts = pair
+        }
         return accounts
     }
     func requestCode(email: String) async throws { XCTAssertEqual(email, "user@example.test") }
     func verify(email: String, code: String) async throws -> PrivyAccounts {
         guard code == "123456", email == "user@example.test" else { throw WalletError.invalid }
+        signedIn = true
+        if interruptSetup { throw WalletError.unavailable }
         accounts = pair
         return pair
     }
     func logout() async throws { accounts = nil }
+    func perpProvider(for expected: PrivyAccounts) throws -> PrivyPerpProvider {
+        XCTAssertEqual(expected, pair)
+        return PrivyPerpProvider(chain: { self.network }) { action in
+            self.requests += 1
+            return try await XCTUnwrap(self.onPerpSign)(action)
+        }
+    }
     func send(_ transfer: EVMTransfer, from: PrivyAccounts, valid: () -> Bool) async throws -> String {
         XCTAssertEqual(from, pair)
         XCTAssertTrue(valid())
@@ -121,6 +140,25 @@ private final class PrivyPeer: PrivyWalletClient {
 }
 
 final class SwapTests: XCTestCase {
+    func testPrivyRequiresSeparatePublicAppAndClientIDs() {
+        let app = "app-swapper-test"
+        for invalid in [nil, "", "  ", "$(PRIVY_CLIENT_ID)", "your_public_ios_client_id",
+                        app, "client with spaces", "client&extra=parameter", "example_secret_value"] {
+            XCTAssertNil(PrivySettings(appID: app, clientID: invalid).clientID)
+        }
+        let ready = PrivySettings(appID: app, clientID: " client-bundled \n")
+        XCTAssertEqual(ready.clientID, "client-bundled")
+        #if DEBUG || PRIVY_DEVICE_SETUP
+        XCTAssertNil(PrivySettings(appID: nil, clientID: nil).localKey)
+        XCTAssertNil(ready.localKey)
+        XCTAssertEqual(ready.withLocalClient("client-replace").clientID, ready.clientID)
+        let local = PrivySettings(appID: app, clientID: nil)
+        XCTAssertNotEqual(local.localKey, PrivySettings(appID: "different-project", clientID: nil).localKey)
+        XCTAssertEqual(local.withLocalClient("client-ios").appID, app)
+        XCTAssertEqual(local.withLocalClient("client-ios").clientID, "client-ios")
+        #endif
+    }
+
     @MainActor
     func testPrivyLoginRestoresReadAccessOnlyAndLogoutClearsBothAccounts() async throws {
         let f = try DepositPeer()
@@ -134,6 +172,7 @@ final class SwapTests: XCTestCase {
         XCTAssertNotNil(wallets.error)
         await wallets.performPrivy(.verify(email, "123456"))
         XCTAssertEqual(wallets.privyAccounts, client.pair)
+        XCTAssertTrue(WalletStore.hasWalletHistory(in: f.defaults), "Bypass onboarding before a wallet restore starts")
         let restored = WalletStore(relay: nil, privy: client, preferences: f.defaults)
         await restored.performPrivy(.restore)
         XCTAssertEqual(client.opened, [true, false])
@@ -145,6 +184,89 @@ final class SwapTests: XCTestCase {
         XCTAssertNil(restored.solanaAddress)
         XCTAssertTrue(restored.evmAccounts.isEmpty)
         XCTAssertFalse(restored.connected)
+    }
+
+    @MainActor
+    func testVerifiedPrivySessionCanFinishWalletSetupWithoutAnotherCode() async throws {
+        let f = try DepositPeer()
+        let client = try PrivyPeer(f.address)
+        let wallets = WalletStore(relay: nil, privy: client, preferences: f.defaults)
+        client.interruptSetup = true
+        let verified = await wallets.performPrivy(.verify("user@example.test", "123456"))
+        XCTAssertFalse(verified)
+        XCTAssertTrue(wallets.privySessionOnly)
+        XCTAssertFalse(wallets.connected)
+        XCTAssertNil(wallets.solanaAddress)
+        XCTAssertTrue(wallets.evmAccounts.isEmpty)
+        await wallets.performPrivy(.restore)
+        XCTAssertTrue(wallets.privySessionOnly)
+        XCTAssertNil(wallets.privyAccounts)
+        await wallets.performPrivy(.open)
+        XCTAssertEqual(client.opened, [false, true])
+        XCTAssertEqual(wallets.privyAccounts, client.pair)
+        XCTAssertFalse(wallets.privySessionOnly)
+        XCTAssertNil(wallets.error)
+        XCTAssertEqual(client.requests, 0)
+    }
+
+    @MainActor
+    func testCancelledPrivyLoginCannotAttachALateWallet() async throws {
+        let f = try DepositPeer()
+        let client = try PrivyPeer(f.address)
+        let wallets = WalletStore(relay: nil, privy: client, preferences: f.defaults)
+        client.onOpen = { [weak wallets] in wallets?.cancelRequest() }
+        let opened = await wallets.performPrivy(.open)
+        XCTAssertFalse(opened)
+        client.accounts = client.pair
+        XCTAssertTrue(wallets.privySessionOnly)
+        XCTAssertFalse(wallets.connected)
+        XCTAssertFalse(wallets.busy)
+        XCTAssertNil(wallets.privyAccounts)
+        await wallets.performPrivy(.logout)
+        XCTAssertFalse(wallets.privySessionOnly)
+        XCTAssertFalse(client.signedIn)
+        XCTAssertEqual(client.requests, 0)
+    }
+
+    @MainActor
+    func testPrivyPerpsSharesThePromptLockAndRejectsLateOrChangedSessions() async throws {
+        let peer = try DepositPeer()
+        let client = try PrivyPeer(peer.address)
+        let wallets = WalletStore(relay: nil, privy: client, preferences: peer.defaults)
+        XCTAssertThrowsError(try wallets.perpSigner())
+        client.accounts = client.pair
+        await wallets.performPrivy(.open)
+        let original = try wallets.perpSigner()
+        let action = try HyperAction(net: .testnet, asset: 3, leverage: 2, quote: nil,
+                                     id: "0x" + String(repeating: "12", count: 16), nonce: 1_700_000_000_000)
+        client.onPerpSign = { [weak wallets] _ in
+            XCTAssertTrue(wallets?.busy == true)
+            XCTAssertThrowsError(try wallets?.perpSigner())
+            wallets?.interruptPrivyReview()
+            await Task.yield()
+            return "late-result"
+        }
+        do {
+            _ = try await original.sign(1, action, { true })
+            XCTFail("An interrupted signature was accepted")
+        } catch {}
+        XCTAssertFalse(wallets.busy)
+        XCTAssertFalse(original.current())
+        let second = try wallets.perpSigner()
+        client.onPerpSign = { [weak client] _ in
+            client?.network = 8453
+            return "wrong-network"
+        }
+        do {
+            _ = try await second.sign(1, action, { true })
+            XCTFail("Chain change during the prompt was ignored")
+        } catch {}
+        XCTAssertFalse(wallets.busy)
+        client.accounts = nil
+        client.accounts = client.pair
+        await wallets.performPrivy(.open)
+        XCTAssertFalse(second.current())
+        XCTAssertEqual(client.requests, 2)
     }
 
     @MainActor
@@ -333,8 +455,15 @@ final class SwapTests: XCTestCase {
             XCTAssertEqual(choice.requestURL(id: "123", topic: "approved")?.absoluteString,
                            "https://web-wallet.walletconnect.org/wc?requestId=123&sessionTopic=approved")
         }
-        XCTAssertEqual(WalletChoice.metamask.pairingURL(uri)?.scheme, "metamask")
-        XCTAssertEqual(WalletChoice.rainbow.pairingURL(uri)?.scheme, "rainbow")
+        let schemes = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "LSApplicationQueriesSchemes") as? [String])
+        for (choice, scheme) in [(WalletChoice.metamask, "metamask"), (.rainbow, "rainbow"), (.bifrost, "bifrostwallet")] {
+            let link = try XCTUnwrap(choice.pairingURL(uri))
+            XCTAssertEqual(link.scheme, scheme)
+            XCTAssertTrue(schemes.contains(scheme))
+            XCTAssertEqual(link.host, "wc")
+            XCTAssertEqual(URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems,
+                           [URLQueryItem(name: "uri", value: uri)])
+        }
         XCTAssertNil(WalletChoice.qr.requestURL(id: "123", topic: "approved"))
         XCTAssertNil(WalletChoice.google.pairingURL("https://example.org/"))
     }
@@ -1001,6 +1130,12 @@ final class SwapTests: XCTestCase {
         let fields = try XCTUnwrap(URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems)
         let redirect = "swapper-ios://\(provider.rawValue.lowercased())/\(id)"
         XCTAssertEqual(fields.first { $0.name == "redirect_link" }?.value, redirect)
+        let identity = try XCTUnwrap(fields.first { $0.name == "app_url" }?.value.flatMap(URL.init(string:)))
+        if provider == .phantom {
+            XCTAssertEqual(identity.scheme, URL(string: redirect)?.scheme)
+        } else {
+            XCTAssertEqual(identity.scheme, "https")
+        }
         let key = try XCTUnwrap(fields.first { $0.name == "dapp_encryption_public_key" }?.value)
         let peer = try NaclBox.keyPair()
         let shared = try NaclBox.before(publicKey: Data(Base58.decode(key)), secretKey: peer.secretKey)

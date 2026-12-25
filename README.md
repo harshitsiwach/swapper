@@ -12,9 +12,11 @@ build is needed for this app.
 
 ## Smarter swapping
 
-- **Ask Swappy** on Swap opens a dedicated editor. Try `Swap 100 USDC on Base
-  to SOL on Solana` or tap a quick pick to fill it in. **More** cycles through
-  examples, and **On device** describes the current engine. Tap **Prepare draft**
+- **Ask Swappy** groups tools by goal: **Practice** for simulations and lessons,
+  **Markets** for prices, boards, research and alerts, and **My swap** for your
+  quote, balances and network costs. Type `Swap 100 USDC on Base to SOL on Solana`
+  or tap **Examples** to fill in a request. Changing goals doesn't submit or
+  discard your text. **On device** describes the current engine. Tap **Prepare draft**
   to review the tokens, networks and amount. Choose **Edit request** to revise
   it or **Get live quote** to continue. No wallet, order or signing action is available to the model.
   The normal optimal review, address checks and separate wallet approval still
@@ -71,7 +73,7 @@ physical iPhone for a structured extraction check.
 
 ## Swappy Boards
 
-Open **Ask Swappy > Swappy Boards** or try:
+Open **Ask Swappy > Markets > Swappy Boards** or try:
 
 - `Build a BTC, ETH and SOL board with news and sentiment.`
 - `Weekly board: BTC and SOL with 24-hour volume.`
@@ -131,24 +133,49 @@ commercial distribution; never embed paid API secrets in the app.
 
 Open **Ask Swappy** on Swap. The following examples work without a model.
 
-- **Practice** opens an offline trade lab. Try `Practice 25 USDC` or
+- **Practice > Practice a swap** opens an offline trade lab. Try `Practice 25 USDC` or
   `What if SOL drops 10%?`. Change the amount and price move to see the
   result and break-even move before exit costs. The example assumes $1 per
   USDC, $50 per SOL, a $1 route cost and a separate $0.50 wallet fee. Three
   questions cover costs, gas and the receiving network. Practice never
   requests a quote, opens a wallet, changes the swap or moves funds.
-- **Strategy Lab** compares one buy with four equal buys over 1W, 1M or 1Y.
+- **Practice > Copy a strategy** opens the strategy library. Pick a plan,
+  change the coin, virtual budget, time window or rule, then tap **Copy strategy**.
+  Reopen it in **My copies** to change or remove it. The library holds up to
+  12 distinct plans locally; browsing and editing do not save automatically.
+  **Share code** shares only those simulated settings, not results, account
+  data or an executable program. Paste a code such as `SWAPPY1:BTC:1M:500:SPLIT`
+  into Ask Swappy and tap **Ask Swappy** to preview before copying. Unsupported
+  settings are rejected. All three rules are Swapper templates, not a
+  trader's verified track record. Plans don't follow traders or place orders.
+  Each replay starts with $10,000 in virtual cash, uses the selected budget
+  and leaves the rest in cash. Returns, drawdowns and fees in the comparison
+  describe the selected budget. The final practice balance includes the rest.
+- **Practice > Agent dashboard** compares each saved copy with buying once
+  from its first post-copy Coinbase price. Choose **Track from today** for
+  an undated copy. Editing a copy starts a new record for that copy only.
+  A refresh can update its value, but spot updates after the opening price
+  never trigger fills. The chart needs two decision samples at least 30
+  minutes (1W), two hours (1M) or one day (1Y) apart. Check **Risk & decisions**
+  for open and realized P&L, fees, drawdown and any skipped signals. Only
+  profitable closed trades count as wins. Offline, the last saved checks
+  remain available. The separate Autopilot journal never resumes a run.
+- **Steady buys** compares one buy with four equal buys over 1W, 1M or 1Y.
   Try `Backtest $500 of SOL this month` or `Backtest it this week` after
   discussing a market. Each buy uses the first Coinbase sample at or after
   its scheduled time. Returns and peak-to-trough drawdowns include idle cash
   and $0.50 per buy, but not exit costs or slippage. Gaps or stale data can
   prevent a comparison. This is a simulation, not a forecast.
-- `Backtest SMA on SOL this month` compares a moving-average rule against
+- **Follow the trend** (`Backtest SMA on SOL this month`) compares a moving-average rule against
   buying once. Choose fast (2/5/10) and slow (12/20/50) sample counts and
   25%, 50% or 100% of cash per entry. Only earlier samples drive the next
   fill. Each simulated buy or sale costs $0.50. Compare drawdown, fees and
   time invested. Open holdings are valued without a final sale.
-- **Paper trade** starts with $10,000 in virtual cash. `Paper trade BTC` or
+- **Dip and rebound** (`Backtest dip on SOL`) spends half the available cash
+  after a 3%, 5% or 10% fall from the running high. It exits on a recovery
+  to that high. Both signals fill one sample later, with the same $0.50 fee.
+  The price may never recover. None of these replays touches the paper ledger.
+- **Paper trading** starts with $10,000 in virtual cash. `Paper trade BTC` or
   `Paper buy $100 of ETH` opens a preview. Confirm a buy or sell all of one
   holding using a fresh reference price and a $0.50 fee. Missing prices hide
   the total. Performance history values holdings only at each fill's own
@@ -170,45 +197,107 @@ Open **Ask Swappy** on Swap. The following examples work without a model.
 - **Alerts**: `Alert me when ETH falls below $2,000` and `Base gas below
   1 gwei` open editable previews. Review the units and direction, then
   explicitly save. Targets are inclusive and one-time, not crossing rules:
-  if already met, the next check can trigger them. The bell opens price
-  alerts. Local checks can miss brief moves; notifications are optional.
+  if already met, the next check can trigger them. **Markets > Price alerts**
+  opens the editor. Local checks can miss brief moves; notifications are optional.
 
 For open-ended teaching questions, an available on-device model can select
 a chart metric or a lesson. App code fixes the markets and period, validates
 drafts and computes the figures. Alert targets never go to the model.
 
+## Hyperliquid Perps and Swappy Autopilot
+
+Tap **Perps** in the main navigation or **Ask Swappy > Practice** for
+**Paper perps** and **Swappy Autopilot**. Neither simulation needs Privy.
+
+- **Paper** has $10,000 virtual cash separate from Strategy Lab. Review a
+  long, short or close. A newer public mainnet book must fill the whole size
+  within the reviewed 0.50% limit. Fees are 0.045% per fill. Funding and
+  isolated liquidation are estimates from observed prices.
+- **Autopilot** has its own virtual budget and journal. Choose **Use a
+  strategy** or paste `SWAPPY1:SOL:1W:100:DIP:5`, then **Preview rules**.
+  Codes import only market, window, budget and rule. They reset leverage to
+  1x, loss to 10% and take profit to Off. Replay uses closed candles and
+  0.05% adverse fills without historical funding. Review and start separately.
+  Leaving, stale data or restarting pauses observation, not the clock.
+  Positions stay open. Resume explicitly; missed signals are not replayed.
+- **Testnet** uses test funds in an already-funded Standard account for the
+  [Privy](#privy-email-code) embedded Ethereum address. Set the public
+  `PRIVY_APP_ID` and mobile `PRIVY_CLIENT_ID` in `Local.xcconfig` or CI.
+  Account checks disclose the address to the selected network.
+- **Live** risks real funds and is locked locally. Leave the Xcode setting
+  `SWAPPER_PERPS_LIVE_HOST` empty. A released build needs a bare hostname
+  and a fresh `https://<host>/perps-release` response with the exact HTTPS
+  `origin` allowed by the server's `SWAPPER_PERPS_LIVE_ORIGIN`. A missing or
+  mismatched response keeps Live locked.
+
+Each wallet order, reduce-only close or isolated leverage change requires
+its own review, consent and Privy signature. There are no agent grants,
+deposits, withdrawals or automatic exits. BTC/ETH/SOL entries require no
+positions or open orders, at most 3x isolated and $250 notional including
+the buffer. The $100 entry check counts new margin and fee reserve plus
+24h losses, fees and funding paid. It is not a guaranteed loss limit.
+
+An uncertain submission blocks another review. **Check original action**
+on the same device, account and network. The app saves the original ID
+and matching terms before sending in protected, backup-excluded storage,
+never the signature. Only a matching final order status or verified leverage
+clears uncertainty. Check positions directly on Hyperliquid for partial
+fills. Do not reinstall, clear data or resend to bypass a pending action.
+
 ## First swap tutorial
 
-On first launch, try a sample ETH-to-USDC swap or skip straight to live quotes.
+On first launch, Swappy lands on the arcade pad. Tap the circular arrow
+to replay the landing, **Try a practice swap** for a sample ETH-to-USDC
+swap, or **Skip intro** to go straight to live quotes. With Reduce Motion
+enabled, the illustration stays still and the arrow is hidden.
 The guide uses fixed examples, not live prices. It never connects a wallet,
 creates an order or changes your swap. Finishing or skipping is remembered on
-this device. Existing orders bypass the welcome screen so tracking stays accessible.
+this device. Saved wallets, orders (even unreadable history), trading records,
+active alerts and market links bypass the welcome so tracking stays accessible.
 Tap **?** next to the wallet button to replay the guide from any tab.
 
 ## Wallets
 
 ### Privy (email code)
 
-In [Privy app clients](https://docs.privy.io/basics/get-started/dashboard/app-clients),
-use the same app as web and Android. Check the app's email branding, enable
-email codes and user-owned Ethereum and Solana wallets, and add an iOS client.
-Register the signed bundle identifier (`com.swapper.ios`) and allowed URL
-scheme (`swapper-ios`). Match both to the actual build if you rename them.
-Use the **public** app ID and the **iOS client ID** in the ignored
+Select the same Privy app as web and Android. Verify the app name and enable
+**Email** under [User management > Authentication](https://dashboard.privy.io/apps?page=login-methods).
+In [App settings > Basics > Domains and clients](https://dashboard.privy.io/apps?setting=domains&page=settings),
+find the mobile ID under **Configure by client** and choose **Edit > Mobile**.
+Add `com.swapper.ios` to **Allowed app identifiers** and click **Save Changes**.
+An empty list blocks native requests even when the
+email form opens. A [mobile client](https://docs.privy.io/basics/get-started/dashboard/app-clients)
+can also allow `com.swapper.android` as a separate entry. For redirects,
+register `swapper-ios` under **Allowed app URL schemes**. Match these to the signed app.
+Use the **public** app ID and **mobile client ID** in the ignored
 `Local.xcconfig` next to `Swapper.xcconfig`, or supply them as Xcode build settings:
 
 ```xcconfig
 PRIVY_APP_ID = your_public_app_id
-PRIVY_CLIENT_ID = your_public_ios_client_id
+PRIVY_CLIENT_ID = your_public_mobile_client_id
 ```
 
-Rebuild after changing them. Do not use a Privy app secret or another
-platform's client ID. Without both values the app still supports quotes and
-the existing wallet options. Test sign-in on a signed phone before release.
+Rebuild after changing the IDs. Dashboard allowlist changes alone require no
+rebuild. Do not use a Privy app secret or web client ID.
+**Connect** shows **Privy wallet** first even if setup
+is missing. Reown's browser login and the other wallet options are separate.
+Test sign-in on a signed phone before release.
 
-**Continue with Privy** opens an existing session or requests an email code.
-The app connects both primary embedded wallets. A silent restore never
-creates more wallets. Disconnect external EVM and Solana wallets before
+For local testing only, Debug builds and builds explicitly compiled with
+`SWAPPER_DEVELOPMENT_FLAGS=PRIVY_DEVICE_SETUP` allow **Set up Privy on this iPhone** if the app ID
+is present but its client ID is missing. Enter the public mobile client ID
+for that same project. Before a successful login, quit and reopen the app
+to correct it; the SDK can only initialize once per process. A successful
+sign-in remembers the client ID for that project. A bundled client always
+takes precedence. Distribution builds must bundle both IDs and must not
+enable the local setup flag.
+
+**Continue with Privy** opens an existing session or shows the email form.
+Only **Send email code** requests the first code. After verification the SDK
+opens or creates both primary embedded wallets (Ethereum and Solana). If the
+email is verified but a wallet is missing, select **Finish connecting** to retry without a
+new email code or sign out. A silent restore never creates more wallets.
+Disconnect external EVM and Solana wallets before
 switching; Bitcoin stays separate. **Sign out of Privy** disconnects both
 accounts without deleting local orders. Connecting never authorizes payment.
 **Send with Privy** can move funds immediately, without an external prompt.
@@ -225,6 +314,17 @@ Changing accounts or leaving the app invalidates the review.
 | MetaMask, Rainbow, WalletConnect QR | Reown Sign | EVM accounts and chains specifically authorized by the wallet. Requires a Reown project ID. |
 | Apple, Google, email | Reown Wallet in the default browser, via Reown Sign | EVM only. Sign in and approve the connection in the browser; return there to review deposit requests. No password or code is collected in Swapper. |
 | Other wallets | Manual deposit | Send the exact asset on the named network. Bitcoin has a BIP-21 QR. Hyperliquid uses a spot transfer. Custom assets are always manual. |
+
+Use **Connect** and tap the wallet's name to open its app on this iPhone.
+If Privy is connected, sign out before selecting another EVM or Solana wallet.
+If iOS can't open the app, **View in App Store** opens its listing without
+sending a pairing link. Check that the wallet is installed, not hidden, and
+set up. Return and tap its name again. **Use WalletConnect QR** is for a
+compatible EVM or Bitcoin wallet on a *second* device, not an install link.
+For Phantom, `app_url` and `redirect_link` must use the same custom scheme
+([redirect rules](https://docs.phantom.com/phantom-deeplinks/specifying-redirects)).
+Solflare and Backpack use the HTTPS project URL for app metadata. Swapper
+opens Solana requests as universal links only, never a browser fallback.
 
 Reown connections start read-only (`eth_accounts` and `eth_chainId` for
 EVM, `getAccountAddresses` for Bitcoin). **Allow deposit access** opens a
@@ -249,6 +349,10 @@ WALLETCONNECT_PROJECT_ID = your_project_id_here
 Rebuild after changing settings. Set the same build setting for CI and distribution.
 Omitting the Reown ID disables Reown pairing, not Privy, Coinbase, the Solana wallets or manual deposits.
 The app uses the signed application's default Keychain access group for Reown.
+The simulator tests cover missing apps and cancellation. With a configured
+project, `TEST_RUNNER_WALLETCONNECT_PREVIEW=1` enables the opt-in
+`testWalletConnectPreviewAndCancel` check. It opens a fresh read-only QR
+and cancels without scanning, connecting an account or requesting a signature.
 The selected Solana wallet's channel state is stored in the device-only Keychain. Old Phantom sessions remain readable. All transfers are
 signed in a wallet, not with keys supplied to Swapper. Never enter a seed phrase,
 wallet signing key or secret API key into the app or build settings.
@@ -411,6 +515,26 @@ The offline DMind experiment is documented on `web` in
 failures with fixtures. Set `TEST_RUNNER_LIVE_INTEL=1` for public provider
 checks and the board, Strategy Lab, briefing and Files export simulator flows.
 
+Run `PerpTests`, `PerpExchangeTests` and `PerpUITests` in the simulator.
+`TEST_RUNNER_LIVE_PERPS=1` adds read-only market and candle checks, including
+searching the public contract list and checking the selected paper ticket.
+Sample-price UI tests disable wallet actions. `TEST_RUNNER_PRIVY_FORM=1`
+also checks the signed-out Testnet handoff without requesting a code.
+
+**Release checks (2026-12-24 UTC):** Signed version 1.0 was installed with
+`CURRENT_PROJECT_VERSION=10` and an empty `PerpsLiveHost`. Launch and the
+Agent dashboard were checked on an iPhone 15 Pro. Paper Perps, strategy
+previews, foreground-only runs and lost-response recovery passed in the
+simulator. Public testnet metadata responded; signing and dispatch used
+fixtures. Check Privy sign-in, wallet handoff, session changes, interruption
+and testnet recovery on hardware before release. Keep Live locked and
+never use real funds in development.
+
+On a signed-out simulator with both public Privy IDs bundled, set
+`TEST_RUNNER_PRIVY_FORM=1` to check that **Continue with Privy** opens the
+email form and can be cancelled. This does not request a code or prove the
+mobile app identifier is allowed. Verify the allowlist in the dashboard.
+
 Set `TEST_RUNNER_LIVE_QUOTE=1` on the test command for the fast-to-optimal quote, BTC and SOL quote checks, historical price windows and live reference price/alert UI flow. Set `TEST_RUNNER_LIVE_ACTIVITY=1` for an ActivityKit simulator lifecycle check with a mock order. UI launches can fetch fast quotes. Order creation, polling transitions, Bitcoin address discovery and cryptographic fixtures use offline tests; the suite never places a live order or sends funds. Before release, verify real wallet connections, Bitcoin address changes, account changes, rejection, timeout and app return on a signed physical iPhone. A real swap requires separate, explicit approval.
 
 ## Artwork
@@ -420,6 +544,12 @@ Icons ship in the asset catalog and never require a request at display time.
 and known live variants to their marks. New venues get a generic swap symbol and
 their name. Custom tokens never borrow a verified logo by ticker. `RouteToken`
 is display-only; it must not be used to determine which assets can be sent.
+
+Perps uses local Hyperliquid, CoinGecko and Web3Icons artwork. Update the
+`PerpCoins` and `PerpSymbols` datasets together with web and Android. Each
+row lists the exact names for the 96 px cells in the same image row. A new
+contract gets initials until its mark is verified, not a logo for a similar
+symbol. The artwork never determines market IDs or trading eligibility.
 
 Token, network, venue and wallet marks: `@web3icons/react` 4.1.28 (MIT,
 `Web3Icons-LICENSE.txt`), [Rift](https://www.rift.trade/), [DefiLlama](https://defillama.com/),

@@ -98,13 +98,13 @@ struct SwapView: View {
         }
         .onChange(of: balanceKey) { _, _ in balanceRequest = nil }
         .onChange(of: hidden) { _, value in if value { balanceRequest = nil } }
-        .task(id: !checkingBalance || viewModel.showingSwappy ? nil : reloadBalance) {
-            if checkingBalance && !viewModel.showingSwappy { await loadBalance() }
+        .task(id: !checkingBalance || viewModel.exploring ? nil : reloadBalance) {
+            if checkingBalance && !viewModel.exploring { await loadBalance() }
             else { balance = nil }
         }
         .sheet(isPresented: $showingGas) { GasView() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active && !viewModel.showingSwappy {
+            if phase == .active && !viewModel.exploring {
                 reloadBalance += 1
                 if !viewModel.reviewing && !viewModel.quoteLoading &&
                     (viewModel.quoteError != nil || (viewModel.quote?.expiresDate ?? .distantFuture) <= Date()) {
@@ -210,9 +210,11 @@ struct SwapView: View {
                             .accessibilityLabel("Estimated receipt: \(quote.estimatedAmountOut) \(asset.ticker)")
                             .accessibilityIdentifier("estimated-receipt")
                     } else if viewModel.inputError == nil && viewModel.quoteError == nil {
-                        RoundedRectangle(cornerRadius: 10).fill(Palette.ink.opacity(0.08))
-                            .frame(maxWidth: 150).frame(height: 34)
-                            .overlay { ProgressView().tint(Palette.ink).accessibilityLabel("Fetching quote") }
+                        Text("0.00").font(.display(38)).hidden().frame(maxWidth: 150)
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 10).fill(Palette.ink.opacity(0.08)).frame(height: 34)
+                                ProgressView().tint(Palette.ink).accessibilityLabel("Fetching quote")
+                            }
                     } else { Text("0.00").font(.display(38)).foregroundStyle(Palette.muted) }
                     SwapDollarEstimate(asset: asset, amount: viewModel.quote?.estimatedAmountOut)
                 }

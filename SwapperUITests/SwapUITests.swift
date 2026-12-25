@@ -13,6 +13,8 @@ final class SwapUITests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-swapper.guideSeen.v1", firstVisit ? "NO" : "YES"]
+        // Reuse the same library across app.launch() in a test, never across tests.
+        app.launchEnvironment["SWAPPER_COPY_FIXTURE"] = UUID().uuidString
         app.launch()
         return app
     }
@@ -23,7 +25,7 @@ final class SwapUITests: XCTestCase {
         XCTAssertTrue(ask.waitForExistence(timeout: 6))
         if !ask.isHittable { app.swipeUp() }
         ask.tap()
-        XCTAssertTrue(app.buttons["swappy-pulse"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["swappy-goal-Practice"].waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -51,6 +53,7 @@ final class SwapUITests: XCTestCase {
         app.terminate()
         app.launch()
         openCoach(app)
+        app.buttons["swappy-goal-Markets"].tap()
         app.buttons["swappy-boards"].tap()
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         XCTAssertTrue(picker.label.contains(unique))
@@ -136,6 +139,7 @@ final class SwapUITests: XCTestCase {
         XCTAssertTrue(amount.waitForExistence(timeout: 6))
         let original = amount.value as? String
         openCoach(app)
+        app.buttons["swappy-goal-Markets"].tap()
         app.buttons["swappy-brief"].tap()
         let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'brief-research-'")).firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 20))
@@ -190,6 +194,99 @@ final class SwapUITests: XCTestCase {
     }
 
     @MainActor
+    func testCopyEditAndReopenStrategyWithoutChangingTheSwap() throws {
+        let app = launch()
+        let amount = app.textFields["send-amount"]
+        let before = try XCTUnwrap(amount.value as? String)
+        openCoach(app)
+        XCTAssertTrue(app.buttons["swappy-goal-Practice"].isSelected)
+        XCTAssertFalse(app.buttons["swappy-boards"].exists)
+        XCTAssertTrue(app.buttons["swappy-lab"].isHittable)
+        capture("Ask Swappy practice")
+        app.buttons["swappy-lab"].tap()
+        XCTAssertTrue(app.buttons["strategy-BTC"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["strategy-ETH"].exists)
+        capture("Strategy library")
+        app.buttons["strategy-SOL"].tap()
+        XCTAssertTrue(app.buttons["lab-5%"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["lab-5%"].isSelected)
+        app.buttons["lab-3%"].tap()
+        let save = app.buttons["strategy-save"]
+        XCTAssertTrue(save.isHittable)
+        save.tap()
+        let saved = app.descendants(matching: .any)["strategy-saved"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 4))
+        app.buttons["lab-$500"].tap()
+        XCTAssertTrue(save.waitForExistence(timeout: 4))
+        XCTAssertEqual(save.label, "Save changes")
+        save.tap()
+        XCTAssertTrue(saved.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["strategy-share"].exists)
+        XCTAssertFalse(app.buttons["paper-buy"].exists)
+        XCTAssertFalse(app.buttons["swappy-apply"].exists)
+        capture("Copied strategy")
+        app.buttons["strategy-agents"].tap()
+        XCTAssertTrue(app.staticTexts["agents-net"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["perp-wallet-sign"].exists)
+        XCTAssertFalse(app.buttons["pilot-pause"].exists)
+        capture("Forward record")
+        app.terminate()
+        app.launch()
+        openCoach(app)
+        app.buttons["swappy-agents"].tap()
+        XCTAssertTrue(app.staticTexts["agents-net"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["agents-library"].exists)
+        capture("Agent dashboard")
+        app.buttons["lab-close"].tap()
+        XCTAssertTrue(app.buttons["lab-close"].waitForNonExistence(timeout: 5))
+        app.buttons["swappy-lab"].tap()
+        app.buttons["library-My copies"].tap()
+        let code = "SWAPPY1:SOL:1W:500:DIP:3"
+        let copy = app.buttons["strategy-copy-\(code)"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["strategy-copy-SWAPPY1:SOL:1W:100:DIP:3"].exists)
+        capture("My strategy copies")
+        copy.tap()
+        XCTAssertTrue(saved.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["lab-3%"].isSelected)
+        XCTAssertTrue(app.buttons["lab-$500"].isSelected)
+        app.navigationBars["Strategy Lab"].buttons.element(boundBy: 0).tap()
+        app.buttons["strategy-remove-\(code)"].tap()
+        app.alerts.buttons["Remove"].tap()
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 4))
+        app.buttons["lab-close"].tap()
+        app.buttons["Back to swap"].tap()
+        XCTAssertTrue(amount.waitForExistence(timeout: 4))
+        XCTAssertEqual(amount.value as? String, before)
+    }
+
+    @MainActor
+    func testSharedStrategyOpensAPreviewAndNeverSavesOnPaste() {
+        let app = launch()
+        openCoach(app)
+        let field = app.descendants(matching: .any)["swappy-input"]
+        let code = "SWAPPY1:ETH:1Y:100:TREND:2:12:25"
+        field.tap()
+        field.typeText(code)
+        app.buttons["swappy-ask"].tap()
+        XCTAssertTrue(app.buttons["strategy-save"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["lab-1Y"].isSelected)
+        XCTAssertTrue(app.buttons["lab-$100"].isSelected)
+        app.buttons["Adjust the trend rule"].tap()
+        XCTAssertTrue(app.buttons["lab-2"].isSelected)
+        XCTAssertTrue(app.buttons["lab-12"].isSelected)
+        XCTAssertTrue(app.buttons["lab-25%"].isSelected)
+        XCTAssertFalse(app.buttons["paper-buy"].exists)
+        XCTAssertFalse(app.buttons["swappy-apply"].exists)
+        capture("Shared strategy rules")
+        app.buttons["lab-close"].tap()
+        app.buttons["swappy-lab"].tap()
+        app.buttons["library-My copies"].tap()
+        XCTAssertTrue(app.buttons["library-My copies"].isSelected)
+        XCTAssertFalse(app.buttons["strategy-copy-\(code)"].exists)
+    }
+
+    @MainActor
     func testStrategyLabAndPaperPreviewStaySeparateFromSwap() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["LIVE_QUOTE"] == "1")
         let app = launch()
@@ -197,13 +294,25 @@ final class SwapUITests: XCTestCase {
         XCTAssertTrue(amount.waitForExistence(timeout: 6))
         let original = amount.value as? String
         openCoach(app)
-        app.buttons["swappy-lab"].tap()
+        let field = app.descendants(matching: .any)["swappy-input"]
+        field.tap()
+        field.typeText("Backtest $500 of SOL this month")
+        app.buttons["swappy-ask"].tap()
         XCTAssertTrue(app.staticTexts["lab-result"].waitForExistence(timeout: 18))
         capture("Strategy Lab")
+        let total = app.staticTexts["lab-practice-total"]
+        if !total.isHittable { app.swipeUp() }
+        XCTAssertTrue(total.isHittable)
+        XCTAssertTrue(total.label.hasPrefix("$"))
+        XCTAssertFalse(app.buttons["paper-buy"].exists)
+        capture("Strategy practice balance")
+        if !app.buttons["lab-1W"].isHittable { app.swipeDown() }
         app.buttons["lab-1W"].tap()
         XCTAssertTrue(app.buttons["lab-1W"].wait(for: \.isSelected, toEqual: true, timeout: 4))
         XCTAssertTrue(app.staticTexts["lab-result"].waitForExistence(timeout: 18))
-        app.buttons["lab-Paper trade"].tap()
+        app.buttons["lab-close"].tap()
+        XCTAssertTrue(app.buttons["lab-close"].waitForNonExistence(timeout: 4))
+        app.buttons["swappy-paper"].tap()
         let buy = app.buttons["paper-buy"]
         XCTAssertTrue(buy.waitForExistence(timeout: 16))
         let cash = app.staticTexts["paper-cash"].label
@@ -282,6 +391,8 @@ final class SwapUITests: XCTestCase {
     func testMarketFollowUpAndDraftResizeRequireSeparateQuoteTap() {
         let app = launch()
         openCoach(app)
+        app.buttons["swappy-goal-Markets"].tap()
+        capture("Ask Swappy markets")
         app.buttons["swappy-pulse"].tap()
         let sol = app.buttons["pulse-SOL"]
         XCTAssertTrue(sol.waitForExistence(timeout: 22))
@@ -310,6 +421,7 @@ final class SwapUITests: XCTestCase {
         XCTAssertTrue(app.buttons["pulse-close"].waitForNonExistence(timeout: 4))
         app.buttons["swappy-clear"].tap()
         app.buttons["swappy-forget"].tap()
+        app.buttons["swappy-goal-My swap"].tap()
         app.buttons["swappy-example"].tap()
         app.buttons["swappy-prepare"].tap()
         XCTAssertTrue(app.buttons["swappy-resize"].waitForExistence(timeout: 15))
@@ -331,6 +443,7 @@ final class SwapUITests: XCTestCase {
         if !ask.isHittable { app.swipeUp() }
         ask.tap()
         XCTAssertTrue(app.buttons["swappy-voice"].waitForExistence(timeout: 5))
+        app.buttons["swappy-goal-My swap"].tap()
         capture("Swappy tools")
         app.buttons["swappy-example"].tap()
         app.buttons["swappy-voice"].tap()
@@ -369,6 +482,7 @@ final class SwapUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["How I work"].waitForExistence(timeout: 4))
         app.buttons["Got it"].tap()
         XCTAssertTrue(app.staticTexts["How I work"].waitForNonExistence(timeout: 4))
+        app.buttons["swappy-goal-My swap"].tap()
         app.buttons["swappy-more"].tap()
         let pick = app.buttons["swappy-pick-0"]
         XCTAssertTrue(pick.wait(for: \.label, toEqual: "Swap 25 USDC on Base to ETH on Ethereum", timeout: 4))
@@ -410,6 +524,27 @@ final class SwapUITests: XCTestCase {
     }
 
     @MainActor
+    func testAgentAndPaperShortcutsNeverStartARunOrSelectWalletMode() throws {
+        let app = launch()
+        let amount = app.textFields["send-amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 6))
+        let initial = try XCTUnwrap(amount.value as? String)
+        app.open(try XCTUnwrap(URL(string: "swapper-ios://agents")))
+        XCTAssertTrue(app.buttons["agents-library"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["pilot-pause"].exists)
+        capture("Dashboard shortcut")
+        app.buttons["lab-close"].tap()
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        app.open(try XCTUnwrap(URL(string: "swapper-ios://perps")))
+        XCTAssertTrue(app.buttons["perp-mode-Paper"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["perp-mode-Paper"].isSelected)
+        XCTAssertFalse(app.buttons["perp-wallet-sign"].exists)
+        app.buttons["perp-close"].tap()
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        XCTAssertEqual(amount.value as? String, initial)
+    }
+
+    @MainActor
     func testMarketDeepLinkOpensDetailsWithoutChangingAmount() throws {
         let app = launch()
         let amount = app.textFields["send-amount"]
@@ -426,11 +561,45 @@ final class SwapUITests: XCTestCase {
     }
 
     @MainActor
+    func testLandingControlsInLandscape() {
+        let app = launch(firstVisit: true)
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(app.buttons["start-guide"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(app.buttons["Skip intro"].isHittable)
+        capture("Landscape welcome")
+        app.buttons["start-guide"].tap()
+        app.buttons["Skip"].tap()
+        XCTAssertTrue(app.buttons["wallet-menu"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testMarketLinkBypassesUnfinishedIntro() throws {
+        let app = launch(firstVisit: true)
+        XCTAssertTrue(app.buttons["start-guide"].waitForExistence(timeout: 5))
+        app.open(try XCTUnwrap(URL(string: "swapper-ios://market/SOL")))
+        XCTAssertTrue(app.navigationBars["Token details"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["SOL"].exists)
+        XCTAssertFalse(app.buttons["start-guide"].exists)
+
+        app.navigationBars["Token details"].buttons["Done"].tap()
+        app.buttons["replay-guide"].tap()
+        app.buttons["start-guide"].tap()
+        app.open(try XCTUnwrap(URL(string: "swapper-ios://market/ETH")))
+        XCTAssertTrue(app.navigationBars["Token details"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["ETH"].exists)
+        XCTAssertFalse(app.buttons["guide-next"].exists)
+    }
+
+    @MainActor
     func testPracticeSwapAndReturn() {
         let app = launch(firstVisit: true)
         XCTAssertTrue(app.buttons["start-guide"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Hi, I'm Swappy!"].exists)
         XCTAssertFalse(app.buttons["wallet-menu"].exists)
         capture("Welcome")
+        let replay = app.buttons["Replay landing animation"]
+        if replay.exists { replay.tap() }
         app.buttons["start-guide"].tap()
         app.buttons["practice-0.1"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '150 USDC'")).firstMatch.exists)
@@ -459,7 +628,7 @@ final class SwapUITests: XCTestCase {
     @MainActor
     func testSkipAndReplayPreservesCurrentTab() {
         let app = launch(firstVisit: true)
-        app.buttons["Skip to live quotes"].tap()
+        app.buttons["Skip intro"].tap()
         XCTAssertTrue(app.buttons["wallet-menu"].waitForExistence(timeout: 5))
         app.terminate()
         app.launchArguments = []
@@ -630,6 +799,112 @@ final class SwapUITests: XCTestCase {
         capture("More wallets")
     }
 
+    #if targetEnvironment(simulator)
+    @MainActor
+    func testMissingWalletOffersInstallOrPairingWithoutStartingLogin() {
+        let app = launch()
+        app.buttons["wallet-menu"].tap()
+        XCTAssertTrue(app.navigationBars["Wallets"].waitForExistence(timeout: 4))
+        let relay = app.buttons["WalletConnect"].exists
+        let names = relay ? ["MetaMask", "Rainbow", "Phantom", "Solflare", "Backpack", "Bifrost Wallet"] :
+            ["Phantom", "Solflare", "Backpack"]
+        for name in names {
+            let wallet = app.buttons[name].firstMatch
+            if !wallet.isHittable { app.swipeUp() }
+            wallet.tap()
+            let alert = app.alerts.firstMatch
+            XCTAssertTrue(alert.waitForExistence(timeout: 4), name)
+            XCTAssertTrue(alert.staticTexts["Can't open \(name)"].exists)
+            XCTAssertTrue(alert.buttons["View in App Store"].isHittable)
+            XCTAssertEqual(alert.buttons["Use WalletConnect QR"].exists, ["MetaMask", "Rainbow", "Bifrost Wallet"].contains(name))
+            if name == "MetaMask" { capture("External wallet alternatives") }
+            alert.buttons["Cancel"].tap()
+            XCTAssertFalse(app.buttons["Send email code"].exists)
+            XCTAssertFalse(app.buttons["Stop waiting"].exists)
+        }
+    }
+
+    @MainActor
+    func testWalletConnectPreviewAndCancel() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["WALLETCONNECT_PREVIEW"] == "1")
+        let app = launch()
+        app.buttons["wallet-menu"].tap()
+        app.buttons["MetaMask"].firstMatch.tap()
+        app.alerts.buttons["Use WalletConnect QR"].tap()
+        XCTAssertTrue(app.staticTexts["Scan in WalletConnect on another device. Keep this code private."].waitForExistence(timeout: 24))
+        XCTAssertFalse(app.staticTexts["QR unavailable"].exists)
+        app.buttons["Stop waiting"].tap()
+        XCTAssertTrue(app.buttons["MetaMask"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["Disconnect"].exists)
+    }
+    #endif
+
+    @MainActor
+    func testPrivyIsDiscoverableWithoutStartingSignIn() {
+        let app = launch()
+        app.buttons["wallet-menu"].tap()
+        let title = app.staticTexts["privy-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue(title.isHittable)
+        let start = app.buttons["Continue with Privy"]
+        if start.exists {
+            XCTAssertTrue(start.isHittable)
+        } else {
+            XCTAssertTrue(app.staticTexts["privy-unavailable"].isHittable)
+        }
+        XCTAssertFalse(app.buttons["Send email code"].exists)
+        XCTAssertFalse(app.buttons["Send with Privy"].exists)
+        capture("Privy wallet")
+    }
+
+    #if targetEnvironment(simulator)
+    @MainActor
+    func testConfiguredPrivyOpensEmailFormWithoutSendingCode() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["PRIVY_FORM"] == "1",
+                          "Requires a configured, signed-out simulator")
+        let app = launch()
+        app.buttons["wallet-menu"].tap()
+        let start = app.buttons["Continue with Privy"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5), "Build with both public Privy IDs")
+        XCTAssertFalse(app.buttons["privy-setup"].exists)
+        start.tap()
+        let send = app.buttons["Send email code"]
+        XCTAssertTrue(send.waitForExistence(timeout: 20))
+        XCTAssertFalse(send.isEnabled)
+        XCTAssertFalse(app.buttons["Verify and connect"].exists)
+        capture("Privy email form")
+        app.buttons["Back to wallets"].tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["Sign out of Privy"].exists)
+    }
+    #endif
+
+    @MainActor
+    func testLocalPrivySetupRequiresAPublicClientAndDoesNotStartLogin() throws {
+        let app = launch()
+        app.buttons["wallet-menu"].tap()
+        XCTAssertTrue(app.navigationBars["Wallets"].waitForExistence(timeout: 4))
+        let setup = app.buttons["privy-setup"]
+        try XCTSkipUnless(setup.exists, "Local build with just a public Privy App ID required")
+        setup.tap()
+        let input = app.textFields["privy-client-id"]
+        XCTAssertTrue(input.waitForExistence(timeout: 4))
+        let use = app.buttons["privy-use-client"]
+        input.tap()
+        input.typeText("not an id")
+        XCTAssertFalse(use.isEnabled)
+        input.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 9) + "client-swapper-ui-test")
+        XCTAssertTrue(use.isEnabled)
+        use.tap()
+        XCTAssertTrue(app.buttons["Continue with Privy"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["Send email code"].exists)
+        capture("Privy ready for sign-in")
+        app.terminate()
+        app.launch()
+        app.buttons["wallet-menu"].tap()
+        XCTAssertTrue(setup.waitForExistence(timeout: 4), "An unverified client must not persist")
+    }
+
     @MainActor
     func testWalletSheetAndAssetSelection() {
         let app = launch()
@@ -639,9 +914,9 @@ final class SwapUITests: XCTestCase {
         if app.buttons["Continue with Privy"].exists {
             XCTAssertTrue(app.buttons["Continue with Privy"].isHittable)
             XCTAssertFalse(app.buttons["Send with Privy"].exists)
-            if app.buttons["Existing Reown Wallet"].exists {
-                app.buttons["Existing Reown Wallet"].tap()
-            }
+        }
+        if app.buttons["Existing Reown Wallet"].exists {
+            app.buttons["Existing Reown Wallet"].tap()
         }
         if app.buttons["WalletConnect"].exists {
             for title in ["Continue with Apple", "Continue with Google", "Continue with email", "MetaMask", "Rainbow"] {
@@ -650,8 +925,8 @@ final class SwapUITests: XCTestCase {
         }
         #if targetEnvironment(simulator)
         app.buttons["Coinbase Wallet"].firstMatch.tap()
-        let unavailable = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Wallet not found'")).firstMatch
-        XCTAssertTrue(unavailable.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.alerts.staticTexts["Can't open Coinbase Wallet"].waitForExistence(timeout: 4))
+        app.alerts.buttons["Cancel"].tap()
         #endif
         app.buttons["Done"].tap()
         app.buttons["pick-send"].tap()

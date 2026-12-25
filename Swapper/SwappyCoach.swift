@@ -34,6 +34,7 @@ enum CoachAction: Equatable {
     case boards(MarketBoard?)
     case research(ResearchQuery)
     case practice(TradeLesson, trade: PracticeTrade = PracticeTrade())
+    case strategies(saved: Bool)
     case lab(LabQuery)
     case price(Asset, PriceAlert.Direction, String)
     case gas(FeeNetwork, String)
@@ -115,8 +116,29 @@ struct CoachRequest {
                       options: .regularExpression) != nil { return Self(.brief) }
         if ["memory", "open memory", "swappy memory", "my preferences", "edit preferences",
             "show my memory", "forget my preferences"].contains(text) { return Self(.memory) }
+        if text.hasPrefix("swappy1:") {
+            guard let strategy = PracticeStrategy(code: raw) else {
+                return Self(.help("That strategy code is incomplete or unsupported. Paste just the code, starting with SWAPPY1:."))
+            }
+            return Self(.lab(strategy.query))
+        }
+        if ["my copies", "my strategies", "saved strategies", "show my strategies"].contains(text) {
+            return Self(.strategies(saved: true))
+        }
+        if ["strategies", "show strategies", "show me strategies", "browse strategies", "strategy library", "strategy marketplace",
+            "copy a strategy", "copy strategy", "copy strategies", "copy trading"].contains(text) {
+            return Self(.strategies(saved: false))
+        }
         var previous: PulseQuery?
         if case .market(let query) = topic { previous = query }
+        if ["strategy lab", "open strategy lab", "paper trade", "paper trading", "paper portfolio"].contains(text) {
+            var query = LabQuery(paper: text.hasPrefix("paper"))
+            if let asset = previous?.single { query.asset = asset }
+            return Self(.lab(query))
+        }
+        if text.hasPrefix("copy ") || text.contains("strategy") || text.contains("strategies") || text.hasPrefix("swappy1") {
+            return Self(.help("Try \"Show strategies\" or paste a Swappy strategy code. You can test rules on past prices, not automatically copy live trades."))
+        }
         if text.range(of: #"\b(?:research|report)\b"#, options: .regularExpression) != nil {
             let pattern = #"^(?:(?:show|give) (?:me )?|open |build |create )?(?:a )?(?:deep )?(?:research(?: report)?|report)(?: on| for| about)? ([a-z]+)(?: (?:this |over |last |for )?(day|24h|1d|week|7d|1w|month|30 days|30d|1m|year|1y))?\.?$"#
             guard let fields = groups(pattern, text),
@@ -139,15 +161,9 @@ struct CoachRequest {
                 return Self(.help("Try \"Build a BTC, ETH and SOL board with news and sentiment\". Use BTC, ETH, SOL, BNB, USDC or USDT and one window (1D or 1W). Boards are read-only."))
             }
         }
-        if ["strategy lab", "open strategy lab", "paper trade", "paper trading", "paper portfolio"].contains(text) {
-            var query = LabQuery(paper: text.hasPrefix("paper"))
-            if let asset = previous?.single { query.asset = asset }
-            return Self(.lab(query))
-        }
         if text.hasPrefix("backtest") || text.hasPrefix("paper ") {
             let paper = text.hasPrefix("paper ")
-            let moving = text.hasPrefix("backtest moving average ") || text.hasPrefix("backtest sma ")
-            let replay = #"^backtest(?: dca| moving average| sma)?(?: on)?(?: \$?(100|500|1000|1,000)(?: of| in)?)? ([a-z]+)(?: (?:this |over |for |last )?(week|7d|1w|month|30 days|1m|year|1y))?$"#
+            let replay = #"^backtest(?: dca| moving average| sma| dip)?(?: on)?(?: \$?(100|500|1000|1,000)(?: of| in)?)? ([a-z]+)(?: (?:this |over |for |last )?(week|7d|1w|month|30 days|1m|year|1y))?$"#
             let trade = #"^paper (?:trade|buy)(?: \$?(100|500|1000|1,000)(?: of| in)?)? ([a-z]+)$"#
             guard let fields = groups(paper ? trade : replay, text),
                   let asset = fields[1] == "it" ? previous?.single : PulseQuery.asset(fields[1]) else {
@@ -159,7 +175,11 @@ struct CoachRequest {
             default: .month
             }
             let dollars = Int(fields[0].filter { $0 != "," }) ?? 500
-            return Self(.lab(LabQuery(asset: asset, dollars: dollars, period: period, paper: paper, moving: moving)))
+            let rule: StrategyRule
+            if text.hasPrefix("backtest moving average ") || text.hasPrefix("backtest sma ") { rule = .trend(TrendRule()) }
+            else if text.hasPrefix("backtest dip ") { rule = .dip(5) }
+            else { rule = .split }
+            return Self(.lab(LabQuery(asset: asset, dollars: dollars, period: period, paper: paper, rule: rule)))
         }
         if let amount = groups(#"^(?:make it|change (?:it|the amount) to|same pair for) ([0-9.]+)$"#, text)?.first {
             guard case .draft(let draft) = topic, let places = draft.from.decimals else {

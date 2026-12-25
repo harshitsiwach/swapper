@@ -8,6 +8,16 @@
     "scaffold_repo": "harshitsiwach/swapper",
     "physical_device_tested": false
   },
+  "debug": {
+    "issues_resolved": [
+      {
+        "error": "A wallet tap could fail without an actionable recovery path",
+        "cause": "iOS cannot open unavailable apps. Phantom also requires matching app and callback schemes.",
+        "fix": "Match Phantom's redirect scheme and offer the selected App Store listing or a compatible second-device QR. Simulator recovery passed; installed-wallet handoff still needs a phone."
+      }
+    ],
+    "last_debug_session": "2026-12-23T23:14:28Z"
+  },
   "pipeline": {
     "ingestion_method": "rpc-polling",
     "data_types": ["order-status", "reference-prices", "historical-prices", "portfolio-observations", "market-volume", "search-trends", "bitcoin-sentiment", "chain-tvl", "news-headlines"],
@@ -33,12 +43,15 @@
 
 Privy uses email codes and the primary embedded Ethereum and Solana wallets.
 Use the public PRIVY_APP_ID and iOS PRIVY_CLIENT_ID in Local.xcconfig or CI;
-never use an app secret. Restore read access only. Check both wallet identities
+never use an app secret. The local client entry is for development only
+(DEBUG or PRIVY_DEVICE_SETUP), never distribution. Restore read access only. Check both wallet identities
 before sending a reviewed deposit. A late signature cannot authorize a broadcast.
 Solana fallbacks are Phantom, Solflare or Backpack. EVM fallbacks are Coinbase
 Wallet and Reown Sign, including Reown's browser-based social wallet. Keep
 the public Reown project ID in local build settings.
-Testing is simulator-only. Never create live orders or send deposits in tests.
+Signed iPhone 15 Pro smoke check: installed, launched and displayed a live
+quote. Wallet tests still use simulator fixtures; real Privy sign-in and
+wallet handoff are unverified. Never create live orders or send deposits in tests.
 
 Portfolio reads registered Solana and EVM assets plus confirmed BTC at the
 connected address, optionally including wallet-reported addresses for this
@@ -84,6 +97,18 @@ backtests and fresh references for its separate virtual ledger. Starting cash
 is $10,000, each buy or sale costs $0.50, and no partial total or leverage is
 allowed. Swappy may open a simulation, never confirm a paper or live trade.
 Keep the Strategy Lab preview UI test isolated from the live swap draft.
+Practice > Copy a strategy saves a dated copy. Shared SWAPPY1 codes only
+preview settings. Agent dashboard uses post-copy Coinbase observations,
+not replay results. Undated copies need an explicit start. Trend and
+dip/rebound signals fill at the next scheduled sample, never on a spot
+refresh. Keep these budgets separate from paper portfolios and wallets.
+
+Perps has separate Paper and foreground-only Autopilot ledgers. Testnet
+and Live require a separate review and Privy Ethereum signature for each
+HyperCore action. Reconcile uncertain actions by original ID; never retry.
+Leave `SWAPPER_PERPS_LIVE_HOST` empty locally. Perps simulator tests passed.
+Signed build 10 installed and opened the Agent dashboard on iPhone 15 Pro.
+The physical wallet flow is still unverified.
 
 Swappy Boards stores up to eight explicitly saved names and validated layouts
 in UserDefaults. Boards share Market pulse readings, not the swap model. Only

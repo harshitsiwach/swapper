@@ -18,13 +18,23 @@ struct SwapGuide: View {
     @AccessibilityFocusState private var readingTitle: Bool
 
     var body: some View {
+        Group {
+            if page == .welcome { welcome } else { lesson }
+        }
+        .foregroundStyle(Palette.ink)
+        .tint(Palette.ink)
+        .onChange(of: page) { readingTitle = true }
+        .accessibilityAction(.escape) { finish() }
+    }
+
+    private var lesson: some View {
         VStack(spacing: 0) {
-            if page != .welcome { navigation }
+            navigation
             GeometryReader { space in
                 ScrollView {
                     VStack(spacing: 24) {
                         switch page {
-                        case .welcome: welcome
+                        case .welcome: EmptyView()
                         case .quote: quote
                         case .network: networkCheck
                         case .deposit: deposit
@@ -41,33 +51,62 @@ struct SwapGuide: View {
         }
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity)
-        .background(PaperBackground(softEdge: page != .welcome || textSize > .large || heightClass == .compact)
-            .ignoresSafeArea())
-        .foregroundStyle(Palette.ink)
-        .tint(Palette.ink)
-        .onChange(of: page) { readingTitle = true }
-        .accessibilityAction(.escape) { finish() }
+        .background(PaperBackground(softEdge: true).ignoresSafeArea())
     }
 
     private var welcome: some View {
-        Group {
-            WelcomeOrbit().frame(maxWidth: textSize.isAccessibilitySize || heightClass == .compact ? 220 : 390)
-            VStack(spacing: 0) {
-                Text("Welcome to")
-                    .font(.system(.largeTitle, design: .rounded, weight: .black))
-                Text("Swapper!")
-                    .font(.display(68).italic()).tracking(-3)
-                    .lineLimit(1).minimumScaleFactor(0.65)
-                    .padding(.horizontal, 8)
-                    .shadow(color: Palette.pink, radius: 0, x: 3, y: 4)
-                    .rotationEffect(.degrees(-4))
+        GeometryReader { space in
+            let top = space.safeAreaInsets.top
+            let height = space.size.height + top
+            let wide = heightClass == .compact && space.size.width > 560 && !textSize.isAccessibilitySize
+            let small = wide || height < 720 || textSize > .large
+            let artHeight = wide ? height : min(640, max(250, height * (small ? 0.46 : 0.52)))
+            let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+            ScrollView {
+                layout {
+                    LandingScene(isReplay: isReplay, wide: wide, insets: space.safeAreaInsets, finish: finish)
+                        .frame(width: wide ? space.size.width * 0.5 : nil, height: artHeight)
+                    welcomeCopy(small: small)
+                        .frame(maxWidth: .infinity, minHeight: wide ? height : height - artHeight)
+                }
             }
-            .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
-            .accessibilityFocused($readingTitle)
-            Text("Practice swapping tokens across networks. No wallet or funds needed.")
-                .font(.system(.body, design: .rounded, weight: .semibold))
-                .lineSpacing(3).multilineTextAlignment(.center).frame(maxWidth: 320)
+            .ignoresSafeArea(.container, edges: .top)
+            .scrollClipDisabled()
+            .scrollBounceBehavior(.basedOnSize)
         }
+        .background(PaperBackground(softEdge: true).overlay(Palette.cream.opacity(0.38)).ignoresSafeArea())
+    }
+
+    private func welcomeCopy(small: Bool) -> some View {
+        VStack(spacing: small ? 12 : 20) {
+            VStack(spacing: -6) {
+                Text("HI, I'M").font(.display(small ? 34 : 46)).tracking(-1)
+                    .shadow(color: Palette.cyan, radius: 0, x: 2, y: 2)
+                Text("SWAPPY!").font(.display(small ? 55 : 72)).tracking(-2.5)
+                    .foregroundStyle(Palette.pink)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .shadow(color: Palette.ink, radius: 0, x: 1.5, y: 1.5)
+                    .shadow(color: Palette.ink, radius: 0, x: -1.5, y: 1.5)
+                    .shadow(color: Palette.ink, radius: 0, x: 1.5, y: -1.5)
+                    .shadow(color: Palette.ink, radius: 0, x: -1.5, y: -1.5)
+                    .shadow(color: Palette.ink, radius: 0, x: 3, y: 3)
+                    .rotationEffect(.degrees(-3))
+            }
+            .accessibilityElement(children: .ignore).accessibilityLabel("Hi, I'm Swappy!")
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityFocused($readingTitle)
+            Text("I'll show you how to swap tokens across networks in three quick steps.")
+                .font(.system(.body, design: .rounded, weight: .semibold))
+                .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            ActionButton(title: "Try a practice swap") { go(to: .quote) }
+                .accessibilityIdentifier("start-guide")
+            Label("No wallet or real money needed.", systemImage: "checkmark.shield.fill")
+                .font(.system(.subheadline, design: .rounded, weight: .bold)).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 24).padding(.vertical, small ? 14 : 24)
+        .frame(maxWidth: 460)
     }
 
     private var navigation: some View {
@@ -251,12 +290,7 @@ struct SwapGuide: View {
     private var footer: some View {
         VStack(spacing: 12) {
             switch page {
-            case .welcome:
-                ActionButton(title: "Try a practice swap") { go(to: .quote) }.accessibilityIdentifier("start-guide")
-                Button(isReplay ? "Close tutorial" : "Skip to live quotes", action: finish)
-                    .font(.system(.body, design: .rounded, weight: .bold))
-                    .frame(minHeight: 44)
-                    .keyboardShortcut(.cancelAction)
+            case .welcome: EmptyView()
             case .quote:
                 ActionButton(title: "Check the network") { go(to: .network) }.accessibilityIdentifier("guide-next")
             case .network:
@@ -275,39 +309,159 @@ struct SwapGuide: View {
     }
 }
 
-private struct WelcomeOrbit: View {
+private struct LandingScene: View {
+    let isReplay: Bool
+    let wide: Bool
+    let insets: EdgeInsets
+    let finish: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var arrived = false
+    @State private var take = 0
 
     var body: some View {
         GeometryReader { proxy in
-            let w = proxy.size.width
-            let h = proxy.size.height
-            ZStack {
-                Ellipse()
-                    .stroke(Palette.ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [5, 9]))
-                    .frame(width: w * 0.95, height: h * 0.74)
-                    .rotationEffect(.degrees(-17))
-                CoinArt()
-                    .frame(width: w * 0.68, height: w * 0.45)
-                    .offset(x: arrived ? -w * 0.04 : -w * 0.32)
-                token("ethereum.eth", size: w * 0.19).position(x: w * 0.14, y: h * 0.26)
-                token("solana.sol", size: w * 0.15).position(x: w * 0.72, y: h * 0.11)
-                token("base.usdc", size: w * 0.2).position(x: w * 0.9, y: h * 0.57)
-                token("bitcoin.btc", size: w * 0.16).position(x: w * 0.3, y: h * 0.9)
+            let size = proxy.size
+            let cap = insets.top + 56
+            let width = min(size.width * 0.96, (size.height - cap - 18) * 1.2)
+            // Extend only the sky behind the camera and home indicator in landscape.
+            Image("LandingSky").resizable()
+                .frame(width: size.width + insets.leading + (wide ? 0 : insets.trailing),
+                       height: size.height + (wide ? insets.bottom : 0))
+                .clipShape(LandingEdge(wide: wide))
+                .shadow(color: Palette.ink, radius: 0, x: wide ? 3 : 0, y: wide ? 0 : 3)
+                .offset(x: -insets.leading)
+                .accessibilityHidden(true)
+            Group {
+                if reduced {
+                    stage(width, Pose())
+                } else {
+                    KeyframeAnimator(initialValue: Pose(), trigger: take) { pose in
+                        stage(width, pose)
+                    } keyframes: { _ in
+                        KeyframeTrack(\.height) {
+                            MoveKeyframe(-0.39)
+                            LinearKeyframe(0.08, duration: 0.34, timingCurve: .easeIn)
+                            CubicKeyframe(0.14, duration: 0.06)
+                            CubicKeyframe(-0.06, duration: 0.27)
+                            CubicKeyframe(0.02, duration: 0.25)
+                            CubicKeyframe(0, duration: 0.24)
+                        }
+                        KeyframeTrack(\.tilt) {
+                            MoveKeyframe(-22)
+                            CubicKeyframe(7, duration: 0.34)
+                            CubicKeyframe(-7, duration: 0.33)
+                            CubicKeyframe(3, duration: 0.25)
+                            CubicKeyframe(0, duration: 0.24)
+                        }
+                        KeyframeTrack(\.scale) {
+                            MoveKeyframe(CGSize(width: 0.6, height: 0.6))
+                            CubicKeyframe(CGSize(width: 0.95, height: 1.06), duration: 0.34)
+                            CubicKeyframe(CGSize(width: 1.1, height: 0.82), duration: 0.06)
+                            CubicKeyframe(CGSize(width: 0.97, height: 1.04), duration: 0.27)
+                            CubicKeyframe(CGSize(width: 1, height: 1), duration: 0.25)
+                        }
+                        KeyframeTrack(\.pad) {
+                            LinearKeyframe(1, duration: 0.36)
+                            CubicKeyframe(0.93, duration: 0.07)
+                            CubicKeyframe(1.025, duration: 0.16)
+                            CubicKeyframe(1, duration: 0.22)
+                        }
+                        KeyframeTrack(\.burst) {
+                            MoveKeyframe(0)
+                            LinearKeyframe(0, duration: 0.4)
+                            LinearKeyframe(1.06, duration: 0.32, timingCurve: .easeOut)
+                            CubicKeyframe(1, duration: 0.18)
+                        }
+                    }
+                    .onAppear { take += 1 }
+                }
             }
-            .frame(width: w, height: h)
+            .position(x: size.width / 2, y: (size.height + cap - 18) / 2)
+            .accessibilityHidden(true).allowsHitTesting(false)
+            HStack {
+                Text("SWAPPER").font(.display(19)).foregroundStyle(Palette.yellow)
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(Palette.ink, in: RoundedRectangle(cornerRadius: 12))
+                    .compositingGroup()
+                    .shadow(color: Palette.pink, radius: 0, x: 3, y: 3)
+                    .shadow(color: Palette.cyan, radius: 0, x: 3, y: 3)
+                    .rotationEffect(.degrees(-3))
+                Spacer()
+                Button(action: finish) {
+                    HStack(spacing: 6) {
+                        Text(isReplay ? "Close" : "Skip intro")
+                        Image(systemName: isReplay ? "xmark" : "chevron.forward.2").accessibilityHidden(true)
+                    }
+                    .font(.display(15)).padding(.horizontal, 14).frame(minHeight: 44)
+                    .brutalCard(fill: Palette.card, radius: 24, shadow: 3)
+                }
+                .keyboardShortcut(.cancelAction)
+            }
+            .padding(.leading, 20).padding(.trailing, wide ? 38 : 20)
+            .padding(.top, insets.top + 6)
+            if !reduced {
+                Button { take += 1 } label: {
+                    Image(systemName: "arrow.counterclockwise").font(.system(size: 20, weight: .heavy))
+                        .frame(width: 44, height: 44).brutalCard(fill: Palette.card, radius: 22, shadow: 3)
+                }
+                .position(x: size.width - 43, y: size.height - (wide ? 34 : 62))
+                .accessibilityLabel("Replay landing animation")
+            }
         }
-        .aspectRatio(1.22, contentMode: .fit)
-        .accessibilityHidden(true)
-        .onAppear {
-            withAnimation(reduced ? nil : .spring(response: 0.5, dampingFraction: 0.7)) { arrived = true }
-        }
+        .buttonStyle(.plain)
     }
 
-    private func token(_ id: String, size: CGFloat) -> some View {
-        TokenBadge(asset: AssetRegistry.asset(id: id), size: size)
-            .overlay(Circle().stroke(Palette.ink, lineWidth: 3))
-            .compositingGroup().shadow(color: Palette.ink, radius: 0, x: 3, y: 4)
+    private struct Pose {
+        var height: CGFloat = 0
+        var tilt = 0.0
+        var scale = CGSize(width: 1, height: 1)
+        var pad: CGFloat = 1
+        var burst: CGFloat = 1
+    }
+
+    private func stage(_ w: CGFloat, _ pose: Pose) -> some View {
+        let h = w * 5 / 6
+        return ZStack {
+            Image("Launchpad").resizable()
+                .scaleEffect(x: 1 + (1 - pose.pad) / 2, y: pose.pad, anchor: .bottom)
+            token("ETH", size: w * 0.16, tilt: -16, spread: pose.burst, x: -w * 0.375, y: -h * 0.314)
+            token("BTC", size: w * 0.16, tilt: 11, spread: pose.burst, x: w * 0.34, y: -h * 0.344)
+            token("SOL", size: w * 0.14, tilt: -14, spread: pose.burst, x: -w * 0.385, y: h * 0.174)
+            token("USDC", size: w * 0.15, tilt: 17, spread: pose.burst, x: w * 0.375, y: h * 0.14)
+            Image(pose.burst > 0 ? "SwappyReady" : "SwappyThink").resizable().scaledToFit()
+                .frame(width: w * 0.6)
+                .scaleEffect(x: pose.scale.width, y: pose.scale.height, anchor: .bottom)
+                .rotationEffect(.degrees(pose.tilt))
+                .offset(y: h * (pose.height - 0.105))
+        }
+        .frame(width: w, height: h)
+    }
+
+    private func token(_ ticker: String, size: CGFloat, tilt: Double, spread: CGFloat, x: CGFloat, y: CGFloat) -> some View {
+        Image("Token" + ticker).renderingMode(ticker == "BTC" ? .template : .original)
+            .resizable().scaledToFit().foregroundStyle(.white)
+            .scaleEffect(ticker == "USDC" ? 1.1 : 0.76)
+            .frame(width: size, height: size)
+            .background(ticker == "BTC" ? Color(hex: 0xF7931A) : ticker == "SOL" ? Palette.ink : Color.white)
+            .clipShape(Circle())
+            .overlay(Circle().strokeBorder(.white, lineWidth: size * 0.085))
+            .overlay(Circle().strokeBorder(Palette.ink, lineWidth: size * 0.05))
+            .compositingGroup().shadow(color: Palette.ink, radius: 0, x: 1, y: 3)
+            .rotationEffect(.degrees(tilt - 65 * (1 - spread)))
+            .scaleEffect(spread).opacity(min(1, spread * 2))
+            .offset(x: x * spread, y: y * spread)
+    }
+}
+
+private struct LandingEdge: Shape {
+    let wide: Bool
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: .zero)
+        path.addLine(to: CGPoint(x: wide ? rect.maxX * 0.94 : rect.maxX, y: 0))
+        path.addLine(to: CGPoint(x: rect.maxX, y: wide ? rect.maxY : rect.maxY * 0.94))
+        path.addLine(to: CGPoint(x: 0, y: rect.maxY))
+        path.closeSubpath()
+        return path
     }
 }

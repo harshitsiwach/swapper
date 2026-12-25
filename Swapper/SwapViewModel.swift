@@ -31,16 +31,22 @@ final class SwapViewModel: ObservableObject {
     @Published var reviewing = false {
         didSet { if reviewing { pollSequence.removeAll() } }
     }
-    var foregroundReadsPaused: Bool { showingSwappy || reviewing }
-
+    var exploring: Bool { showingSwappy || showingPerps || showingAgents }
+    var foregroundReadsPaused: Bool { exploring || reviewing }
+    @Published var showingAgents = false {
+        didSet { if showingAgents { pauseReads() } }
+    }
+    @Published var showingPerps = false {
+        didSet { if showingPerps { pauseReads() } }
+    }
     @Published var showingSwappy = false {
-        didSet {
-            if showingSwappy {
-                // Discard late reads, not a completed quote Swappy can explain.
-                if quoteLoading { invalidate() }
-                pollSequence.removeAll()
-            }
-        }
+        didSet { if showingSwappy { pauseReads() } }
+    }
+
+    private func pauseReads() {
+        // Discard late reads, not a completed quote Swappy can explain.
+        if quoteLoading { invalidate() }
+        pollSequence.removeAll()
     }
 
     @Published var toasts: [Toast] = []
@@ -129,7 +135,7 @@ final class SwapViewModel: ObservableObject {
     }
 
     func fetchQuote(mode: String) async {
-        guard !showingSwappy, !reviewing || mode == "optimal", var request = quoteInput,
+        guard !exploring, !reviewing || mode == "optimal", var request = quoteInput,
               !creating, !Task.isCancelled else { return }
         request.quoteMode = mode
         request.includeCandidates = mode == "optimal" ? true : nil
@@ -165,7 +171,7 @@ final class SwapViewModel: ObservableObject {
 
     func createOrder(reviewedID: String, toAddress: String, refundAddress: String?) async throws -> LocalOrder {
         guard store.ordersReadable else { throw WalletError.storage }
-        guard !showingSwappy, !creating, !quoteLoading, let quote, quoteMode == "optimal",
+        guard !exploring, !creating, !quoteLoading, let quote, quoteMode == "optimal",
               quote.id == reviewedID, let expiry = quote.expiresDate, expiry > Date(),
               inputError == nil, let fromAsset, let toAsset,
               let input = Amounts.canonical(amount),

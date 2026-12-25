@@ -7,6 +7,7 @@ enum SolanaWallet: String, Codable, CaseIterable {
     case phantom = "Phantom", solflare = "Solflare", backpack = "Backpack"
 
     var callbackHost: String { rawValue.lowercased() }
+    var callbackBase: String { "swapper-ios://\(callbackHost)" }
     var host: String {
         switch self {
         case .phantom: return "phantom.com"
@@ -39,7 +40,8 @@ struct SolanaSession: Codable {
 
         func link(id: UUID) throws -> URL {
             try SolanaSession.link("connect", provider: provider, id: id, fields: [
-                "app_url": "https://github.com/harshitsiwach/swapper",
+                // Phantom validates the app identity against the callback scheme.
+                "app_url": provider == .phantom ? provider.callbackBase : "https://github.com/harshitsiwach/swapper",
                 "dapp_encryption_public_key": Base58.encode(pair.publicKey),
                 "cluster": "mainnet-beta"
             ])
@@ -81,7 +83,7 @@ struct SolanaSession: Codable {
         components.host = provider.host
         components.path = "/ul/v1/" + method
         var params = fields
-        params["redirect_link"] = "swapper-ios://\(provider.callbackHost)/\(id.uuidString)"
+        params["redirect_link"] = "\(provider.callbackBase)/\(id.uuidString)"
         components.percentEncodedQuery = params.map { name, value in
             name + "=" + (value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
         }.joined(separator: "&")
@@ -126,6 +128,11 @@ struct SolanaSession: Codable {
 
     private static var query: [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: "com.swapper.ios.wallet", kSecAttrAccount: "phantom"]
+    }
+
+    // Existence only, without returning session data. Treat a locked keychain as a return visit.
+    static var hasStoredSession: Bool {
+        SecItemCopyMatching(query as CFDictionary, nil) != errSecItemNotFound
     }
 
     static func load() -> SolanaSession? {

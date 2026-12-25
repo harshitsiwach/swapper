@@ -2,6 +2,41 @@ import Foundation
 import PrivySDK
 import enum SolanaSwift.Base58
 
+struct PrivySettings {
+    static let bundled = PrivySettings(
+        appID: Bundle.main.object(forInfoDictionaryKey: "PrivyAppID") as? String,
+        clientID: Bundle.main.object(forInfoDictionaryKey: "PrivyClientID") as? String
+    )
+    let appID: String?
+    let clientID: String?
+
+    init(appID: String?, clientID: String?) {
+        func identifier(_ raw: String?) -> String? {
+            guard let id = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  (8...128).contains(id.utf8.count),
+                  id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }),
+                  !id.lowercased().contains("secret"), !id.lowercased().hasPrefix("your_") else { return nil }
+            return id
+        }
+        self.appID = identifier(appID)
+        let client = identifier(clientID)
+        self.clientID = client == self.appID ? nil : client
+    }
+
+    #if DEBUG || PRIVY_DEVICE_SETUP
+    // Only a missing client can be supplied locally. The signed app pins the Privy project.
+    var localKey: String? {
+        guard let appID, clientID == nil else { return nil }
+        return "swapper.privy.testClient.\(appID)"
+    }
+
+    func withLocalClient(_ input: String?) -> Self {
+        guard localKey != nil else { return self }
+        return Self(appID: appID, clientID: input)
+    }
+    #endif
+}
+
 struct PrivyAccounts: Equatable {
     let owner: String
     let ethereum: String
@@ -22,31 +57,50 @@ struct PrivyAccounts: Equatable {
 }
 
 @MainActor
+struct PrivyPerpProvider {
+    let chain: () async -> Int
+    let sign: (HyperAction) async throws -> String
+}
+
+@MainActor
 protocol PrivyWalletClient: AnyObject {
+    var signedIn: Bool { get }
     var accounts: PrivyAccounts? { get }
     var onChange: ((PrivyAccounts?) -> Void)? { get set }
     func open(createMissing: Bool) async throws -> PrivyAccounts?
     func requestCode(email: String) async throws
     func verify(email: String, code: String) async throws -> PrivyAccounts
     func logout() async throws
+    func perpProvider(for expected: PrivyAccounts) throws -> PrivyPerpProvider
     func send(_ transfer: EVMTransfer, from: PrivyAccounts, valid: () -> Bool) async throws -> String
     func sign(_ transfer: SolanaTransfer, from: PrivyAccounts) async throws -> Data
 }
 
 @MainActor
 final class PrivyWallet: PrivyWalletClient {
-    static let shared: PrivyWallet? = {
-        func setting(_ name: String) -> String? {
-            guard let raw = Bundle.main.object(forInfoDictionaryKey: name) as? String else { return nil }
-            let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            return value.isEmpty || value.contains("$(") ? nil : value
+    static private(set) var shared: PrivyWallet? = {
+        let settings = PrivySettings.bundled
+        #if DEBUG || PRIVY_DEVICE_SETUP
+        if let key = settings.localKey {
+            return PrivyWallet(settings: settings.withLocalClient(UserDefaults.standard.string(forKey: key)))
         }
-        guard let app = setting("PrivyAppID"), let client = setting("PrivyClientID") else { return nil }
-        return PrivyWallet(config: PrivyConfig(appId: app, appClientId: client))
+        #endif
+        return PrivyWallet(settings: settings)
     }()
 
+    #if DEBUG || PRIVY_DEVICE_SETUP
+    static func useLocalClient(_ input: String) -> PrivyWallet? {
+        guard shared == nil, PrivySettings.bundled.localKey != nil else { return nil }
+        shared = PrivyWallet(settings: PrivySettings.bundled.withLocalClient(input))
+        return shared
+    }
+    #endif
+
     private let config: PrivyConfig
-    private init(config: PrivyConfig) { self.config = config }
+    private init?(settings: PrivySettings) {
+        guard let app = settings.appID, let client = settings.clientID else { return nil }
+        config = PrivyConfig(appId: app, appClientId: client)
+    }
     var onChange: ((PrivyAccounts?) -> Void)?
 
     // The SDK permits exactly one initialization. A quote-only visit needs none.
@@ -81,6 +135,10 @@ final class PrivyWallet: PrivyWalletClient {
 
     private var pair: Pair? { Self.pair(sdk.getAuthStateWithoutRefresh()) }
     var accounts: PrivyAccounts? { pair?.accounts }
+    var signedIn: Bool {
+        if case .authenticated = sdk.getAuthStateWithoutRefresh() { return true }
+        return false
+    }
 
     func open(createMissing: Bool) async throws -> PrivyAccounts? {
         let state = await sdk.getAuthState()
@@ -116,6 +174,12 @@ final class PrivyWallet: PrivyWalletClient {
             _ = try await user.createSolanaWallet(allowAdditional: false)
         }
         guard let accounts, accounts.owner == user.id else { throw WalletError.invalid }
+        #if DEBUG || PRIVY_DEVICE_SETUP
+        if let key = PrivySettings.bundled.localKey {
+            try Task.checkCancellation()
+            UserDefaults.standard.set(config.appClientId, forKey: key)
+        }
+        #endif
         return accounts
     }
 
@@ -129,6 +193,17 @@ final class PrivyWallet: PrivyWalletClient {
             from: tx.from, to: tx.to, data: tx.data,
             value: .hexadecimalNumber("0x" + String(tx.value, radix: 16)),
             chainId: .hexadecimalNumber("0x" + String(tx.network.id, radix: 16))))
+    }
+
+    func perpProvider(for expected: PrivyAccounts) throws -> PrivyPerpProvider {
+        guard let pair, pair.accounts == expected else { throw WalletError.network }
+        // Privy can vend a new provider on each account read. Keep the checked
+        // one for this session, without switching to a different EVM chain.
+        let provider = pair.ethereum.provider
+        return PrivyPerpProvider(chain: { await provider.chainId }) { [weak self] action in
+            guard !Task.isCancelled, self?.accounts == expected else { throw WalletError.network }
+            return try await provider.request(action.request(address: expected.ethereum))
+        }
     }
 
     func send(_ transfer: EVMTransfer, from expected: PrivyAccounts, valid: () -> Bool) async throws -> String {

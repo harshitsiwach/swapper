@@ -6,11 +6,17 @@ struct SwapperApp: App {
     @UIApplicationDelegateAdaptor(SwapUpdates.self) private var updates
     @Environment(\.scenePhase) private var scene
     @State private var showWelcome = false
-    @StateObject private var wallets = WalletStore()
 
     init() {
-        // An upgrade must not stand between a returning user and a pending deposit.
-        _showWelcome = State(initialValue: updates.store.orders.isEmpty && !UserDefaults.standard.bool(forKey: Self.guideKey))
+        // Inspect local markers only. First launch must not initialise a wallet SDK or start a quote.
+        let defaults = UserDefaults.standard
+        let firstVisit = !defaults.bool(forKey: Self.guideKey)
+            && updates.store.ordersReadable && updates.store.orders.isEmpty
+            && !updates.market.hasActiveAlerts && updates.gas.active.isEmpty
+            && defaults.object(forKey: PaperBook.key) == nil && defaults.object(forKey: StrategyLibrary.key) == nil
+            && !PerpFiles().hasHistory
+            && !WalletStore.hasWalletHistory(in: defaults)
+        _showWelcome = State(initialValue: firstVisit)
     }
 
     var body: some Scene {
@@ -21,8 +27,15 @@ struct SwapperApp: App {
                     showWelcome = false
                 }
                 .onOpenURL { url in
-                    if let target = WidgetMarket.destination(url) { updates.market.openedMarket = target }
+                    guard url.scheme == "swapper-ios" else { return }
+                    if let target = WidgetMarket.destination(url) {
+                        updates.market.openedMarket = target
+                    } else if url.host != "wallet" && url.host != "coinbase"
+                                && !SolanaWallet.allCases.contains(where: { $0.callbackHost == url.host }) { return }
+                    // An interrupted wallet request cannot be resumed by a cold-start URL.
+                    showWelcome = false
                 }
+                .onReceive(updates.market.$openedAlertID) { if $0 != nil { showWelcome = false } }
             } else {
                 ContentView()
                     .environmentObject(updates.store)
@@ -30,11 +43,11 @@ struct SwapperApp: App {
                     .environmentObject(updates.market)
                     .environmentObject(updates.gas)
                     .environmentObject(updates.remote)
-                    .environmentObject(wallets)
+                    .environmentObject(updates.wallets)
             }
         }
         .onChange(of: scene) { _, phase in
-            if phase != .active { wallets.interruptPrivyReview() }
+            if phase != .active && !showWelcome { updates.wallets.interruptPrivyReview() }
             if phase == .background { updates.schedule() }
         }
     }

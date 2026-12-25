@@ -348,6 +348,13 @@ final class OrderFlowTests: XCTestCase {
         XCTAssertEqual(vm.quoteMode, "optimal")
         XCTAssertEqual(vm.store.activeOrder?.status, "awaiting_deposit")
         vm.showingSwappy = false
+        vm.showingPerps = true
+        await vm.pollActiveOrders()
+        await vm.fetchQuote(mode: "optimal")
+        XCTAssertEqual(router.checks, checks)
+        XCTAssertEqual(router.quotes, 1)
+        XCTAssertEqual(vm.quote?.id, quoteID)
+        vm.showingPerps = false
         vm.reviewing = true
         await vm.pollActiveOrders()
         await vm.fetchQuote(mode: "fast")
