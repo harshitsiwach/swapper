@@ -13,7 +13,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -68,7 +67,7 @@ internal fun GasPanel(preview: CoachAction.Gas? = null) {
     val clock = remember { DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()) }
     for (chain in preview?.let { listOf(it.chain) } ?: FeeChain.entries) {
         val watch = watches[chain]
-        Column(Modifier.fillMaxWidth().sticker(if (chain == selected) Mint else Color.White, 16).padding(12.dp),
+        Column(Modifier.fillMaxWidth().sticker(if (chain == selected) Mint else CardFill, 16).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) {
                 selected = if (chain == selected) null else chain

@@ -11,7 +11,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
@@ -200,7 +199,7 @@ internal fun BoardPrices(
         }
     }
     BoardLens(board, change)
-    Column(Modifier.fillMaxWidth().sticker(Color.White, 22, 4)) {
+    Column(Modifier.fillMaxWidth().sticker(CardFill, 22, 4)) {
         Row(Modifier.fillMaxWidth().background(Gold).padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Title("USD prices", 19, Modifier.weight(1f))
@@ -297,7 +296,7 @@ internal fun BoardEditor(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { asset ->
                     val on = asset in draft.assets
-                    Row(Modifier.weight(1f).sticker(if (on) Lime else Color.White, 14, 2)
+                    Row(Modifier.weight(1f).sticker(if (on) Lime else CardFill, 14, 2)
                         .toggleable(on, role = Role.Checkbox) { select ->
                             val automatic = original == null && name == draft.title
                             draft = draft.copy(assets = if (select) draft.assets + asset else draft.assets - asset)
@@ -320,7 +319,7 @@ internal fun BoardEditor(
         }
         BoardLens(draft) { draft = it }
         Title("Market intel", 19)
-        Column(Modifier.fillMaxWidth().sticker(Color.White, 18, 3).padding(horizontal = 14.dp, vertical = 5.dp)) {
+        Column(Modifier.fillMaxWidth().sticker(CardFill, 18, 3).padding(horizontal = 14.dp, vertical = 5.dp)) {
             BoardSection.entries.forEach { section ->
                 val on = section in draft.sections
                 Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch) { select ->

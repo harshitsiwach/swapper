@@ -51,22 +51,24 @@ private val clock = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemD
 private val stamp = DateTimeFormatter.ofPattern("MMM d, HH:mm").withZone(ZoneId.systemDefault())
 
 @Composable
-internal fun CoachChoices(labels: List<String>, selected: Int, choose: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().sticker(Color.White, 25, 2).padding(3.dp)) {
+internal fun CoachChoices(labels: List<String>, selected: Int, goldSelection: Boolean = false, choose: (Int) -> Unit) {
+    val fill = if (goldSelection) BrandGold else Ink
+    val foreground = if (goldSelection) BrandInk else Gold
+    Row(Modifier.fillMaxWidth().sticker(CardFill, 25, 2).padding(3.dp)) {
         labels.forEachIndexed { index, label ->
-            Box(Modifier.weight(1f).background(if (selected == index) Ink else Color.Transparent, CircleShape)
+            Box(Modifier.weight(1f).background(if (selected == index) fill else Color.Transparent, CircleShape)
                 .selectable(selected == index, role = Role.RadioButton) { choose(index) }
                 .heightIn(min = 46.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
                 Text(label, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 15.sp,
-                    color = if (selected == index) Gold else Ink)
+                    color = if (selected == index) foreground else Ink)
             }
         }
     }
 }
 
 @Composable
-internal fun MarketPulsePanel(initial: PulseQuery, engine: String, rememberQuery: (PulseQuery) -> Unit,
-                              alert: (Asset) -> Unit, followUp: (String) -> Unit, close: () -> Unit) {
+internal fun MarketPulsePanel(initial: PulseQuery, engine: String, rememberQuery: (PulseQuery) -> Unit = {},
+                              alert: ((Asset) -> Unit)? = null, followUp: ((String) -> Unit)? = null, close: () -> Unit) {
     var query by remember { mutableStateOf(initial) }
     var retry by remember { mutableIntStateOf(0) }
     var data by remember(query.assets, query.period, retry) { mutableStateOf<PulseSnapshot?>(null) }
@@ -93,7 +95,7 @@ internal fun MarketPulsePanel(initial: PulseQuery, engine: String, rememberQuery
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (overview) {
-            TextButton(onClick = { alert(Asset.Bitcoin) }) {
+            if (alert != null) TextButton(onClick = { alert(Asset.Bitcoin) }) {
                 Icon(Icons.Default.Notifications, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Title("Price alerts", 16)
@@ -111,7 +113,7 @@ internal fun MarketPulsePanel(initial: PulseQuery, engine: String, rememberQuery
     if (result == null) {
         Busy("Checking Coinbase prices...")
         query.assets.forEach { asset ->
-            Row(Modifier.fillMaxWidth().sticker(Color.White, 16, 2).padding(15.dp),
+            Row(Modifier.fillMaxWidth().sticker(CardFill, 16, 2).padding(15.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Image(painterResource(asset.icon), null, Modifier.size(32.dp))
                 Title(asset.ticker, 17, Modifier.weight(1f))
@@ -130,7 +132,7 @@ internal fun MarketPulsePanel(initial: PulseQuery, engine: String, rememberQuery
             }
         }
         if (overview) {
-            Column(Modifier.fillMaxWidth().sticker(Color.White, 22, 4)) {
+            Column(Modifier.fillMaxWidth().sticker(CardFill, 22, 4)) {
                 query.assets.forEachIndexed { index, asset ->
                     if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 14.dp))
                     Box(Modifier.fillMaxWidth().clickable(role = Role.Button) { query = query.copy(assets = listOf(asset)) }
@@ -144,7 +146,7 @@ internal fun MarketPulsePanel(initial: PulseQuery, engine: String, rememberQuery
             CoachChoices(PulseLens.entries.map { it.label }, query.lens.ordinal) { query = query.copy(lens = PulseLens.entries[it]) }
             query.assets.forEach { asset ->
                 val row = readings.firstOrNull { it.asset == asset }
-                Column(Modifier.fillMaxWidth().sticker(Color.White, 20, 3).padding(15.dp),
+                Column(Modifier.fillMaxWidth().sticker(CardFill, 20, 3).padding(15.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     PulseRow(asset, row, query.lens, sparkline = query.single == null)
                     if (row != null) {
@@ -162,13 +164,13 @@ internal fun MarketPulsePanel(initial: PulseQuery, engine: String, rememberQuery
         result.checked?.let { Text("Coinbase · ${clock.format(it)} · Sampled USD prices, not a swap quote.",
             color = Muted, fontSize = 14.sp, lineHeight = 18.sp) }
     }
-    query.single?.let { asset ->
+    if (alert != null && followUp != null) query.single?.let { asset ->
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CoachButton("Price alert", Pink, Modifier.weight(1f)) { alert(asset) }
-            CoachButton("Swap example", Color.White, Modifier.weight(1f)) { followUp(query.example.orEmpty()) }
+            CoachButton("Swap example", CardFill, Modifier.weight(1f)) { followUp(query.example.orEmpty()) }
         }
     }
-    if (!overview) Action("Ask a follow-up") { followUp("") }
+    if (!overview && followUp != null) Action("Ask a follow-up") { followUp("") }
 }
 
 @Composable
@@ -251,6 +253,8 @@ internal fun PulseChart(row: PulseReading, modifier: Modifier, detailed: Boolean
             }
         }
     }
+    val ink = Ink
+    val color = if (row.last.value < row.first.value) Pink else Aqua
     Canvas(modifier.then(touch)) {
         val inset = padding.toPx()
         val w = (size.width - 2 * inset).coerceAtLeast(0f)
@@ -267,14 +271,13 @@ internal fun PulseChart(row: PulseReading, modifier: Modifier, detailed: Boolean
             lineTo(inset, size.height)
             close()
         }
-        val color = if (row.last.value < row.first.value) Pink else Aqua
         drawPath(area, Brush.verticalGradient(listOf(color, color.copy(alpha = 0.08f))))
-        drawPath(path, Ink, style = Stroke(if (detailed) 2.5.dp.toPx() else 1.5.dp.toPx()))
+        drawPath(path, ink, style = Stroke(if (detailed) 2.5.dp.toPx() else 1.5.dp.toPx()))
         if (detailed) {
             val mark = positions[marker]
             val center = Offset(inset + mark.x * w, inset + mark.y * h)
-            drawCircle(Ink, 6.dp.toPx(), center)
-            drawCircle(Gold, 4.dp.toPx(), center)
+            drawCircle(ink, 6.dp.toPx(), center)
+            drawCircle(BrandGold, 4.dp.toPx(), center)
         }
     }
 }

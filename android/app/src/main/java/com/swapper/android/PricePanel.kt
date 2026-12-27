@@ -16,7 +16,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
@@ -84,7 +83,7 @@ internal fun PricePanel(preview: CoachAction.Price) {
         }
     }
     ReplyHeading(if (preview.target.isEmpty()) "Price alerts" else "Review price alert", "Coinbase · One time", R.drawable.swappythink)
-    Column(Modifier.fillMaxWidth().sticker(Color.White, 21, 4).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth().sticker(CardFill, 21, 4).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Box {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { expanded = true },
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -136,7 +135,7 @@ internal fun PricePanel(preview: CoachAction.Price) {
         Title("My alerts", 21)
         val stamp = remember { DateTimeFormatter.ofPattern("MMM d, HH:mm").withZone(ZoneId.systemDefault()) }
         watches.forEach { item ->
-            Row(Modifier.fillMaxWidth().sticker(if (item.hitAt == null) Mint else Color.White).padding(14.dp),
+            Row(Modifier.fillMaxWidth().sticker(if (item.hitAt == null) Mint else CardFill).padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Title(item.summary, 16)

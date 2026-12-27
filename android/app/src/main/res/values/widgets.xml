@@ -1,0 +1,53 @@
+<resources>
+    <string name="market_widget">Market prices</string>
+    <string name="market_widget_detail">Coinbase USD snapshots. Tap a token for its chart.</string>
+    <string name="order_widget">Swap tracker</string>
+    <string name="order_widget_detail">Last saved pair and status. No amounts or addresses.</string>
+    <string name="widget_btc">BTC</string>
+    <string name="widget_eth">ETH</string>
+    <string name="widget_sol">SOL</string>
+    <string name="widget_source">Coinbase USD</string>
+    <string name="widget_refresh">Refresh prices</string>
+    <string name="widget_loading">Checking prices&#8230;</string>
+    <string name="widget_as_of">As of %1$s</string>
+    <string name="widget_unavailable">Unavailable</string>
+    <string name="widget_retry">Offline or unavailable</string>
+    <string name="widget_price_label">%1$s: %2$s. Open market chart.</string>
+    <string name="widget_saved">Last saved</string>
+    <string name="widget_no_orders">No swaps yet</string>
+    <string name="widget_orders">Orders</string>
+    <string name="widget_open">Tap for details</string>
+    <color name="widget_paper">#FFFEFA</color>
+    <color name="widget_ink">#191C1D</color>
+    <color name="widget_line">#292D2E</color>
+    <color name="widget_muted">#555D60</color>
+    <color name="widget_well">#F1F1EB</color>
+    <style name="WidgetText">
+        <item name="android:fontFamily">@font/manrope</item>
+        <item name="android:fontVariationSettings">\'wght\' 800</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">@color/widget_ink</item>
+    </style>
+    <style name="WidgetText.Caption">
+        <item name="android:textColor">@color/widget_muted</item>
+        <item name="android:fontVariationSettings">\'wght\' 650</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+    <style name="WidgetText.Value">
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">10sp</item>
+        <item name="android:autoSizeMaxTextSize">16sp</item>
+        <item name="android:autoSizeStepGranularity">1sp</item>
+    </style>
+    <style name="WidgetText.Preview">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_marginHorizontal">2dp</item>
+        <item name="android:background">@drawable/widget_tile</item>
+        <item name="android:gravity">center</item>
+        <item name="android:drawablePadding">6dp</item>
+    </style>
+</resources>

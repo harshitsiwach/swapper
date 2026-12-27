@@ -28,14 +28,8 @@ class SwapperApplication : Application() {
         if (BuildConfig.PRIVY_APP_ID.isNotEmpty() && BuildConfig.PRIVY_CLIENT_ID.isNotEmpty())
             AndroidPrivyClient(this) else null
     }
-    internal lateinit var evm: EvmWallet
-        private set
-
-    override fun onCreate() {
-        super.onCreate()
-        evm = EvmWallet(this)
-        evm.restore()
-    }
+    // Widget broadcasts, workers and read-only detail screens don't need a wallet.
+    internal val evm by lazy { EvmWallet(this).also { it.restore() } }
 }
 
 internal enum class EvmProvider(val label: String, val icon: Int, val appId: String? = null, val scheme: String? = null) {

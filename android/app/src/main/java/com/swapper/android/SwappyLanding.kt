@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -77,9 +76,9 @@ private fun WelcomeCopy(modifier: Modifier, small: Boolean, start: () -> Unit) {
                 Text("HI, I'M", style = title.copy(color = Ink, fontSize = size * 0.68f, lineHeight = size * 0.68f,
                     shadow = Shadow(Aqua, Offset(shadow / 2, shadow / 2), 0f)))
                 Box(Modifier.rotate(-3f)) {
-                    Text("SWAPPY!", style = title.copy(color = Ink, drawStyle = Stroke(shadow, join = StrokeJoin.Round),
-                        shadow = Shadow(Ink, Offset(shadow, shadow), 0f)))
-                    Text("SWAPPY!", style = title.copy(color = Pink))
+                    Text("SWAPPY!", style = title.copy(color = BrandInk, drawStyle = Stroke(shadow, join = StrokeJoin.Round),
+                        shadow = Shadow(BrandInk, Offset(shadow, shadow), 0f)))
+                    Text("SWAPPY!", style = title.copy(color = BrandPink))
                 }
             }
         }
@@ -111,29 +110,21 @@ private fun Sky(modifier: Modifier, replay: Boolean, finish: () -> Unit, wide: B
     }
     BoxWithConstraints(modifier) {
         Box(Modifier.matchParentSize().offset(if (wide) 3.dp else 0.dp, if (wide) 0.dp else 3.dp)
-            .clip(edge).background(Ink))
+            .clip(edge).background(BrandInk))
         Image(painterResource(R.drawable.landingsky), null, Modifier.matchParentSize().clip(edge),
             contentScale = ContentScale.FillBounds)
         val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() + 10.dp
         val cap = top + 52.dp
         val width = minOf(maxWidth * 0.96f, (maxHeight - cap - 18.dp) * 1.2f)
         Stage(width, pose, Modifier.align(Alignment.Center).offset(y = (cap - 18.dp) / 2))
-        val brandSize = with(LocalDensity.current) { (if (maxWidth < 350.dp) 17.dp else 20.dp).toSp() }
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = if (wide) 36.dp else 20.dp, top = top),
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("SWAPPER", Modifier.rotate(-3f).drawBehind {
-                val corner = CornerRadius(12.dp.toPx())
-                val shift = 3.dp.toPx()
-                drawRoundRect(Aqua, Offset(2 * shift, 2 * shift), size, corner)
-                drawRoundRect(Pink, Offset(shift, shift), size, corner)
-                drawRoundRect(Ink, cornerRadius = corner)
-            }.padding(horizontal = 12.dp, vertical = 7.dp), fontSize = brandSize, lineHeight = brandSize * 1.2f,
-                fontFamily = Display, color = Gold, fontWeight = FontWeight.Bold)
+            Wordmark(Modifier.weight(1f), color = BrandInk)
             GuideExit(if (replay) "Close" else "Skip intro", finish)
         }
         if (motion) {
             IconButton({ take++ }, Modifier.align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = if (wide) 12.dp else 38.dp).sticker(Color.White, 24)) {
+                .padding(end = 20.dp, bottom = if (wide) 12.dp else 38.dp).sticker(CardFill, 24)) {
                 Icon(Icons.Default.Refresh, "Replay landing animation")
             }
         }
@@ -174,7 +165,7 @@ private fun Stage(width: Dp, pose: LandingPose, modifier: Modifier) {
 private fun Token(icon: Int, diameter: Dp, tilt: Float, x: Dp, y: Dp, pose: LandingPose) {
     val fill = when (icon) {
         R.drawable.tokenbtc -> Color(0xfff7931a)
-        R.drawable.tokensol -> Ink
+        R.drawable.tokensol -> BrandInk
         else -> Color.White
     }
     Image(painterResource(icon), null, Modifier.size(diameter).graphicsLayer {
@@ -186,8 +177,8 @@ private fun Token(icon: Int, diameter: Dp, tilt: Float, x: Dp, y: Dp, pose: Land
         rotationZ = tilt - 65f * (1 - spread)
         alpha = (spread * 2).coerceIn(0f, 1f)
     }.drawBehind {
-        drawCircle(Ink, center = center + Offset(1.dp.toPx(), 3.dp.toPx()))
-        drawCircle(Ink)
+        drawCircle(BrandInk, center = center + Offset(1.dp.toPx(), 3.dp.toPx()))
+        drawCircle(BrandInk)
         drawCircle(Color.White, radius = size.width * 0.45f)
         drawCircle(fill, radius = size.width * 0.41f)
     }.padding(if (icon == R.drawable.tokenusdc) 0.dp else diameter * 0.12f),

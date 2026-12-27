@@ -18,7 +18,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -107,7 +106,7 @@ internal fun WalletPanel(model: SwapModel, sender: ActivityResultSender) {
                     },
                     dismissButton = { TextButton(onClick = { missing = null }) { Text("Cancel") } })
             }
-            Column(Modifier.fillMaxWidth().sticker(Color.White), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.fillMaxWidth().sticker(CardFill), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 EvmProvider.entries.forEach { provider ->
                     Row(Modifier.fillMaxWidth().clickable(enabled = !model.connecting, role = Role.Button) {
                         // An empty wc: probe is not a valid pairing and can miss installed handlers.
@@ -139,7 +138,7 @@ internal fun WalletPanel(model: SwapModel, sender: ActivityResultSender) {
             Text(if (evm.online) "Approved accounts" else "Saved accounts · Relay offline")
             for (account in session.accounts) {
                 val selected = session.selected == account
-                Row(Modifier.fillMaxWidth().sticker(if (selected) Aqua else Color.White, 14, 2)
+                Row(Modifier.fillMaxWidth().sticker(if (selected) Aqua else CardFill, 14, 2)
                     .clickable(role = Role.Button) { evm.select(account) }.padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Image(painterResource(account.chain.token.badge), null, Modifier.size(24.dp))
@@ -287,7 +286,7 @@ private fun PairingPanel(evm: EvmWallet, unavailable: (EvmProvider) -> Unit) {
                     BarcodeEncoder().encodeBitmap(uri, BarcodeFormat.QR_CODE, 768, 768).asImageBitmap()
                 }
             }
-            Column(Modifier.fillMaxWidth().sticker(Color.White).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxWidth().sticker(CardFill).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Title("WalletConnect", 21)
                 qr?.let {
                     Image(it, "Pairing QR code", Modifier.sizeIn(maxWidth = 260.dp, maxHeight = 260.dp)

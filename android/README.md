@@ -33,13 +33,44 @@ contract search through review, manual fills, separate Autopilot funds,
 code previews and the Live lock using an in-memory feed.
 `StrategyPerformanceTest` and `StrategyFlowTest` cover accounting, storage
 conflicts, offline copies and the first price on reconnect.
+`MemeRadarFlowTest` checks launch filters, ticker search, saved mints,
+Shield disagreements, exact paper rechecks above JavaScript's safe integer
+range and offline removal using fixtures without a wallet or order gateway.
 With only the test emulator connected, `./gradlew connectedDebugAndroidTest`
 runs the instrumentation suites.
 `assembleRelease` outputs an unsigned APK, not a Play-ready signed build.
 
-`IntentBenchmarkTest` uses the same 24 synthetic cases as iPhone and web.
-The `web` branch documents the offline DMind trial in
-`tools/intent-evaluation.md`. No experimental weights or actions ship here.
+`IntentBenchmarkTest` uses the same 24 draft cases, 96 classifier examples,
+35 protected inputs and ten replay scores as iPhone and web. The `web`
+branch documents the compact model in `public/swappy_notices.txt` and
+the separate DMind trial in `tools/intent-evaluation.md`. Neither the
+teacher's transformer weights nor DMind ships in the app. The RTX Qwen
+candidate lost ground on the original evaluation; the app still uses v1.
+
+## Appearance
+
+Tap the gear on Swap to choose System, Light or Dark. System follows Android.
+The setting and bundled Manrope font work offline. Pairs and the bookmark
+sit above the two amounts. Orders, recovery, gas and the tutorial stay
+available below the quote. Changing the theme does not restart a quote.
+
+## Home Screen widgets
+
+Long-press an empty space, choose **Widgets > Swapper** and add either widget.
+Both follow the launcher's system theme. Widget taps use immutable links to
+a separate read-only task, not the wallet callback or a transaction screen.
+
+- **Market prices** shows BTC, ETH and SOL in USD. Tap the yellow refresh
+  control or tap a token to inspect its daily or weekly chart. All copies
+  share one public Coinbase check scheduled every 15 minutes. Android can
+  defer checks, so read the **As of** time. A failed check clears prices
+  instead of displaying zero. Removing the last copy stops the worker.
+- **Swap tracker** shows the most recent active pair and last saved status,
+  or the latest saved order if none is active. Only add it if you want that
+  visible on your Home Screen. No amounts, wallet details or IDs are sent
+  to the launcher. Tap to see the route, then **Check status** for a fresh
+  read on an active swap. There is no background order poll. Use **Orders**
+  in Swapper for recovery, wallet confirmation and payment.
 
 ## First swap tutorial
 
@@ -224,6 +255,12 @@ Supported wallet requests:
   Swappy pauses pending quotes and foreground order checks. Going back resumes
   tracking and any interrupted estimate. Accepting a draft requests only the
   new amount and pair. Pausing checks does not stop an active order.
+- Ask `What can you do?` or tap **On device > Browse Swappy tools** for
+  19 editable commands and four guides. The bundled classifier can suggest
+  a tool when a request isn't recognized. **Use** only fills the editor.
+  Check the command, then tap again. Gemini Nano is not required.
+  Recognized requests for guaranteed income, price predictions, trades with
+  essential money or delegated trading show limits instead of a suggestion.
 - **Voice input** is optional. Tap the microphone, then **Start listening**
   on an Android 12+ device with local English recognition. Review the text,
   tap **Use transcript** (or **Replace request**) and correct any numbers,
@@ -307,6 +344,47 @@ memory for up to five minutes. Retry failed or partial cards independently.
 These are keyless preview feeds. Check provider limits and licensing before
 commercial distribution; never embed paid API secrets in the app.
 
+## Meme Radar
+
+Tap **Meme Radar** next to **Swap** or open **Ask Swappy > Markets**.
+Search by ticker, `name:Test Bean` or full Solana mint. Tickers and names
+repeat: verify the mint. Radar never adds a token to the swap picker.
+
+Browse new pools and one-hour trends. **30d+ pools** uses the first reported
+pool date, not token creation. **Graduated** requires a graduation date in
+the past seven days and a reported pool address. Both filters use Jupiter's
+top 100 traded over 24 hours. Missing dates do not prove a token is still
+on a bonding curve. **Pump.fun only** filters by launchpad, not safety.
+
+Radar saves up to 12 unique mint IDs in local preferences. Remove them
+offline; an unreadable list requires an explicit reset. Jupiter Tokens V2
+receives searches, mint refreshes and the IDs when loading **Saved**.
+Opening Explorer shares the selected mint or pool address with Solana Explorer.
+
+**Swappy Shield** opens Radar. On a fresh result, tap **Check on Solana**
+to compare Jupiter with a finalized mint account and its slot time. The
+public Solana node receives the mint and slot, not a wallet. Unknown is
+not disabled; sources can disagree. Check the program, decimals, supply
+and Token-2022 notices. Evidence expires after five minutes. This is not a
+risk score or a guarantee of transferability.
+
+Select a fresh token and tap **Check round trip** to send the public mints
+and amounts to Jupiter, without a wallet. The return quote uses the exact
+token units quoted for 10, 25 or 100 USDC. The preview expires after 30
+seconds. Stale or undated data, a mismatched leg, a transaction or a missing
+return cannot produce a usable preview. Separate quotes ignore the first
+trade's effect, slippage, network fees and rent. They do not prove a token
+can be sold. Nothing is signed or traded. The data is not used for training.
+
+Choose **Track on paper** before the preview expires. **Paper** stores up
+to 12 positions in local preferences, separate from Saved: mint, program,
+decimals, symbol, exact units, virtual cost and entry time. **Check paper
+exit** rechecks the mint with Jupiter and Shield before asking Jupiter for
+one return quote using the original quantity. A flag, mismatched controls,
+non-transferable mint, changed program or decimals, stale data or failed
+check means the exit is unknown, not zero. Estimates expire within 30
+seconds. Removing a position works offline and does not sell anything.
+
 ## Daily brief and research
 
 - **Swappy Memory** is off by default. Enable it to save selected markets,
@@ -330,8 +408,13 @@ commercial distribution; never embed paid API secrets in the app.
 
 ## Practice and markets
 
-Open **Ask Swappy** on Swap. The following examples work without a model.
+Open **Ask Swappy** on Swap. These examples need no model download.
 
+- **Launch replay** works offline. Try `Show me how liquidity can disappear`.
+  Guess whether recorded SOL reserves fell by half after the first minute,
+  then compare the next 15 minutes' low with Swappy's estimate. These are
+  ten historical Pump.fun examples, not live alerts, sell quotes or
+  predictions for a new token. No wallet or Rift calls.
 - **Practice** opens an offline trade lab. Try `Practice 25 USDC` or
   `What if SOL drops 10%?`. Change the amount and price move to see the
   result and break-even move before exit costs. The example assumes $1 per

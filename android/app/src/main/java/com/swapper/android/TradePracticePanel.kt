@@ -9,7 +9,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -39,7 +38,7 @@ internal fun TradePracticePanel(start: TradeLesson, engine: String, initial: Pra
             Text("Offline · No wallet or real funds", color = Muted, fontSize = 13.sp)
         }
     }
-    Column(Modifier.fillMaxWidth().sticker(Color.White, 22, 4).padding(16.dp),
+    Column(Modifier.fillMaxWidth().sticker(CardFill, 22, 4).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Title("USDC on Base", 17)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -79,7 +78,7 @@ internal fun TradePracticePanel(start: TradeLesson, engine: String, initial: Pra
         Title(lesson.question, 19)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             lesson.options.forEachIndexed { index, name ->
-                val fill = if (chosen != index) Color.White else if (index == lesson.correct) Lime else Pink
+                val fill = if (chosen != index) CardFill else if (index == lesson.correct) Lime else Pink
                 CoachButton(name, fill, Modifier.weight(1f).semantics { selected = chosen == index }) {
                     chosen = index
                     if (index == lesson.correct) learned(lesson)

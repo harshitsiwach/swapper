@@ -47,12 +47,13 @@ internal fun SwapGuide(replay: Boolean, finish: () -> Unit) {
     BackHandler(onBack = back)
 
     BoxWithConstraints(Modifier.fillMaxSize().semantics { paneTitle = titles[step] }, contentAlignment = Alignment.TopCenter) {
+        val colors = if (step == 0) listOf(CardFill, Paper) else listOf(Gold, Paper, Mint)
+        val dot = Ink.copy(alpha = 0.07f)
         Canvas(Modifier.fillMaxSize()) {
-            val colors = if (step == 0) listOf(Color(0xfffffdf4), Paper) else listOf(Gold, Paper, Mint)
             drawRect(Brush.linearGradient(colors))
-            val gap = 16.dp.toPx()
+            val gap = 24.dp.toPx()
             for (i in 0..(size.width / gap).toInt()) for (j in 0..(size.height / gap).toInt()) {
-                drawCircle(Ink.copy(alpha = 0.1f), 1.dp.toPx(), Offset((i + 0.5f) * gap, (j + 0.5f) * gap))
+                drawCircle(dot, 1.dp.toPx(), Offset((i + 0.5f) * gap, (j + 0.5f) * gap))
             }
         }
         if (step == 0) {
@@ -76,7 +77,7 @@ internal fun SwapGuide(replay: Boolean, finish: () -> Unit) {
             .padding(start = 22.dp, top = 14.dp, end = 22.dp, bottom = bottomGap)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
-                IconButton(back, Modifier.sticker(Color.White, 24)) {
+                IconButton(back, Modifier.sticker(CardFill, 24)) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                 }
                 Column(Modifier.weight(1f).padding(horizontal = 6.dp),
@@ -85,7 +86,7 @@ internal fun SwapGuide(replay: Boolean, finish: () -> Unit) {
                         fontSize = 13.sp, textAlign = TextAlign.Center)
                     Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         repeat(3) { i ->
-                            Box(Modifier.size(34.dp, 10.dp).background(if (i < step) Pink else Color.White, CircleShape)
+                            Box(Modifier.size(34.dp, 10.dp).background(if (i < step) Pink else CardFill, CircleShape)
                                 .border(2.dp, Ink, CircleShape))
                         }
                     }
@@ -119,7 +120,7 @@ internal fun SwapGuide(replay: Boolean, finish: () -> Unit) {
 
 @Composable
 internal fun GuideExit(text: String, finish: () -> Unit) {
-    Box(Modifier.sticker(Color.White, 26).clickable(role = Role.Button, onClick = finish)
+    Box(Modifier.sticker(CardFill, 26).clickable(role = Role.Button, onClick = finish)
         .heightIn(min = 48.dp).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
         Title(text, 16)
     }
@@ -130,7 +131,7 @@ private fun SampleQuote(index: Int, choose: (Int) -> Unit) {
     val (eth, usdc) = examples[index]
     Text("Choose an amount of ETH. See how much USDC you would receive on Base.",
         fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium)
-    Column(Modifier.fillMaxWidth().sticker(Color.White, 24, 5)) {
+    Column(Modifier.fillMaxWidth().sticker(CardFill, 24, 5)) {
         SampleAmount(Asset.Ether, "You send on Ethereum", eth)
         BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
             // Stack rather than wrapping digits onto different lines at large text sizes.
@@ -188,7 +189,7 @@ private fun NetworkCheck(amount: String, network: String, choose: (String) -> Un
     listOf(Asset.Ether, Asset.BaseUSD).forEach { asset ->
         val picked = network == asset.network
         val correct = asset == Asset.BaseUSD
-        val color = if (!picked) Color.White else if (correct) Mint else Gold
+        val color = if (!picked) CardFill else if (correct) Mint else Gold
         Row(Modifier.fillMaxWidth().sticker(color, 18, 4).semantics { selected = picked }
             .clickable(role = Role.Button) { choose(asset.network) }.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -210,7 +211,7 @@ private fun NetworkCheck(amount: String, network: String, choose: (String) -> Un
 private fun PaymentTips() {
     Text("No money moved. For a real swap, remember these three checks.",
         fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium)
-    Column(Modifier.sticker(Color.White, 24, 5).padding(18.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    Column(Modifier.sticker(CardFill, 24, 5).padding(18.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Tip("1", Aqua, "Review the order",
             "Check the route, fees and recipient. Creating an order gives you a deposit address. It does not move funds.")
         Tip("2", Pink, "Approve in your wallet",

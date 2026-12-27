@@ -1,0 +1,9 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools" tools:targetApi="s"
+    android:description="@string/market_widget_detail"
+    android:initialLayout="@layout/widget_prices"
+    android:previewLayout="@layout/widget_prices"
+    android:targetCellWidth="4" android:targetCellHeight="2"
+    android:minWidth="250dp" android:minHeight="128dp"
+    android:resizeMode="horizontal"
+    android:updatePeriodMillis="0" android:widgetCategory="home_screen" />

@@ -7,7 +7,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.SecureFlagPolicy
@@ -120,7 +119,7 @@ private fun BalanceAnswer(question: SwappyQuestion, scope: BalanceScope) {
 private fun Answer(answer: SwappyAnswer, subtitle: String) {
     ReplyHeading(answer.title, subtitle, if (answer.lines.isEmpty()) R.drawable.swappyhelp else R.drawable.swappyhello)
     if (answer.lines.isNotEmpty()) {
-        Column(Modifier.fillMaxWidth().sticker(Color.White).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().sticker(CardFill).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             answer.lines.forEachIndexed { index, line ->
                 if (index > 0) HorizontalDivider()
                 Text(line)

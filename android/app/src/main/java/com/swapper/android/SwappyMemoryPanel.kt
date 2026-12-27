@@ -7,7 +7,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -23,7 +22,7 @@ internal fun MemoryPanel(original: SwappyMemory?, close: () -> Unit, save: (Swap
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             row.forEach { asset ->
                 val picked = asset in draft.favorites
-                Column(Modifier.weight(1f).sticker(if (picked) Gold else Color.White, 16, 2)
+                Column(Modifier.weight(1f).sticker(if (picked) Gold else CardFill, 16, 2)
                     .toggleable(picked, role = Role.Checkbox) { on ->
                         draft = draft.copy(favorites = if (on) draft.favorites + asset else draft.favorites - asset)
                     }.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally,

@@ -10,7 +10,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -26,7 +25,7 @@ internal fun TransactionCheck(item: TrackedOrder, flow: DepositFlow) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxWidth().sticker(Color.White).padding(16.dp),
+    Column(Modifier.fillMaxWidth().sticker(CardFill).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Title("Wallet transaction", 20)
         Text(message ?: "Send only the transaction ID to a public ${item.from.network} provider to check its status.")
@@ -63,7 +62,7 @@ internal fun WalletDeposit(
         ReviewDeposit(review, now, review.item == item && review.valid(account, now),
             cancel = { flow.dismiss(item.id); model.evm.endReview() }, approve = { approve(review) })
     }
-    Column(Modifier.fillMaxWidth().sticker(Color.White, 22, 4).padding(16.dp),
+    Column(Modifier.fillMaxWidth().sticker(CardFill, 22, 4).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Token(asset)
@@ -132,7 +131,7 @@ private fun ReviewDeposit(
                 if (cost.rent.signum() > 0) Text("Account rent: ${gas.displayUnits(cost.rent)}")
                 Title("Estimated total: $total", 18)
             }
-            Column(Modifier.fillMaxWidth().sticker(Color.White).padding(14.dp),
+            Column(Modifier.fillMaxWidth().sticker(CardFill).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OrderField("From your wallet", review.account.address)
                 OrderField("Rift deposit on ${asset.network}", order.deposit)

@@ -1,0 +1,8 @@
+<resources>
+    <style name="Swapper" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#121517</item>
+        <item name="android:colorAccent">#FFD22F</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">#121517</item>
+    </style>
+</resources>

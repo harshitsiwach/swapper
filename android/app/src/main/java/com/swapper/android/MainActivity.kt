@@ -4,7 +4,6 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -14,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -36,40 +36,28 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.compose.ui.zIndex
 import androidx.core.content.edit
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.solana.mobilewalletadapter.clientlib.ActivityResultSender
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.util.Locale
-
-internal val Ink = Color(0xff19191c)
-internal val Paper = Color(0xfffff7e1)
-internal val Gold = Color(0xffffd22f)
-internal val Pink = Color(0xffff69aa)
-internal val Mint = Color(0xffccf8eb)
-internal val Aqua = Color(0xff63e8d1)
-internal val Lime = Color(0xffbaf25a)
-internal val Muted = Color(0xff5c5548)
-internal val Red = Color(0xffa32432)
-@OptIn(ExperimentalTextApi::class)
-internal val Display = FontFamily(Font(R.font.fredoka, weight = FontWeight.Bold,
-    variationSettings = FontVariation.Settings(FontVariation.weight(670))))
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<SwapModel>()
@@ -91,21 +79,35 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(SystemBarStyle.light(0, 0), SystemBarStyle.light(0, 0))
+        enableEdgeToEdge()
         val sender = ActivityResultSender(this)
         welcome = firstVisit()
         setContent {
+            var appearance by remember { mutableStateOf(Appearance.read(this)) }
+            val dark = appearance.dark(isSystemInDarkTheme())
+            LaunchedEffect(dark) {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
             if (!welcome && model.viewingOrders) DisposableEffect(window) {
                 val secure = WindowManager.LayoutParams.FLAG_SECURE
                 val alreadySecure = window.attributes.flags and secure != 0
                 window.addFlags(secure)
                 onDispose { if (!alreadySecure) window.clearFlags(secure) }
             }
-            MaterialTheme(colorScheme = lightColorScheme(primary = Ink, surface = Paper, onSurface = Ink)) {
+            if (!welcome) LaunchedEffect(model.book) {
+                model.book.orders.collect { OrderWidget.update(this@MainActivity, model.book) }
+            }
+            SwapperTheme(dark) {
                 if (welcome) SwapGuide(replay = false) {
                     guide.edit { putBoolean("seen.v1", true) }
                     welcome = false
-                } else Swapper(model, sender)
+                } else Swapper(model, sender, appearance) {
+                    it.save(this)
+                    appearance = it
+                }
             }
         }
     }
@@ -132,46 +134,44 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@Composable
 internal fun Modifier.sticker(color: Color, radius: Int = 18, shadow: Int = 3): Modifier {
+    val palette = SwapperPalette
     val shape = RoundedCornerShape(radius.dp)
     return drawBehind {
         val shift = shadow.dp.toPx()
-        drawRoundRect(Ink, Offset(shift, shift), size, CornerRadius(radius.dp.toPx()))
-    }.clip(shape).background(color).border(2.dp, Ink, shape)
+        drawRoundRect(palette.shadow, Offset(shift, shift), size, CornerRadius(radius.dp.toPx()))
+    }.clip(shape).background(color).border(1.75.dp, palette.edge, shape)
 }
 
 @Composable
 internal fun PaperBackground() {
+    val palette = SwapperPalette
     Canvas(Modifier.fillMaxSize().background(Paper)) {
-        val sun = Path().apply {
-            lineTo(size.width, 0f)
-            lineTo(size.width, 288.dp.toPx())
-            lineTo(0f, 352.dp.toPx())
-            close()
-        }
-        drawPath(sun, Brush.verticalGradient(listOf(Gold, Color(0xffffe375)), endY = 340.dp.toPx()))
-        drawPath(sun, Ink, style = Stroke(2.dp.toPx()))
-        val gap = 12.dp.toPx()
+        drawRect(Brush.linearGradient(listOf(palette.gold.copy(alpha = 0.23f), Color.Transparent,
+            palette.mint.copy(alpha = 0.25f))))
+        val gap = 24.dp.toPx()
         for (i in 0..(size.width / gap).toInt()) for (j in 0..(size.height / gap).toInt()) {
-            drawCircle(Ink.copy(alpha = 0.12f), 0.9.dp.toPx(), Offset((i + (j % 2) * 0.5f) * gap, j * gap))
+            drawCircle(palette.ink.copy(alpha = 0.07f), 1.dp.toPx(), Offset(i * gap, j * gap))
         }
     }
 }
 
 @Composable
-internal fun Title(text: String, size: Int, modifier: Modifier = Modifier) {
-    Text(text, modifier, color = Ink, fontSize = size.sp, fontWeight = FontWeight.Bold,
-        fontFamily = Display, lineHeight = (size + 4).sp)
+internal fun Title(text: String, size: Int, modifier: Modifier = Modifier, color: Color = Ink) {
+    Text(text, modifier, color = color, fontSize = size.sp, fontWeight = FontWeight.ExtraBold,
+        fontFamily = Display, lineHeight = (size + 5).sp, letterSpacing = (-size * 0.025f).sp)
 }
 
 @Composable
-internal fun Action(text: String, color: Color = Gold, enabled: Boolean = true, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().sticker(if (enabled) color else Color(0xffe5dfce))
+internal fun Action(text: String, color: Color = BrandGold, enabled: Boolean = true, onClick: () -> Unit) {
+    val foreground = if (!enabled) Muted else if (color == BrandGold) BrandInk else Ink
+    Row(Modifier.fillMaxWidth().sticker(if (enabled) color else SwapperPalette.well, 15, 2)
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .heightIn(min = 56.dp).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically) {
-        Title(text, 20, Modifier.weight(1f, fill = false))
-        if (enabled) Icon(Icons.AutoMirrored.Filled.ArrowForward, null)
+        Title(text, 18, Modifier.weight(1f, fill = false), foreground)
+        if (enabled) Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = foreground)
     }
 }
 
@@ -179,11 +179,21 @@ private enum class Sheet { Send, Receive, Saved, Wallet, Gas }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
+private fun Swapper(model: SwapModel, sender: ActivityResultSender, appearance: Appearance, select: (Appearance) -> Unit) {
     val focus = LocalFocusManager.current
     var modal by rememberSaveable { mutableStateOf<Sheet?>(null) }
     var desk by remember { mutableStateOf(false) }
+    var radar by rememberSaveable { mutableStateOf(false) }
     val scroll = rememberScrollState()
+    if (model.showingSwappy && radar) {
+        val orders by model.book.orders.collectAsState()
+        PaperBackground()
+        MemeRadarSheet(close = {
+            radar = false
+            model.closeSwappy()
+        }, trackingPaused = orders.any { !it.order.status.terminal })
+        return
+    }
     if (model.showingSwappy && desk) {
         PerpsPanel(PerpMode.Paper, model.privy, model.externalWallet) {
             desk = false
@@ -218,14 +228,15 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
     } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         PaperBackground()
         Column(Modifier.widthIn(max = 540.dp).fillMaxWidth().safeDrawingPadding().imePadding()
-            .verticalScroll(scroll).padding(start = 18.dp, end = 21.dp, top = 14.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(15.dp)) {
+            .verticalScroll(scroll).padding(start = 14.dp, end = 16.dp, top = 10.dp, bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Swapper", Modifier.weight(1f).rotate(-3f), style = TextStyle(color = Ink,
-                    fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 34.sp,
-                    shadow = Shadow(Pink, Offset(0f, 6f), 0f)))
-                Row(Modifier.sticker(Color.White, 32).clickable(role = Role.Button) { open(Sheet.Wallet) }
-                    .heightIn(min = 48.dp).padding(horizontal = 16.dp),
+                Wordmark(Modifier.weight(1f))
+                AppearanceMenu(appearance, select)
+                Row(Modifier.clip(RoundedCornerShape(14.dp)).background(CardFill)
+                    .border(1.dp, SwapperPalette.line, RoundedCornerShape(14.dp))
+                    .clickable(role = Role.Button) { open(Sheet.Wallet) }
+                    .heightIn(min = 48.dp).padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val both = active != null && model.address != null
                     val address = active?.address ?: model.address
@@ -241,94 +252,108 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
                         address != null -> address.take(4) + "..." + address.takeLast(4)
                         evm.pending || model.connecting || model.privy?.progress != null -> "Connecting"
                         else -> "Connect"
-                    }, 17)
+                    }, 15)
                 }
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Title("Swap tokens", 29)
-                    Text("Compare routes across chains", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Column(Modifier.fillMaxWidth().sticker(CardFill, 24, 3)
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 15.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Title("Swap", 28, Modifier.padding(start = 4.dp).weight(1f))
+                    TextButton(modifier = Modifier.background(SwapperPalette.receive, RoundedCornerShape(12.dp)),
+                        onClick = {
+                            focus.clearFocus()
+                            model.openSwappy()
+                            radar = model.showingSwappy
+                        }) { Title("Meme Radar", 14) }
+                    TextButton(onClick = { open(Sheet.Saved) }) {
+                        Title(if (model.saved.isEmpty()) "Pairs" else "Pairs (${model.saved.size})", 15)
+                        Icon(Icons.Default.ArrowDropDown, null)
+                    }
+                    IconButton(onClick = model::bookmark) {
+                        Icon(Icons.Default.Star, if (saved) "Unsave pair" else "Save pair",
+                            tint = if (saved) SwapperPalette.favorite else Muted)
+                    }
                 }
-                Row(Modifier.sticker(Mint, 20).clickable(role = Role.Button) {
-                    focus.clearFocus()
-                    model.openSwappy()
-                }
-                    .padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Image(painterResource(R.drawable.swappyhello), null, Modifier.size(39.dp))
-                    Title("Ask Swappy", 15)
-                }
-            }
-            Box(Modifier.fillMaxWidth().sticker(Color.White, 25, 5)) {
-                Column {
-                    Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 16.dp)) {
-                        Title("You send", 17)
+                Column(verticalArrangement = Arrangement.spacedBy((-20).dp)) {
+                    Column(Modifier.fillMaxWidth().background(SwapperPalette.well, RoundedCornerShape(18.dp))
+                        .padding(start = 13.dp, end = 13.dp, top = 14.dp, bottom = 23.dp)) {
+                        Title("You send", 15)
                         AmountLine(model.input, pair.from, onPick = { open(Sheet.Send) },
                             edit = { model.edit(it) })
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             pair.from.presets.forEach { preset ->
-                                Box(Modifier.clickable(role = Role.Button) {
+                                val selected = model.amount == preset
+                                Box(Modifier.weight(1f).clickable(role = Role.Button) {
                                     focus.clearFocus()
                                     model.edit(preset, typing = false)
                                 }.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-                                    Text(preset, Modifier.sticker(if (model.amount == preset) Gold else Paper, 20, 1)
-                                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                                    Text(preset, Modifier.fillMaxWidth()
+                                        .background(if (selected) BrandGold else CardFill, RoundedCornerShape(10.dp))
+                                        .padding(vertical = 6.dp), textAlign = TextAlign.Center,
+                                        color = if (selected) BrandInk else Ink,
                                         fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                 }
                             }
                         }
                     }
-                    Box(Modifier.height(2.dp).fillMaxWidth().background(Ink))
-                    Column(Modifier.fillMaxWidth().background(Mint)
-                        .padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 18.dp)) {
-                        Title("You receive", 17)
+                    Box(Modifier.align(Alignment.CenterHorizontally).zIndex(1f)
+                        .size(48.dp).sticker(CardFill, 14, 1).clickable(role = Role.Button, onClickLabel = "Reverse pair") {
+                            focus.clearFocus()
+                            model.choose(SwapPair(pair.to, pair.from))
+                        }, contentAlignment = Alignment.Center) {
+                        Row(Modifier.semantics { contentDescription = "Reverse pair" },
+                            horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.rotate(-90f).size(20.dp))
+                            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.rotate(90f).size(20.dp))
+                        }
+                    }
+                    Column(Modifier.fillMaxWidth().background(SwapperPalette.receive, RoundedCornerShape(18.dp))
+                        .padding(start = 13.dp, end = 13.dp, top = 24.dp, bottom = 14.dp)) {
+                        Title("You receive", 15)
                         AmountLine(model.quote?.output.orEmpty(), pair.to, onPick = { open(Sheet.Receive) })
                         Text("Estimated after route costs", fontSize = 13.sp, color = Muted)
                     }
                 }
-                Box(Modifier.align(Alignment.CenterEnd).offset(x = (-28).dp, y = 10.dp)
-                    .size(50.dp).sticker(Pink, 25, 2).clickable(role = Role.Button, onClickLabel = "Reverse pair") {
-                        focus.clearFocus()
-                        model.choose(SwapPair(pair.to, pair.from))
-                    }, contentAlignment = Alignment.Center) {
-                    Row(Modifier.semantics { contentDescription = "Reverse pair" },
-                        horizontalArrangement = Arrangement.spacedBy((-5).dp)) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.rotate(-90f).size(21.dp))
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.rotate(90f).size(21.dp))
+                val quote = model.quote
+                // Keep the shortcuts below the review action stationary as the quote loads.
+                Column(Modifier.fillMaxWidth().heightIn(min = 115.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when {
+                        model.loading -> {
+                            Spacer(Modifier.fillMaxWidth().height(51.dp).background(SwapperPalette.well, RoundedCornerShape(12.dp)))
+                            Busy("Finding a route...")
+                        }
+                        model.error != null -> {
+                            Text(model.error.orEmpty(), color = Red)
+                            Action("Retry quote") { model.fetch() }
+                        }
+                        quote == null -> Text(if (model.input.isEmpty()) "Enter an amount to see a quote."
+                            else "Enter a positive amount with up to ${pair.from.decimals} decimal places.",
+                            color = if (model.input.isEmpty()) Muted else Red)
+                        else -> {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Route(quote, modifier = Modifier.weight(1f))
+                                IconButton(onClick = { model.fetch() }) { Icon(Icons.Default.Refresh, "Refresh quote") }
+                            }
+                            Action("Review best route") { focus.clearFocus(); model.fetch(optimal = true) }
+                        }
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = model::bookmark, modifier = Modifier.size(48.dp)
-                    .sticker(if (saved) Gold else Color.White, 24, 2)) {
-                    Icon(Icons.Default.Star, if (saved) "Unsave pair" else "Save pair", tint = if (saved) Ink else Muted)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(Mint)
+                    .clickable(role = Role.Button) { focus.clearFocus(); model.openSwappy() }
+                    .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+                    Image(painterResource(R.drawable.swappyhello), null, Modifier.size(34.dp))
+                    Title("Ask Swappy", 15)
                 }
-                TextButton(onClick = { open(Sheet.Saved) }) { Title("Saved pairs (${model.saved.size})", 16) }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { open(Sheet.Gas) }) { Title("Gas", 16) }
-                IconButton(onClick = { model.fetch() }, enabled = !model.loading && model.amount != null) {
-                    Icon(Icons.Default.Refresh, "Refresh quote")
-                }
-            }
-            val quote = model.quote
-            when {
-                model.loading -> Busy("Finding a route...")
-                model.error != null -> {
-                    Text(model.error.orEmpty(), color = Red)
-                    Action("Retry quote") { model.fetch() }
-                }
-                quote == null -> Text(if (model.input.isEmpty()) "Enter an amount to see a quote."
-                    else "Enter a positive amount with up to ${pair.from.decimals} decimal places.",
-                    color = if (model.input.isEmpty()) Muted else Red)
-                else -> {
-                    Route(quote)
-                    Action("Review best route", Aqua) { focus.clearFocus(); model.fetch(optimal = true) }
-                }
-            }
-            CoachButton("Perps  /  Swappy Autopilot", Mint, Modifier.fillMaxWidth()) {
-                focus.clearFocus()
-                model.openSwappy()
-                desk = model.showingSwappy
+                TextButton(modifier = Modifier.weight(1f).background(CardFill, RoundedCornerShape(14.dp))
+                    .border(1.dp, SwapperPalette.line, RoundedCornerShape(14.dp)), onClick = {
+                    focus.clearFocus()
+                    model.openSwappy()
+                    desk = model.showingSwappy
+                }) { Title("Perps", 15) }
             }
             OrdersShortcut(model) {
                 focus.clearFocus()
@@ -336,10 +361,12 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
             }
             Text("Rift estimates can change. Review an order before depositing.",
                 fontSize = 13.sp, lineHeight = 18.sp, color = Muted)
-            TextButton(onClick = { focus.clearFocus(); model.showingIntro = true },
-                enabled = !evm.pending && !evm.restoring && !model.connecting && model.privy?.progress == null) {
-                Icon(Icons.Default.Refresh, null)
-                Text("Replay intro", Modifier.padding(start = 8.dp), fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = { open(Sheet.Gas) }) { Title("Gas tracker", 14) }
+                TextButton(onClick = { focus.clearFocus(); model.showingIntro = true },
+                    enabled = !evm.pending && !evm.restoring && !model.connecting && model.privy?.progress == null) {
+                    Text("Replay intro", fontWeight = FontWeight.Bold)
+                }
             }
         }
     }
@@ -374,7 +401,7 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
                         val other = if (sending) pair.to else pair.from
                         Asset.entries.filter { it != other }.forEach { asset ->
                             Row(Modifier.fillMaxWidth().sticker(if (asset == (if (sending) pair.from else pair.to)) Mint
-                                else Color.White, 16).clickable(role = Role.Button) {
+                                else CardFill, 16).clickable(role = Role.Button) {
                                 model.choose(if (sending) SwapPair(asset, other) else SwapPair(other, asset))
                                 close()
                             }.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
@@ -404,7 +431,7 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
                         }
                         if (model.saved.isEmpty()) Text("Tap the star to save a pair. Amounts are never saved.")
                         model.saved.forEach { item ->
-                            Row(Modifier.fillMaxWidth().sticker(Color.White).clickable(role = Role.Button) {
+                            Row(Modifier.fillMaxWidth().sticker(CardFill).clickable(role = Role.Button) {
                                 model.choose(item)
                                 close()
                             }.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
@@ -449,17 +476,19 @@ private fun Swapper(model: SwapModel, sender: ActivityResultSender) {
 private fun AmountLine(value: String, asset: Asset, onPick: () -> Unit, edit: ((String) -> Unit)? = null) {
     val focus = LocalFocusManager.current
     val display = if (edit == null) shortEstimate(value) else value
-    Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+    Row(Modifier.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val style = TextStyle(fontSize = when {
             display.length > 9 -> 21.sp
             display.length > 6 -> 26.sp
             else -> 36.sp
-        }, fontWeight = FontWeight.Black, color = Ink)
+        }, fontFamily = Display, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp,
+            fontFeatureSettings = "tnum", color = Ink)
         if (edit != null) {
             BasicTextField(value, onValueChange = edit, modifier = Modifier.weight(1f)
                 .semantics { contentDescription = "Send amount in ${asset.ticker}" }, textStyle = style,
-                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                singleLine = true, cursorBrush = SolidColor(Ink),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
                 decorationBox = { field ->
                     Box(Modifier.heightIn(min = 52.dp), contentAlignment = Alignment.CenterStart) {
@@ -469,9 +498,10 @@ private fun AmountLine(value: String, asset: Asset, onPick: () -> Unit, edit: ((
                 })
         } else Text(display.ifEmpty { "--" }, Modifier.weight(1f).horizontalScroll(rememberScrollState())
             .semantics { contentDescription = value.ifEmpty { "No quote" } }, style = style, maxLines = 1)
-        Row(Modifier.sticker(Color.White, 18, 2).clickable(role = Role.Button, onClick = onPick)
-            .heightIn(min = 58.dp).padding(horizontal = 9.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.clip(RoundedCornerShape(15.dp)).background(CardFill)
+            .border(1.dp, SwapperPalette.line, RoundedCornerShape(15.dp)).clickable(role = Role.Button, onClick = onPick)
+            .heightIn(min = 56.dp).padding(horizontal = 7.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
             Token(asset)
             Column {
                 Title(asset.ticker, 18)
@@ -504,15 +534,16 @@ internal fun Busy(label: String) {
 }
 
 @Composable
-private fun Route(quote: Quote, reviewing: Boolean = false) {
+private fun Route(quote: Quote, modifier: Modifier = Modifier, reviewing: Boolean = false) {
     var expanded by remember(quote) { mutableStateOf(reviewing) }
-    Column(Modifier.fillMaxWidth().sticker(Color.White, 17).padding(horizontal = 13.dp, vertical = 5.dp)) {
+    Column(if (reviewing) modifier.fillMaxWidth().sticker(CardFill, 17).padding(horizontal = 13.dp, vertical = 5.dp)
+        else modifier) {
         Row(Modifier.fillMaxWidth().heightIn(min = 51.dp).clickable(role = Role.Button) { expanded = !expanded },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
                 quote.hops.take(3).forEach { VenueIcon(it.venue) }
             }
-            Title(if (expanded) "Hide route" else "Route details", 16, Modifier.weight(1f))
+            Title(if (expanded) "Hide route" else "Route details", 14, Modifier.weight(1f))
             Countdown(quote.expires)
             Icon(Icons.Default.ArrowDropDown, null, Modifier.rotate(if (expanded) 180f else 0f))
         }

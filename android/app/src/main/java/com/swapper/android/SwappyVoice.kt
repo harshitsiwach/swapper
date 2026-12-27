@@ -17,7 +17,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -32,13 +31,14 @@ import kotlinx.coroutines.delay
 internal fun VoiceButton(enabled: Boolean, open: () -> Unit) {
     IconButton(onClick = open, enabled = enabled, modifier = Modifier.size(44.dp).sticker(Pink, 22, 2)
         .semantics { contentDescription = "Voice input" }) {
+        val ink = Ink
         Canvas(Modifier.size(26.dp)) {
             val u = size.width / 26
-            drawLine(Ink, Offset(13*u, 5*u), Offset(13*u, 12*u), 8*u, StrokeCap.Round)
-            drawArc(Ink, 0f, 180f, false, Offset(5*u, 4*u), androidx.compose.ui.geometry.Size(16*u, 16*u),
+            drawLine(ink, Offset(13*u, 5*u), Offset(13*u, 12*u), 8*u, StrokeCap.Round)
+            drawArc(ink, 0f, 180f, false, Offset(5*u, 4*u), androidx.compose.ui.geometry.Size(16*u, 16*u),
                 style = androidx.compose.ui.graphics.drawscope.Stroke(2*u, cap = StrokeCap.Round))
-            drawLine(Ink, Offset(13*u, 20*u), Offset(13*u, 24*u), 2*u)
-            drawLine(Ink, Offset(9*u, 24*u), Offset(17*u, 24*u), 2*u, StrokeCap.Round)
+            drawLine(ink, Offset(13*u, 20*u), Offset(13*u, 24*u), 2*u)
+            drawLine(ink, Offset(9*u, 24*u), Offset(17*u, 24*u), 2*u, StrokeCap.Round)
         }
     }
 }
@@ -151,16 +151,17 @@ internal fun VoicePanel(replacing: Boolean, use: (String) -> Unit, close: () -> 
     if (voice.listening) {
         val wave by rememberInfiniteTransition(label = "Listening").animateFloat(0f, 1f,
             infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "Pulse")
+        val ink = Ink
         Canvas(Modifier.fillMaxWidth().height(32.dp)) {
             for (i in 0..10) {
                 val x = center.x + (i - 5) * 13.dp.toPx()
                 val h = (4 + (if (i % 2 == 0) wave else 1 - wave) * 10).dp.toPx()
-                drawLine(Ink, Offset(x, center.y - h), Offset(x, center.y + h), 6.dp.toPx(), StrokeCap.Round)
+                drawLine(ink, Offset(x, center.y - h), Offset(x, center.y + h), 6.dp.toPx(), StrokeCap.Round)
             }
         }
     }
     Text("Say a question or swap. Check the amount, token symbols and networks before submitting. Never dictate wallet secrets.")
-    if (voice.transcript.isNotEmpty()) Text(voice.transcript, Modifier.fillMaxWidth().sticker(Color.White).padding(16.dp))
+    if (voice.transcript.isNotEmpty()) Text(voice.transcript, Modifier.fillMaxWidth().sticker(CardFill).padding(16.dp))
     voice.error?.let { Text(it, color = Red) }
     if (voice.listening) Action("Stop listening", Pink, enabled = !voice.finishing, onClick = voice::finish)
     else {

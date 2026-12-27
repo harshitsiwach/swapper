@@ -21,7 +21,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
@@ -73,7 +72,7 @@ internal fun OrdersShortcut(model: SwapModel, open: () -> Unit) {
     val orders by model.book.orders.collectAsState()
     val active = orders.count { !it.order.status.terminal }
     val needsHelp = orders.any { it.order.status == OrderStatus.Underfunded || it.order.status == OrderStatus.Frozen }
-    val color = when { needsHelp -> Pink; active > 0 -> Gold; else -> Color.White }
+    val color = when { needsHelp -> Pink; active > 0 -> Gold; else -> CardFill }
     Row(Modifier.fillMaxWidth().sticker(color, 17, 2)
         .clickable(role = Role.Button, onClick = open).heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -157,7 +156,7 @@ internal fun OrderPanel(
         Column(Modifier.widthIn(max = 540.dp).fillMaxWidth().safeDrawingPadding().imePadding()
             .padding(start = 18.dp, end = 21.dp, top = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                IconButton(onClick = back, Modifier.sticker(Color.White, 24)) {
+                IconButton(onClick = back, Modifier.sticker(CardFill, 24)) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, if (selected == null) "Back to swap" else "All orders")
                 }
                 Title(if (selected == null) "Orders" else "Swap details", 28, Modifier.weight(1f))
@@ -172,7 +171,7 @@ internal fun OrderPanel(
                     verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     when {
                         !model.book.readable -> {
-                            Text(storageWarning, Modifier.sticker(Color.White).padding(16.dp), color = Red)
+                            Text(storageWarning, Modifier.sticker(CardFill).padding(16.dp), color = Red)
                             SupportLink()
                         }
                         selected == null -> OrderHistory(orders, model)
@@ -202,7 +201,7 @@ private fun OrderHistory(orders: List<TrackedOrder>, model: SwapModel) {
     } else {
         Title("On this device", 20)
         orders.forEach { item ->
-            Column(Modifier.fillMaxWidth().sticker(Color.White).clickable(role = Role.Button) { model.openOrders(item.id) }
+            Column(Modifier.fillMaxWidth().sticker(CardFill).clickable(role = Role.Button) { model.openOrders(item.id) }
                 .padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Token(item.from)
@@ -253,7 +252,7 @@ private fun RecoverOrder(model: SwapModel) {
             } finally { busy = false }
         }
     }
-    Column(Modifier.fillMaxWidth().sticker(Color.White, 22, 4).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth().sticker(CardFill, 22, 4).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Title("Recover a swap", 22)
         Text("Look up a Rift order ID or deposit transaction. New swaps are for tracking only.")
         OutlinedTextField(input, { input = it.take(128); message = null }, Modifier.fillMaxWidth(),
@@ -293,7 +292,7 @@ private fun OrderDetail(
     val (status, guidance) = item.progress(now)
     val issue = model.statusErrors[item.id]
     val success = order.status == OrderStatus.Delivered
-    Column(Modifier.fillMaxWidth().sticker(Color.White, 22, 4).padding(16.dp),
+    Column(Modifier.fillMaxWidth().sticker(CardFill, 22, 4).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Image(painterResource(if (success) R.drawable.swappyready else R.drawable.swappythink), null, Modifier.size(62.dp))
@@ -325,7 +324,7 @@ private fun OrderDetail(
         Text("Leaving this screen doesn't cancel the request. Never approve it twice.")
     } else {
         if (stage is DepositStage.Notice && stage.id == item.id && order.status == OrderStatus.Awaiting) {
-            Text(stage.message, Modifier.fillMaxWidth().sticker(Color.White).padding(14.dp),
+            Text(stage.message, Modifier.fillMaxWidth().sticker(CardFill).padding(14.dp),
                 color = if (stage.warning) Red else Ink)
         }
         if (item.canPay(now) && item.from.chain != FeeChain.Bitcoin) {
@@ -342,7 +341,7 @@ private fun OrderDetail(
             ExternalDeposit(item, model.book, issue == null)
         }
     }
-    Column(Modifier.fillMaxWidth().sticker(Color.White).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth().sticker(CardFill).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Title("Swap receipt", 21)
         OrderField("Rift order ID", item.id, copy = true)
         OrderField("Recipient on ${item.to.network}", order.recipient)

@@ -29,6 +29,20 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:allowBackup="false" android:fullBackupContent="false" android:usesCleartextTraffic="false"
         android:theme="@style/Swapper">
+        <receiver android:name=".MarketWidget" android:exported="false" android:label="@string/market_widget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/market_widget" />
+        </receiver>
+        <receiver android:name=".OrderWidget" android:exported="false" android:label="@string/order_widget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/order_widget" />
+        </receiver>
+        <activity android:name=".WidgetActivity" android:exported="false" android:excludeFromRecents="true"
+            android:taskAffinity="${applicationId}.widgets" android:launchMode="singleTop" />
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

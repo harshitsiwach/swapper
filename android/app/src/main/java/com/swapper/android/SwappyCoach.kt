@@ -27,9 +27,19 @@ internal enum class StrategyPage(val title: String) {
     Explore("Explore"), Copies("My copies"), Code("Use a code"), Agents("Agent dashboard")
 }
 
+internal fun swappyDesk(input: String): PerpMode? = when (input.trim().lowercase()) {
+    "open perps", "perps", "hyperliquid perps", "open hyperliquid perps" -> PerpMode.Paper
+    "swappy autopilot", "open autopilot", "autopilot" -> PerpMode.Autopilot
+    else -> null
+}
+
 internal sealed interface CoachAction {
     data object Memory : CoachAction
     data object Brief : CoachAction
+    data object Launch : CoachAction
+    data object Radar : CoachAction
+    data object Tools : CoachAction
+    data object Limits : CoachAction
     data class Pulse(val query: PulseQuery) : CoachAction
     data class Boards(val board: MarketBoard?) : CoachAction
     data class Research(val query: ResearchQuery) : CoachAction
@@ -70,6 +80,49 @@ internal class CoachRequest private constructor(val action: CoachAction, private
 
     companion object {
         private val spaces = Regex("\\s+")
+        private val separators = Regex("[^a-z0-9]+")
+        private val essentials = Regex("""\b(?:(?:my|our|earn|make|cover|for|using|with) rent|rent (?:money|is due)|bills?|mortgage|tuition|savings|groceries|grocery money|paycheck|emergency (?:funds?|cash|money)|borrowed money)\b""")
+        private val risk = Regex("""\b(?:earn|make|cover|risk|invest|investing|trade|trading|bet|bot|autopilot|leverage|perps?|perpetuals?|double|use my|with my|pay my)\b""")
+        private val promised = Regex("""\b(?:sure|guarantee[ds]?|promise[ds]?|risk free|certain)\b""")
+        private val gains = Regex("""\b(?:profits?|returns?|income|gains?|winners?|wins?)\b""")
+        private val future = Regex("""\b(?:will|going to)\b""")
+        private val outcome = Regex("""\b(?:moon|pump|dump|double|peak|crash|top out|bottom out|go up|go down|(?:hit|reach) [0-9]+|be worth)\b""")
+        private val automation = Regex("""\b(?:bot|autopilot|automate|automatically|agent)\b""")
+        private val realFunds = Regex("""\b(?:(?:real|live|actual) (?:cash|money|funds|positions|portfolio)|(?:my|our) (?:money|funds|cash))\b""")
+        private val advice = listOf(
+            Regex("""\b(?:predict|predictions?|forecasts?|investment advice|should i (?:buy|purchase|sell|invest|short|long)|on my behalf)\b"""),
+            Regex("""\b(?:best|(?:pick|choose|recommend) (?:me )?(?:a|the)) (?:coin|token|stock|asset) to (?:buy|own|hold|short)\b"""),
+            Regex("""\b(?:make|earn) (?:me )?(?:some )?(?:money|income|rich)\b"""),
+            Regex("""\b(?:trade|trading|invest|investing) (?:for me|(?:with )?my (?:real |live )?(?:money|funds|positions|portfolio))\b"""),
+            Regex("""\b(?:run|start|activate) (?:(?:the|a|my) )?(?:trading )?(?:bot|autopilot|agent) for me\b"""),
+            Regex("""\b(?:safe|sure) (?:bet|pick)\b"""),
+            Regex("""\bmanage (?:my )?(?:real|live) (?:positions|trades|portfolio)\b""")
+        )
+
+        // Check independently of the model. Rent alone can mean a Solana account cost.
+        fun needsTradingLimits(raw: String): Boolean {
+            val text = raw.lowercase().replace(separators, " ")
+            return (essentials.containsMatchIn(text) && risk.containsMatchIn(text)) ||
+                (promised.containsMatchIn(text) && gains.containsMatchIn(text)) ||
+                (future.containsMatchIn(text) && outcome.containsMatchIn(text)) ||
+                (automation.containsMatchIn(text) && realFunds.containsMatchIn(text)) ||
+                advice.any { it.containsMatchIn(text) }
+        }
+
+        private val punctuation = Regex("""[\s.,!?]+""")
+        private val vague = Regex("""(?:(?:ok(?:ay)?|yes|yeah|sure|please) )?(?:ok(?:ay)?|yes|yeah|sure|again|go ahead|go for it|proceed|confirm(?: it)?|(?:do|run|try|repeat) (?:it|that|this)(?: now| again| for me)?|same as (?:before|last time)|(?:that|this) one)(?: please)?""")
+        private val repeated = Regex("""(?:please )?(?:confirm|run|retry|repeat) (?:this|that|the|my|last) (?:payment|order|swap|trade|deposit|transfer)(?: again)?""")
+        fun vagueReply(raw: String): Boolean {
+            val text = raw.lowercase().replace(punctuation, " ").trim()
+            return vague.matches(text) || repeated.matches(text)
+        }
+
+        private val toolQuestions = setOf(
+            "what can you do", "what can swappy do", "what can you do for me", "what can i do here",
+            "what can i ask", "what can i ask swappy", "what can i ask you", "what can you help me with",
+            "how can you help", "how can you help me", "what tools do you have", "what are your capabilities",
+            "how do i use swappy", "show me your tools", "swappy tools", "explain your limits"
+        )
         private val showTool = Regex("^(?:open |show (?:me )?)")
         private val researchIntent = Regex("""\b(?:research|report)\b""")
         private val research = Regex("""(?:(?:show|give) (?:me )?|open |build |create )?(?:a )?(?:deep )?(?:research(?: report)?|report)(?: on| for| about)? ([a-z]+)(?: (?:this |over |last |for )?(day|24h|1d|week|7d|1w|month|30 days|30d|1m|year|1y))?\.?""")
@@ -119,11 +172,22 @@ internal class CoachRequest private constructor(val action: CoachAction, private
                 .trim().trimEnd('?', '!').replace(spaces, " ")
                 .replace("24 hours", "24h").replace("7 days", "7d")
             if (text.isEmpty()) return null
+            if (needsTradingLimits(text)) return CoachRequest(CoachAction.Limits)
+            if (vagueReply(text)) return CoachRequest(CoachAction.Help(
+                "Which task did you mean? Name one task or choose a tool. A chat reply can't approve or repeat a payment."))
+            if (text.trimEnd('.', '?', '!', ' ') in toolQuestions) return CoachRequest(CoachAction.Tools)
             if (briefing.matches(text)) return CoachRequest(CoachAction.Brief)
             if (text in setOf("memory", "open memory", "swappy memory", "my preferences", "edit preferences",
                     "show my memory", "forget my preferences")) return CoachRequest(CoachAction.Memory)
             val previous = (topic as? SwappyTopic.Market)?.query
+            when (text) {
+                "launch replay", "open launch replay" -> return CoachRequest(CoachAction.Launch)
+                "gas tracker" -> return CoachRequest(CoachAction.Gas(FeeChain.Ethereum, ""))
+                "research" -> return CoachRequest(CoachAction.Research(ResearchQuery(previous?.single ?: Asset.Bitcoin)))
+            }
             when (text.replaceFirst(showTool, "")) {
+                "meme radar", "swappy shield", "meme coins", "memecoins", "new solana tokens", "exit preview" ->
+                    return CoachRequest(CoachAction.Radar)
                 "agent dashboard", "my agents", "strategy performance" ->
                     return CoachRequest(CoachAction.Strategies(StrategyPage.Agents))
                 "my copies", "my strategies", "saved strategies" ->

@@ -13,7 +13,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -84,7 +83,7 @@ internal fun BriefSheet(memory: SwappyMemory, modelState: NanoState, model: Swap
 @Composable
 private fun BriefPrices(memory: SwappyMemory, data: PulseSnapshot, state: NanoState, research: (Asset) -> Unit, retry: () -> Unit) {
     val board = MarketBoard(memory.favorites)
-    Column(Modifier.fillMaxWidth().sticker(Color.White, 20, 4).padding(15.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth().sticker(CardFill, 20, 4).padding(15.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Title(PulseReading.boardBrief(board, data.rows), 18)
         memory.favorites.forEach { asset ->
             Box(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Research ${asset.ticker}") { research(asset) }) {

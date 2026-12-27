@@ -128,7 +128,7 @@ internal fun StrategyLabPanel(initial: LabQuery, preview: ((PracticeStrategy) ->
             return@let
         }
         val label = if (moving) "SMA ${rule.fast}/${rule.slow}" else "Four buys"
-        Column(Modifier.fillMaxWidth().sticker(Color.White, 22, 4).padding(14.dp),
+        Column(Modifier.fillMaxWidth().sticker(CardFill, 22, 4).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 Score("Buy once", result.once, result.start, Gold, Modifier.weight(1f))
@@ -160,7 +160,7 @@ internal fun StrategyLabPanel(initial: LabQuery, preview: ((PracticeStrategy) ->
 internal fun CoachMarketPicker(selected: Asset, excluding: Asset? = null, choose: (Asset) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        Row(Modifier.sticker(Color.White, 16, 2).clickable(role = Role.Button) { expanded = true }
+        Row(Modifier.sticker(CardFill, 16, 2).clickable(role = Role.Button) { expanded = true }
             .heightIn(min = 50.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Image(painterResource(selected.icon), null, Modifier.size(26.dp))
@@ -219,6 +219,7 @@ internal fun Score(name: String, run: LabRun, start: BigInteger, fill: Color, mo
 
 @Composable
 internal fun EquityChart(points: List<MarketPoint>, start: BigInteger, once: LabRun, other: LabRun, showBuys: Boolean) {
+    val palette = SwapperPalette
     Canvas(Modifier.fillMaxWidth().height(122.dp)) {
         val values = once.curve + other.curve + start
         val high = values.max()
@@ -231,19 +232,19 @@ internal fun EquityChart(points: List<MarketPoint>, start: BigInteger, once: Lab
             val y = ((high - value).toDouble() / range).toFloat()
             return Offset(gap + x * (size.width - 2 * gap), gap + y * (size.height - 2 * gap))
         }
-        drawLine(Muted, point(0, start), point(points.lastIndex, start),
+        drawLine(palette.muted, point(0, start), point(points.lastIndex, start),
             strokeWidth = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 5.dp.toPx())))
-        for ((run, fill) in listOf(once to Gold, other to Aqua)) {
+        for ((run, fill) in listOf(once to BrandGold, other to Color(0xff63e8d1))) {
             val path = Path()
             run.curve.forEachIndexed { i, value ->
                 val p = point(i, value)
                 if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
             }
-            drawPath(path, Ink, style = Stroke(4.5.dp.toPx(), join = StrokeJoin.Round))
+            drawPath(path, palette.ink, style = Stroke(4.5.dp.toPx(), join = StrokeJoin.Round))
             drawPath(path, fill, style = Stroke(2.2.dp.toPx(), join = StrokeJoin.Round))
             if (showBuys && run.entries.size > 1) run.entries.forEach { i ->
                 val p = point(i, run.curve[i])
-                drawCircle(Ink, 6.dp.toPx(), p)
+                drawCircle(palette.ink, 6.dp.toPx(), p)
                 drawCircle(fill, 4.dp.toPx(), p)
             }
         }

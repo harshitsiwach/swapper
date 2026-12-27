@@ -13,7 +13,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
@@ -135,7 +134,7 @@ private fun SaveReport(report: ResearchReport) {
 
 @Composable
 private fun Evidence(fact: ResearchReport.Fact, index: Int, market: PulseReading?) {
-    Column(Modifier.fillMaxWidth().sticker(Color.White, 20, 4).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().sticker(CardFill, 20, 4).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("${index + 1}", Modifier.sticker(Aqua, 12, 1).padding(horizontal = 9.dp, vertical = 3.dp),
                 fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)

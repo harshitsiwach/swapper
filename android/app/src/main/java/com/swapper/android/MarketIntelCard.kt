@@ -64,7 +64,7 @@ internal fun MarketIntelCard(section: BoardSection, assets: List<Asset>, attempt
         BoardSection.News -> Lime to Icons.Default.DateRange
         BoardSection.Ecosystem -> Mint to Icons.Default.Lock
     }
-    Column(Modifier.fillMaxWidth().sticker(if (section == BoardSection.Sentiment) Gold else Color.White, 22, 4)
+    Column(Modifier.fillMaxWidth().sticker(if (section == BoardSection.Sentiment) Gold else CardFill, 22, 4)
         .padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, Modifier.size(34.dp).sticker(accent, 11, 2).padding(6.dp))
@@ -108,15 +108,16 @@ private fun Sentiment(value: BitcoinMood) {
         Spacer(Modifier.weight(1f))
         Title(value.label, 19)
     }
+    val ink = Ink
     Canvas(Modifier.fillMaxWidth().height(20.dp)) {
         val radius = size.height / 2
         val start = center.copy(x = radius)
         val end = center.copy(x = size.width - radius)
-        drawLine(Ink, start, end, 16.dp.toPx(), cap = StrokeCap.Round)
-        drawLine(Brush.horizontalGradient(listOf(Pink, Color.White, Lime)), start, end, 12.dp.toPx(),
+        drawLine(ink, start, end, 16.dp.toPx(), cap = StrokeCap.Round)
+        drawLine(Brush.horizontalGradient(listOf(BrandPink, Color.White, Color(0xffbaf25a))), start, end, 12.dp.toPx(),
             cap = StrokeCap.Round)
         val mark = start.copy(x = start.x + (end.x - start.x) * value.score / 100f)
-        drawCircle(Ink, radius, mark)
+        drawCircle(ink, radius, mark)
         drawCircle(Color.White, radius - 3.dp.toPx(), mark)
     }
     value.previous?.let { Text("Previous day: $it/100", fontSize = 15.sp, fontWeight = FontWeight.Bold) }

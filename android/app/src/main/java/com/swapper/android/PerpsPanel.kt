@@ -55,7 +55,7 @@ private val observedAt = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId
 internal fun perpStamp(time: Long) = observedAt.format(Instant.ofEpochMilli(time))
 
 @Composable
-internal fun PerpCard(color: Color = Color.White, content: @Composable ColumnScope.() -> Unit) {
+internal fun PerpCard(color: Color = CardFill, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().sticker(color, 22, 4).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
 }
@@ -81,7 +81,7 @@ internal fun PerpModal(title: String, close: () -> Unit, content: @Composable Co
                 IconButton(onClick = close) { Icon(Icons.Default.Close, "Cancel review") }
             }
             content()
-            CoachButton("Go back", Color.White, Modifier.fillMaxWidth(), onClick = close)
+            CoachButton("Go back", CardFill, Modifier.fillMaxWidth(), onClick = close)
         }
     }
 }
@@ -323,19 +323,20 @@ private fun PerpChart(feed: PerpFeed, net: PerpNet, coin: String, retry: Int) {
         val low = rows.minOf { it.low }
         val span = (high - low).takeIf { it.signum() > 0 } ?: BigDecimal.ONE
         val summary = "${rows.size} ${interval.label} candles. High ${high.price()}, low ${low.price()}, last ${rows.last().close.price()}."
+        val palette = SwapperPalette
         Canvas(chart.semantics { contentDescription = summary }.padding(6.dp)) {
             val step = size.width / rows.size
             fun y(price: BigDecimal) = size.height * (high - price).divide(span, 8, RoundingMode.HALF_UP).toFloat()
             for (i in 1..3) {
                 val y = size.height * i / 4
-                drawLine(Muted.copy(alpha = .24f), Offset(0f, y), Offset(size.width, y))
+                drawLine(palette.muted.copy(alpha = .24f), Offset(0f, y), Offset(size.width, y))
             }
             rows.forEachIndexed { i, bar ->
                 val x = step * (i + .5f)
                 val top = y(maxOf(bar.open, bar.close))
                 val bottom = y(minOf(bar.open, bar.close))
-                drawLine(Ink, Offset(x, y(bar.high)), Offset(x, y(bar.low)), 1.dp.toPx())
-                drawRect(if (bar.close >= bar.open) Ink else Red, Offset(x - step * .34f, top),
+                drawLine(palette.ink, Offset(x, y(bar.high)), Offset(x, y(bar.low)), 1.dp.toPx())
+                drawRect(if (bar.close >= bar.open) palette.ink else palette.red, Offset(x - step * .34f, top),
                     Size(step * .68f, maxOf(bottom - top, 1.5.dp.toPx())))
             }
         }

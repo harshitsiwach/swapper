@@ -79,6 +79,76 @@ class OrderFlowTest {
     }
     private val flow = DepositFlow(book, { PaymentAccount(it.from.chain, owner, "test-only") }, { rpc })
 
+    @Test fun intelligenceSuggestionRequiresAnotherTapAndCannotApplyADraft() {
+        val app = ApplicationProvider.getApplicationContext<SwapperApplication>()
+        var quotes = 0
+        ui.setContent {
+            val model: SwapModel = viewModel {
+                SwapModel(app, book) { _, _, _ -> quotes++; quote }.also { it.openSwappy() }
+            }
+            SwapperTheme(dark = true) { SwappyPanel(model, close = {}, apply = { fail("Unexpected draft") }) }
+        }
+        val initial = ui.runOnIdle { quotes }
+        val input = ui.onNodeWithContentDescription("Swap or question")
+        input.performTextInput("Earn rent for me with a bot")
+        tap("Ask Swappy")
+        await("Swappy's limits")
+        ui.onNodeWithText("Use \"Swappy Autopilot\"").assertDoesNotExist()
+        ui.onNodeWithText("Use a swap example").assertDoesNotExist()
+        tap("Edit request")
+        input.assertTextEquals("Earn rent for me with a bot")
+        input.performTextReplacement("Run that order again")
+        tap("Ask Swappy")
+        await("One more detail")
+        ui.onNodeWithText("Use a swap example").assertDoesNotExist()
+        ui.onNodeWithText("Get live quote").assertDoesNotExist()
+        tap("Browse Swappy tools")
+        await("Editable commands (19)")
+        ui.onNode(hasText("Agent dashboard") and hasStateDescription("Collapsed")).performScrollTo().performClick()
+        tap("Use \"Agent dashboard\"")
+        input.assertTextEquals("Agent dashboard")
+        ui.onNodeWithText("Get live quote").assertDoesNotExist()
+        input.performTextReplacement("Show me how liquidity can disappear")
+        tap("Ask Swappy")
+        tap("Use \"Launch replay\"")
+        input.assertTextEquals("Launch replay")
+        ui.onNodeWithText("Yes, by 50% or more").assertDoesNotExist()
+        tap("Ask Swappy")
+        await("Case 1 / 10")
+        ui.onNodeWithText("89%").assertDoesNotExist()
+        tap("Yes, by 50% or more")
+        await("89%")
+        tap("Next launch")
+        await("Case 2 / 10")
+        ui.onNodeWithText("89%").assertDoesNotExist()
+        ui.onNodeWithText("Create order").assertDoesNotExist()
+        ui.onNodeWithText("Get live quote").assertDoesNotExist()
+        ui.runOnIdle {
+            assertEquals(initial, quotes)
+            assertEquals(0, creates + checks + handoffs)
+            assertTrue(book.orders.value.isEmpty())
+        }
+    }
+
+    @Test fun widgetCanOnlyCheckSavedStatusWithNoPaymentOrSigningActions() {
+        runBlocking {
+            val reference = requireNotNull(OrderReference.parse(server.id))
+            book.recover(reference, server)
+        }
+        var updates = 0
+        ui.setContent { SwapperTheme(dark = true) { Column { StatusDetail(book, close = {}) { updates++ } } } }
+        ui.onNodeWithText("Not yet confirmed").assertExists()
+        ui.onNodeWithText("Check status").performClick()
+        ui.waitUntil(3_000) { updates == 1 }
+        ui.onNodeWithText("Create order").assertDoesNotExist()
+        ui.onNodeWithText(deposit).assertDoesNotExist()
+        ui.onNodeWithText(recipient).assertDoesNotExist()
+        assertEquals(1, checks)
+        assertEquals(0, creates)
+        assertEquals(0, handoffs)
+        assertEquals(PaymentState.TrackingOnly, book.orders.value.single().state)
+    }
+
     private fun launch(recover: Boolean = false) {
         val app = ApplicationProvider.getApplicationContext<SwapperApplication>()
         ui.setContent {
