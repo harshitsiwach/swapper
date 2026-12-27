@@ -140,7 +140,7 @@ struct BoardChoices: View {
                 }.accessibilityAddTraits(index == selected ? .isSelected : [])
                     .accessibilityIdentifier("board-\(labels[index])")
             }
-        }.padding(3).brutalCard(fill: .white, radius: 26, shadow: 2)
+        }.padding(3).brutalCard(fill: Palette.surface, radius: 26, shadow: 2)
     }
 }
 
@@ -175,7 +175,7 @@ private struct BoardPrices: View {
                     Sticker(text: engine == "Local commands" ? "SWAPPY'S READ" : engine.uppercased(), fill: Palette.pink)
                     if let snapshot {
                         Text(PulseReading.boardBrief(board, readings: snapshot.rows))
-                            .font(.system(.headline, design: .rounded)).fixedSize(horizontal: false, vertical: true)
+                            .font(.manrope(17, bold: true)).fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("board-brief")
                     } else {
                         Text("Checking Coinbase prices...").font(.headline)
@@ -197,7 +197,7 @@ private struct BoardPrices: View {
                     Divider()
                     market(asset, snapshot?.rows.first { $0.asset == asset })
                 }
-            }.brutalCard(fill: .white, radius: 22, shadow: 4)
+            }.brutalCard(fill: Palette.surface, radius: 22, shadow: 4)
             if let snapshot {
                 if snapshot.rows.count < board.assets.count {
                     Button("Retry missing prices") { retry += 1 }.buttonStyle(.brutal(fill: Palette.pink))
@@ -291,7 +291,7 @@ private struct BoardEditor: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Board name").font(.display(19))
                     TextField("Board name", text: $name).autocorrectionDisabled().submitLabel(.done)
-                        .padding(14).brutalCard(fill: .white, radius: 14, shadow: 2).accessibilityIdentifier("board-name")
+                        .padding(14).brutalCard(fill: Palette.surface, radius: 14, shadow: 2).accessibilityIdentifier("board-name")
                     if let issue { Text(issue).font(.footnote).foregroundStyle(Palette.danger) }
                     Text("Markets").font(.display(19))
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 12) {
@@ -307,7 +307,7 @@ private struct BoardEditor: View {
                                     Text(asset.ticker).font(.display(15)).lineLimit(1).minimumScaleFactor(0.8)
                                     if on { Image(systemName: "checkmark").font(.caption.bold()) }
                                 }.frame(maxWidth: .infinity, minHeight: 48)
-                                    .brutalCard(fill: on ? Palette.lime : .white, radius: 14, shadow: 2)
+                                    .brutalCard(fill: on ? Palette.lime : Palette.surface, radius: 14, shadow: 2)
                             }.accessibilityIdentifier("board-select-\(asset.ticker)").accessibilityAddTraits(on ? .isSelected : [])
                         }
                     }
@@ -335,7 +335,7 @@ private struct BoardEditor: View {
                             Divider()
                         }
                         Toggle("Show intel first", isOn: $draft.intelFirst).frame(minHeight: 52).disabled(draft.sections.isEmpty)
-                    }.padding(.horizontal, 14).padding(.vertical, 5).brutalCard(fill: .white, radius: 18, shadow: 3)
+                    }.padding(.horizontal, 14).padding(.vertical, 5).brutalCard(fill: Palette.surface, radius: 18, shadow: 3)
                     Text("Saved on this device, without the request or market data.").font(.footnote).foregroundStyle(Palette.muted)
                     if failed { Text("Boards changed. Close and reopen Swappy Boards to reload them.").foregroundStyle(Palette.danger) }
                     if original != nil {

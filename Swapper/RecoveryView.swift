@@ -38,7 +38,7 @@ struct RecoveryView: View {
                             matches = []
                             search = query
                         }.disabled(reference.isEmpty).accessibilityIdentifier("find-swap")
-                    }.padding(18).brutalCard(fill: .white)
+                    }.padding(18).brutalCard(fill: Palette.surface)
                     if matches.isEmpty {
                         Label("Use the latest Bitcoin txid after a fee bump. Solana signatures are case-sensitive.", systemImage: "info.circle")
                             .font(.footnote.weight(.medium))
@@ -91,7 +91,7 @@ struct RecoveryView: View {
                     if !store.addOrder(order) { message = "Couldn't add this order. Check Activity for an existing quote and check device storage." }
                 }
             }
-        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).brutalCard(fill: saved ? Palette.mint : .white)
+        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).brutalCard(fill: saved ? Palette.mint : Palette.surface)
     }
 }
 
@@ -131,6 +131,6 @@ struct SupportView: View {
             Text(details).font(.subheadline).padding(.bottom, 14)
         } label: {
             Text(title).font(.headline).frame(minHeight: 48)
-        }.padding(.horizontal, 14).brutalCard(fill: .white, radius: 14, shadow: 3)
+        }.padding(.horizontal, 14).brutalCard(fill: Palette.surface, radius: 14, shadow: 3)
     }
 }

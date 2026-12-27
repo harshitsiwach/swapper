@@ -95,6 +95,20 @@ final class OrderFlowTests: XCTestCase {
         var order = try await vm.createOrder(reviewedID: quoteID, toAddress: recipient, refundAddress: nil)
         let url = try XCTUnwrap(URL(string: "swapper-ios://activity/\(order.id)"))
         XCTAssertEqual(LiveSwap.destination(url), order.id)
+        let attributes = LiveSwap.attributes(order, from: try XCTUnwrap(vm.fromAsset), to: try XCTUnwrap(vm.toAsset))
+        XCTAssertEqual(attributes.url, url)
+        for suffix in ["/", "?approve=true", "#pay", "/deposit"] {
+            XCTAssertNil(LiveSwap.destination(try XCTUnwrap(URL(string: url.absoluteString + suffix))))
+        }
+        let custom = Asset(id: "private", chain: recipient, riftSymbol: "private", ticker: deposit,
+                           name: "private", kind: .token, decimals: nil, address: recipient, custom: true)
+        let safe = LiveSwap.attributes(order, from: custom, to: try XCTUnwrap(vm.toAsset))
+        XCTAssertEqual(safe.pair, "Custom → USDC")
+        XCTAssertEqual(safe.route, "Custom → Base")
+        let payload = String(decoding: try JSONEncoder().encode(safe), as: UTF8.self)
+        for privateText in [recipient, deposit, orderID, quoteID, "private"] {
+            XCTAssertFalse(payload.contains(privateText))
+        }
         XCTAssertNil(LiveSwap.destination(URL(string: "swapper-ios://phantom/\(order.id)")!))
         XCTAssertNil(LiveSwap.destination(URL(string: "swapper-ios://activity/not-an-id")!))
         let time = Date()
@@ -107,13 +121,39 @@ final class OrderFlowTests: XCTestCase {
         XCTAssertEqual(Set(object.keys), ["status", "checkedAt"])
         order.walletPending = true
         XCTAssertEqual(LiveSwap.content(order).state.title, "Confirming deposit")
+        XCTAssertEqual(LiveSwap.content(order, now: time).staleDate, waiting.staleDate)
         order.status = "executing"
-        XCTAssertEqual(LiveSwap.content(order).state.stage, 3)
+        let executing = LiveSwap.content(order, now: time)
+        XCTAssertEqual(executing.staleDate, time.addingTimeInterval(90))
+        XCTAssertEqual(executing.state.stage, 3)
+        let glance = SwapGlance(state: executing.state, stale: false)
+        let stale = SwapGlance(state: executing.state, stale: true)
+        XCTAssertEqual(glance.compact, "Swap")
+        XCTAssertEqual(stale.title, "Open Swapper for the latest status")
+        XCTAssertEqual(stale.compact, "Open")
+        XCTAssertEqual(stale.stage, 0)
         for state in ["delivered", "expired", "underfunded", "frozen", "refunded"] {
             order.status = state
             XCTAssertNil(LiveSwap.content(order).staleDate)
             XCTAssertEqual(LiveSwap.content(order).state.stage == 4, state == "delivered")
         }
+        let sample = VStack(spacing: 16) {
+            LiveTile(attributes: attributes, glance: glance).padding(16)
+                .background(Palette.black, in: RoundedRectangle(cornerRadius: 24))
+            LiveTile(attributes: attributes, glance: stale).padding(16)
+                .background(Palette.black, in: RoundedRectangle(cornerRadius: 24))
+            HStack(spacing: 14) {
+                ForEach(["awaiting_deposit", "pending", "funded", "executing", "delivered", "frozen"], id: \.self) { status in
+                    SwapIndicator(glance: SwapGlance(state: .init(status: status, checkedAt: time), stale: false))
+                }
+            }.padding(10).background(Color.black, in: Capsule())
+        }.frame(width: 342).padding(14).background(Palette.cream)
+        let renderer = ImageRenderer(content: sample)
+        renderer.scale = 3
+        let capture = XCTAttachment(image: try XCTUnwrap(renderer.uiImage))
+        capture.name = "Live Activity previews"
+        capture.lifetime = .keepAlways
+        add(capture)
     }
 
     func testReceiptOnlyUsesPublicPairAndConfirmedDelivery() async throws {

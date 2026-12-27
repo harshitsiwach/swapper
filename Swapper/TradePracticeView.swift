@@ -70,7 +70,7 @@ struct TradePracticeView: View {
                             Text(pnl).font(.mono(22)).accessibilityIdentifier("practice-pnl")
                         }.padding(12).brutalCard(fill: trade.netCents < 0 ? Palette.pink : Palette.mint, radius: 14, shadow: 2)
                         Text("Break-even: about +\(trade.breakEven) before exit costs.").font(.caption.weight(.medium))
-                    }.padding(16).brutalCard(fill: .white, radius: 22, shadow: 4)
+                    }.padding(16).brutalCard(fill: Palette.surface, radius: 22, shadow: 4)
                     VStack(alignment: .leading, spacing: 12) {
                         Text("CHECK \(step + 1)/3 · \(engine)").font(.mono(12))
                         Text(lesson.question).font(.display(19)).fixedSize(horizontal: false, vertical: true)
@@ -78,7 +78,7 @@ struct TradePracticeView: View {
                             ForEach(lesson.options.indices, id: \.self) { index in
                                 Button { chosen = index } label: {
                                     Text(lesson.options[index]).frame(maxWidth: .infinity)
-                                }.buttonStyle(.brutal(fill: chosen != index ? .white : index == lesson.correct ? Palette.lime : Palette.pink))
+                                }.buttonStyle(.brutal(fill: chosen != index ? Palette.surface : index == lesson.correct ? Palette.lime : Palette.pink))
                                     .accessibilityAddTraits(chosen == index ? .isSelected : [])
                                     .accessibilityIdentifier("practice-choice-\(index)")
                             }

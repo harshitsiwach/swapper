@@ -31,7 +31,7 @@ final class SwapViewModel: ObservableObject {
     @Published var reviewing = false {
         didSet { if reviewing { pollSequence.removeAll() } }
     }
-    var exploring: Bool { showingSwappy || showingPerps || showingAgents }
+    var exploring: Bool { showingSwappy || showingRadar || showingPerps || showingAgents }
     var foregroundReadsPaused: Bool { exploring || reviewing }
     @Published var showingAgents = false {
         didSet { if showingAgents { pauseReads() } }
@@ -41,6 +41,16 @@ final class SwapViewModel: ObservableObject {
     }
     @Published var showingSwappy = false {
         didSet { if showingSwappy { pauseReads() } }
+    }
+    @Published var showingRadar = false {
+        didSet { if showingRadar { pauseReads() } }
+    }
+
+    func openPractice(_ shortcut: PracticeShortcut) {
+        switch shortcut {
+        case .agents: showingAgents = true
+        case .perps: showingPerps = true
+        }
     }
 
     private func pauseReads() {

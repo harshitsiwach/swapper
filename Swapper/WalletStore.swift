@@ -146,9 +146,12 @@ final class WalletStore: ObservableObject {
 
     convenience init() {
         self.init(relay: WalletConnectBridge(), privy: PrivyWallet.shared)
-        if canOpenPrivy, preferences.bool(forKey: restoreKey) {
-            Task { await self.performPrivy(.restore) }
-        }
+    }
+
+    // A cold start from a market or practice widget isn't a request to sign in.
+    func restoreSavedPrivy() async {
+        guard canOpenPrivy, !busy, privyAccounts == nil, preferences.bool(forKey: restoreKey) else { return }
+        await performPrivy(.restore)
     }
 
     init(relay: WalletConnectBridge?, privy: PrivyWalletClient? = nil, preferences: UserDefaults = .standard,

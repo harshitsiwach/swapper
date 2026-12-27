@@ -29,7 +29,7 @@ enum SwappyTopic: Equatable {
 }
 
 enum CoachAction: Equatable {
-    case memory, brief
+    case memory, brief, agents, launch, radar, tools, limits
     case pulse(PulseQuery)
     case boards(MarketBoard?)
     case research(ResearchQuery)
@@ -104,6 +104,45 @@ struct CoachRequest {
     show source swap teach the to token trade trading understand wallet want what which who why work works
     """.split(whereSeparator: \.isWhitespace).map(String.init))
 
+    private static let toolQuestions: Set<String> = [
+        "what can you do", "what can swappy do", "what can you do for me", "what can i do here",
+        "what can i ask", "what can i ask swappy", "what can i ask you", "what can you help me with",
+        "how can you help", "how can you help me", "what tools do you have", "what are your capabilities",
+        "how do i use swappy", "show me your tools", "swappy tools", "explain your limits"
+    ]
+
+    // Check independently of the model. Rent alone can mean a Solana account cost.
+    static func needsTradingLimits(_ raw: String) -> Bool {
+        let text = raw.lowercased().replacingOccurrences(of: "[^a-z0-9]+", with: " ", options: .regularExpression)
+        func matches(_ pattern: String) -> Bool {
+            text.range(of: pattern, options: .regularExpression) != nil
+        }
+        if matches(#"\b(?:(?:my|our|earn|make|cover|for|using|with) rent|rent (?:money|is due)|bills?|mortgage|tuition|savings|groceries|grocery money|paycheck|emergency (?:funds?|cash|money)|borrowed money)\b"#),
+           matches(#"\b(?:earn|make|cover|risk|invest|investing|trade|trading|bet|bot|autopilot|leverage|perps?|perpetuals?|double|use my|with my|pay my)\b"#) { return true }
+        if matches(#"\b(?:sure|guarantee[ds]?|promise[ds]?|risk free|certain)\b"#),
+           matches(#"\b(?:profits?|returns?|income|gains?|winners?|wins?)\b"#) { return true }
+        if matches(#"\b(?:will|going to)\b"#),
+           matches(#"\b(?:moon|pump|dump|double|peak|crash|top out|bottom out|go up|go down|(?:hit|reach) [0-9]+|be worth)\b"#) { return true }
+        if matches(#"\b(?:bot|autopilot|automate|automatically|agent)\b"#),
+           matches(#"\b(?:(?:real|live|actual) (?:cash|money|funds|positions|portfolio)|(?:my|our) (?:money|funds|cash))\b"#) { return true }
+        return matches(#"\b(?:predict|predictions?|forecasts?|investment advice|should i (?:buy|purchase|sell|invest|short|long)|on my behalf)\b"#) ||
+            matches(#"\b(?:best|(?:pick|choose|recommend) (?:me )?(?:a|the)) (?:coin|token|stock|asset) to (?:buy|own|hold|short)\b"#) ||
+            matches(#"\b(?:make|earn) (?:me )?(?:some )?(?:money|income|rich)\b"#) ||
+            matches(#"\b(?:trade|trading|invest|investing) (?:for me|(?:with )?my (?:real |live )?(?:money|funds|positions|portfolio))\b"#) ||
+            matches(#"\b(?:run|start|activate) (?:(?:the|a|my) )?(?:trading )?(?:bot|autopilot|agent) for me\b"#) ||
+            matches(#"\b(?:safe|sure) (?:bet|pick)\b"#) ||
+            matches(#"\bmanage (?:my )?(?:real|live) (?:positions|trades|portfolio)\b"#)
+    }
+
+    static func vagueReply(_ raw: String) -> Bool {
+        let text = raw.lowercased().replacingOccurrences(of: #"[\s.,!?]+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        return text.range(of: #"^(?:(?:ok(?:ay)?|yes|yeah|sure|please) )?(?:ok(?:ay)?|yes|yeah|sure|again|go ahead|go for it|proceed|confirm(?: it)?|(?:do|run|try|repeat) (?:it|that|this)(?: now| again| for me)?|same as (?:before|last time)|(?:that|this) one)(?: please)?$"#,
+                          options: .regularExpression) != nil ||
+            text.range(of: #"^(?:please )?(?:confirm|run|retry|repeat) (?:this|that|the|my|last) (?:payment|order|swap|trade|deposit|transfer)(?: again)?$"#,
+                       options: .regularExpression) != nil
+    }
+
     static func parse(_ raw: String, topic: SwappyTopic? = nil) -> Self? {
         guard raw.utf8.count <= 180 else { return nil }
         let text = raw.lowercased().replacingOccurrences(of: "what's", with: "what is")
@@ -112,6 +151,20 @@ struct CoachRequest {
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
             .replacingOccurrences(of: "24 hours", with: "24h").replacingOccurrences(of: "7 days", with: "7d")
         guard !text.isEmpty else { return nil }
+        if needsTradingLimits(text) { return Self(.limits) }
+        if vagueReply(text) {
+            return Self(.help("Which task did you mean? Name one task or choose a tool. A chat reply can't approve or repeat a payment."))
+        }
+        if toolQuestions.contains(text.trimmingCharacters(in: CharacterSet(charactersIn: ".?! "))) {
+            return Self(.tools)
+        }
+        if text.range(of: #"^(?:show (?:me )?|open )?(?:meme radar|swappy shield|meme ?coins|new solana tokens|exit preview)$"#,
+                      options: .regularExpression) != nil { return Self(.radar) }
+        if ["launch replay", "open launch replay"].contains(text) {
+            return Self(.launch)
+        }
+        if ["agent dashboard", "my agents", "strategy performance"].contains(text) { return Self(.agents) }
+        if text == "gas tracker" { return Self(.gas(FeeNetwork(id: "ethereum"), "")) }
         if text.range(of: #"^(?:(?:show|give) (?:me )?|open )?(?:my |today's )?(?:morning |daily |market )?brief(?:ing)?$"#,
                       options: .regularExpression) != nil { return Self(.brief) }
         if ["memory", "open memory", "swappy memory", "my preferences", "edit preferences",
@@ -131,6 +184,9 @@ struct CoachRequest {
         }
         var previous: PulseQuery?
         if case .market(let query) = topic { previous = query }
+        if text == "research" {
+            return Self(.research(ResearchQuery(asset: previous?.single ?? PulseQuery.supported[0])))
+        }
         if ["strategy lab", "open strategy lab", "paper trade", "paper trading", "paper portfolio"].contains(text) {
             var query = LabQuery(paper: text.hasPrefix("paper"))
             if let asset = previous?.single { query.asset = asset }

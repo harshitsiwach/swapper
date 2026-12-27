@@ -227,7 +227,7 @@ struct StrategyEditor: View {
                 GridRow { Text("Fees"); Text(result.once.fees); Text(other.fees) }
             }.font(.mono(13)).accessibilityIdentifier("lab-risk")
             Text("\(other.entries.count) buys, \(other.exits.count) sales over \(result.points.count) samples").font(.footnote.bold())
-        }.padding(14).brutalCard(fill: .white, radius: 22, shadow: 4)
+        }.padding(14).brutalCard(fill: Palette.surface, radius: 22, shadow: 4)
         VStack(alignment: .leading, spacing: 8) {
             Text(result.lesson(for: query.rule, run: other)).font(.headline).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("lab-result")

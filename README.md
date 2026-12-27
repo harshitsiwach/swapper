@@ -4,6 +4,15 @@ Native SwiftUI client for the Rift Router API. This project is on the `iphone`
 branch; React/Vite is on `web` and Kotlin/Compose is on `android`. No JS
 build is needed for this app.
 
+For a beta, follow the [TestFlight release steps and tester notes](TESTFLIGHT.md).
+A signed device build is not an App Store Connect distribution build.
+
+Tap **Theme** next to the gear in the top bar and choose **Light**, **Dark**
+or **System**. **Settings > Appearance** controls the same saved choice. System
+follows iOS. The app and widget bundle Manrope locally; the system controls
+the Lock Screen and widget appearance. The swap card keeps the quote and
+review together. XP and levels are under **Awards**, history under **Activity**.
+
 ## Run
 
 1. Open `Swapper.xcodeproj` with Xcode 16+ and let Swift Package Manager resolve the pinned packages. Deployment target: iOS 17+. Tested with Xcode 27.2.
@@ -24,6 +33,14 @@ build is needed for this app.
   Opening Swappy pauses pending quotes and foreground order checks. Closing
   it resumes tracking and interrupted estimates. A fresh quote remains
   available for explanation. Pausing checks does not stop an active order.
+- Ask `What can you do?` or tap **On device > Browse Swappy tools** for
+  19 editable commands and four guides. The bundled classifier can suggest
+  a tool when a request isn't recognized. **Use** only fills the editor.
+  Check the command, then tap again. Apple Intelligence is not required.
+  Recognized requests for guaranteed income, price predictions, trades with
+  essential money or delegated trading show limits instead of a suggestion.
+  The RTX Qwen candidate regressed on the original evaluation, so the app
+  still uses the compact v1 model.
 - **Voice input** is optional. On a device with local English speech support,
   tap the microphone, then **Start listening**. Review the transcript, move
   it into the editor and correct amounts, symbols or networks. Dictation
@@ -108,6 +125,51 @@ memory for up to five minutes. Retry failed or partial cards independently.
 These are keyless preview feeds. Check provider limits and licensing before
 commercial distribution; never embed paid API secrets in the app.
 
+## Meme Radar
+
+Tap **Meme Radar** next to **Swap** or open **Ask Swappy > Markets**.
+Search by ticker, `name:Test Bean` or full Solana mint. Tickers and names
+repeat: verify the mint. Radar never adds a token to the swap picker.
+
+Browse new pools and one-hour trends. **30d+ pools** uses the first reported
+pool date, not token creation. **Graduated** requires a graduation date in
+the past seven days and a reported pool address. Both filters use Jupiter's
+top 100 traded over 24 hours. Missing dates do not prove a token is still
+on a bonding curve. **Pump.fun only** filters by launchpad, not safety.
+
+Radar saves up to 12 unique mint IDs in UserDefaults. Remove them offline;
+an unreadable list requires an explicit reset. Jupiter Tokens V2 receives
+searches, mint refreshes and the IDs when loading **Saved**. Opening
+Explorer shares the selected mint or pool address with Solana Explorer.
+
+**Swappy Shield** opens Radar. On a fresh result, tap **Check on Solana**
+to compare Jupiter with a finalized mint account and its slot time. The
+public Solana node receives the mint and slot, not a wallet. Unknown is
+not disabled; sources can disagree. Check the program, decimals, supply
+and Token-2022 notices. Evidence expires after five minutes. This is not a
+risk score or a guarantee of transferability.
+
+Select a fresh token and tap **Check round trip** to send the public mints
+and amounts to Jupiter, without a wallet. The return quote uses the exact
+token units quoted for 10, 25 or 100 USDC. The preview expires after 30
+seconds. Stale or undated data, a mismatched leg, a transaction or a missing
+return cannot produce a usable preview. Separate quotes ignore the first
+trade's effect, slippage, network fees and rent. They do not prove a token
+can be sold. Nothing is signed or traded. The data is not used for training.
+
+Choose **Track on paper** before the preview expires. **Paper** stores up
+to 12 positions in UserDefaults, separate from Saved: mint, program,
+decimals, symbol, exact units, virtual cost and entry time. **Check paper
+exit** rechecks the mint with Jupiter and Shield before asking Jupiter for
+one return quote using the original quantity. A flag, mismatched controls,
+non-transferable mint, changed program or decimals, stale data or failed
+check means the exit is unknown, not zero. Estimates expire within 30
+seconds. Removing a position works offline and does not sell anything.
+
+`MemeRadarTests` covers validation, corrupted storage and quote checks.
+The simulator UI test uses fixture responses and a separate watchlist to
+verify the exact return without changing the editor or creating a draft.
+
 ## Daily brief and research
 
 - **Swappy Memory** starts off. Enable it to store selected markets, briefing
@@ -131,8 +193,13 @@ commercial distribution; never embed paid API secrets in the app.
 
 ## Practice and markets
 
-Open **Ask Swappy** on Swap. The following examples work without a model.
+Open **Ask Swappy** on Swap. These examples need no model download.
 
+- **Practice > Launch replay** works offline. Try `Show me how liquidity
+  can disappear`. Guess whether recorded SOL reserves fell by half after
+  the first minute, then compare the next 15 minutes' low with Swappy's
+  estimate. These are ten historical Pump.fun examples, not live alerts,
+  sell quotes or predictions for a new token. No wallet or Rift calls.
 - **Practice > Practice a swap** opens an offline trade lab. Try `Practice 25 USDC` or
   `What if SOL drops 10%?`. Change the amount and price move to see the
   result and break-even move before exit costs. The example assumes $1 per
@@ -296,7 +363,9 @@ enable the local setup flag.
 Only **Send email code** requests the first code. After verification the SDK
 opens or creates both primary embedded wallets (Ethereum and Solana). If the
 email is verified but a wallet is missing, select **Finish connecting** to retry without a
-new email code or sign out. A silent restore never creates more wallets.
+new email code or sign out. Opening **Wallets** checks a saved Privy session.
+Opening a market or practice shortcut does not trigger this check. Restoring
+a session never creates additional wallets.
 Disconnect external EVM and Solana wallets before
 switching; Bitcoin stays separate. **Sign out of Privy** disconnects both
 accounts without deleting local orders. Connecting never authorizes payment.
@@ -351,8 +420,9 @@ Omitting the Reown ID disables Reown pairing, not Privy, Coinbase, the Solana wa
 The app uses the signed application's default Keychain access group for Reown.
 The simulator tests cover missing apps and cancellation. With a configured
 project, `TEST_RUNNER_WALLETCONNECT_PREVIEW=1` enables the opt-in
-`testWalletConnectPreviewAndCancel` check. It opens a fresh read-only QR
-and cancels without scanning, connecting an account or requesting a signature.
+`testWalletConnectPreviewAndCancel` check. It backgrounds and resumes a
+read-only QR, cancels, then retries without scanning, connecting an account
+or requesting a signature.
 The selected Solana wallet's channel state is stored in the device-only Keychain. Old Phantom sessions remain readable. All transfers are
 signed in a wallet, not with keys supplied to Swapper. Never enter a seed phrase,
 wallet signing key or secret API key into the app or build settings.
@@ -424,7 +494,7 @@ amount available to the payment preflight.
 
 ## Settings and network reads
 
-- Tap the gear to manage wallets, alerts, iPhone notifications, saved addresses, USD display, balance masking and local data. Hidden balances do not hide swap amounts, addresses or Activity. Resetting clears and pauses portfolio history, resets the watchlist, forgets additional Bitcoin addresses and deletes saved boards, paper trades, contacts, order history, awards, favorite tokens, pairs, alerts and custom assets. Wallets stay connected. Active orders block reset.
+- Tap the gear to manage wallets, alerts, iPhone notifications, saved addresses, USD display, balance masking and local data. Hidden balances do not hide swap amounts, addresses or Activity. Resetting clears and pauses portfolio history, resets the watchlist, forgets additional Bitcoin addresses and deletes saved Radar mints, boards, paper trades, contacts, order history, awards, favorite tokens, pairs, alerts and custom assets. Wallets stay connected. Active orders block reset.
 - **Address book** stores names and public wallet addresses on the device. The book buttons in Review only show the relevant network, even between two EVM chains. Selecting a contact fills one field and never creates an order. Verify the full address every time.
 - Star individual tokens in either asset picker. Use the star beside Search to filter, or pick a favorite directly from the shortcut row. Each favorite includes its network. Changing the sending asset clears the previous quantity.
 - USD amounts on Swap and Review are optional Coinbase references calculated with integer fractions, not executable prices or a fee calculation. Stale, missing or unsupported prices do not become zero. Quote requests do not wait on Coinbase.
@@ -441,11 +511,12 @@ amount available to the payment preflight.
 - Tap **Alert** in token details or **Alerts** on Portfolio to choose an inclusive upper or lower target. Save a pair on Swap to watch a supported cross rate. Pairs representing the same market on two networks are not separate prices. One-time targets and hits stay on this device by default. Notifications are optional; enable them from the alert sheet. Alerts never submit orders or open a wallet.
 - The public [Coinbase exchange rates](https://api.coinbase.com/v2/exchange-rates?currency=USD) request contains no wallet addresses, balances or target values. These are indicative market prices, not executable quotes. The app checks roughly once a minute in the foreground while Portfolio is open, Swap has USD display enabled or a target is active. A price move between checks can be missed.
 
-## Home Screen prices
+## Home and Lock Screen widgets
 
 Long-press the Home Screen, choose **Edit > Add Widget** and search for
 **Swapper**. Choose **Favourite prices**. Long-press the widget and select
-**Edit Widget** to choose one USD market (small) or three (medium). Each
+**Edit Widget** to choose one USD market (small), three (medium) or six
+(large). On the Lock Screen, choose the inline or rectangular price. Each
 widget has its own configuration, independent of the in-app watchlist. A tap
 opens token details, not a swap or wallet request.
 
@@ -455,6 +526,11 @@ requests a refresh after 15 minutes and supplies an unavailable entry after
 30 minutes if a fresh timeline has not arrived. Missing prices never become
 zero. Verify gallery configuration, individual links and refresh scheduling
 on a signed device.
+
+**Practice desk** opens Paper Perps. Its medium size adds a separate Agent
+dashboard shortcut. There is also a circular Paper shortcut for the Lock
+Screen. These links never supply order settings, select Live or start a
+run. They will not replace a wallet review, pending swap or active desk.
 
 ## Journeys and receipts
 
@@ -480,6 +556,13 @@ addresses or Rift IDs. Tap to return to the local order. **Stop Live Activity**
 only removes the display; it does not cancel the order. Terminal states end
 tracking. After 90 seconds without a refresh (or sooner at the deposit deadline)
 the display prompts you to open the app for current status.
+
+On supported iPhones the compact Dynamic Island shows a status word and a
+four-part indicator. Minimal mode retains the icon and indicator. Long-press
+to see the pair, networks, stage and check time. The segments represent
+confirmed stages, not a time estimate. A stale activity replaces the
+indicator with a refresh symbol. Other iPhones use the Lock Screen display;
+apps cannot draw in a static notch.
 
 Both alerts and Live Activities use iOS Background App Refresh when available.
 The system decides when to run it and may not run it at all. This is not an
@@ -507,9 +590,11 @@ Choose an installed simulator via `xcrun simctl list devices available`.
 The unsigned build checks compilation, not provisioning or TestFlight.
 The optional notification tests use Node 22.13+, in-memory SQLite and
 loopback fixtures. They neither deploy the service nor verify APNs.
-`IntentBenchmarkTests` uses the same 24 synthetic cases as Android and web.
-The offline DMind experiment is documented on `web` in
-`tools/intent-evaluation.md`; no weights or model actions ship here.
+`IntentBenchmarkTests` uses the same 24 draft cases, 96 classifier examples,
+35 protected inputs and ten replay scores as Android and web. The `web`
+branch documents the compact model in `public/swappy_notices.txt` and
+the separate DMind experiment in `tools/intent-evaluation.md`. Neither the
+teacher's transformer weights nor DMind ships in the app.
 
 `BoardTests` and `MarketIntelTests` cover commands, storage, pricing and feed
 failures with fixtures. Set `TEST_RUNNER_LIVE_INTEL=1` for public provider

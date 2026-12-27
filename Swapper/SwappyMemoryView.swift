@@ -36,7 +36,7 @@ struct SwappyMemoryView: View {
                                     TokenBadge(asset: asset, size: 28).accessibilityHidden(true)
                                     Text(asset.ticker).font(.display(15))
                                 }.frame(maxWidth: .infinity, minHeight: 70)
-                                    .brutalCard(fill: picked ? Palette.yellow : .white, radius: 16, shadow: 2)
+                                    .brutalCard(fill: picked ? Palette.yellow : Palette.surface, radius: 16, shadow: 2)
                             }.accessibilityAddTraits(picked ? .isSelected : [])
                                 .accessibilityIdentifier("memory-\(asset.ticker)")
                         }

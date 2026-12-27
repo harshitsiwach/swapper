@@ -206,7 +206,7 @@ struct DepositView: View {
             }
             if let address = order.toAddress { Text("Recipient: \(address)").font(.mono(12)).textSelection(.enabled) }
             if let address = order.refundAddress { Text("Refund: \(address)").font(.mono(12)).textSelection(.enabled) }
-        }.padding(16).brutalCard(fill: order.status == "delivered" ? Palette.mint : .white, shadow: 4)
+        }.padding(16).brutalCard(fill: order.status == "delivered" ? Palette.mint : Palette.surface, shadow: 4)
     }
 
     private func payment(_ order: LocalOrder, asset: Asset) -> some View {
@@ -215,6 +215,8 @@ struct DepositView: View {
         let uri = bitcoin ? "bitcoin:\(order.depositAddress)?amount=\(order.amountIn)" : order.depositAddress
         return VStack(alignment: .leading, spacing: 14) {
             Text("Send only \(asset.ticker) on \(asset.chainMeta.name)").font(.display(20))
+            Label("Deposits use real funds. Do not send money to test a swap.", systemImage: "exclamationmark.triangle.fill")
+                .font(.subheadline.bold()).foregroundStyle(Palette.danger)
             if let deadline = ISO8601Parser.date(order.depositDeadline) {
                 Text("Before \(deadline.formatted(date: .abbreviated, time: .shortened)) · One deposit only")
                     .font(.subheadline.weight(.semibold))

@@ -13,18 +13,26 @@ enum LiveSwap {
         let pending = order.walletPending == true || order.submittedTx != nil || order.depositTx != nil
         let status = order.status == "awaiting_deposit" && pending ? "pending" : order.status
         var stale = now.addingTimeInterval(90)
-        if status == "awaiting_deposit", let deadline = ISO8601Parser.date(order.depositDeadline) {
+        if order.status == "awaiting_deposit", let deadline = ISO8601Parser.date(order.depositDeadline) {
             stale = min(stale, deadline)
         }
         return ActivityContent(state: .init(status: status, checkedAt: now), staleDate: order.isTerminal ? nil : stale)
     }
 
+    static func attributes(_ order: LocalOrder, from: Asset, to: Asset, remote: Bool = false) -> SwapAttributes {
+        // Even a custom token's display name or a fallback chain ID can contain user data.
+        func ticker(_ asset: Asset) -> String {
+            asset.custom ? "Custom" : AssetRegistry.asset(id: asset.id)?.ticker ?? "Custom"
+        }
+        func network(_ asset: Asset) -> String { AssetRegistry.chains[asset.chain]?.name ?? "Custom" }
+        return SwapAttributes(localId: order.localId, pair: "\(ticker(from)) → \(ticker(to))",
+                              route: "\(network(from)) → \(network(to))", remote: remote)
+    }
+
     static func start(_ order: LocalOrder, from: Asset, to: Asset, remote: Bool = false) throws {
         guard !order.isTerminal, !trackedIDs.contains(order.localId) else { return }
-        let attributes = SwapAttributes(localId: order.localId,
-                                        pair: "\(from.custom ? "Custom" : from.ticker) → \(to.custom ? "Custom" : to.ticker)",
-                                        route: "\(from.chainMeta.name) → \(to.chainMeta.name)", remote: remote)
-        _ = try Activity.request(attributes: attributes, content: content(order), pushType: remote ? .token : nil)
+        _ = try Activity.request(attributes: attributes(order, from: from, to: to, remote: remote),
+                                 content: content(order), pushType: remote ? .token : nil)
     }
 
     static func sync(_ order: LocalOrder) async {
@@ -45,7 +53,7 @@ enum LiveSwap {
     }
 
     static func destination(_ url: URL) -> String? {
-        guard url.scheme == "swapper-ios", url.host == "activity", url.pathComponents.count == 2,
+        guard url.absoluteString == "swapper-ios://activity/\(url.lastPathComponent)",
               let id = UUID(uuidString: url.lastPathComponent) else { return nil }
         return id.uuidString
     }

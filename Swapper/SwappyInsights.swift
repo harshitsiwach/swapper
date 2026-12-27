@@ -52,7 +52,7 @@ private struct AnswerCard: View {
                     Text(answer.lines[index]).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
                 }
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                .brutalCard(fill: .white, shadow: 3)
+                .brutalCard(fill: Palette.surface, shadow: 3)
         }
         Text(answer.note).font(.subheadline.weight(.medium)).foregroundStyle(Palette.muted)
     }

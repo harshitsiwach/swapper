@@ -36,11 +36,10 @@ enum WidgetMarket: String, CaseIterable, Sendable {
         return market
     }
 
-    // The medium widget needs three distinct destinations even if a user
-    // selects the same market twice in the system configuration sheet.
-    static func selection(_ requested: [WidgetMarket]) -> [WidgetMarket] {
+    // Duplicate choices should never produce two links to the same market.
+    static func selection(_ requested: [WidgetMarket], count: Int = 3) -> [WidgetMarket] {
         var seen = Set<WidgetMarket>()
-        return Array((requested + [.bitcoin, .ether, .solana]).filter { seen.insert($0).inserted }.prefix(3))
+        return Array((requested + allCases).filter { seen.insert($0).inserted }.prefix(count))
     }
 }
 

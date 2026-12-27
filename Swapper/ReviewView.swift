@@ -69,7 +69,7 @@ struct ReviewView: View {
                                 }
                             }
                         }
-                        Text("Creating an order does not send funds. The estimate can change at execution. Verify your addresses before continuing.")
+                        Text("Creating an order does not send funds. A deposit moves real money and cannot be reversed. Check both addresses. The final amount can change.")
                             .font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
                     }.padding(20).disabled(creating)
                 }

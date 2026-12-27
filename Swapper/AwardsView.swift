@@ -30,7 +30,7 @@ struct AwardsView: View {
                         }
                         .accessibilityElement(children: .combine).accessibilityValue(earned ? "Unlocked" : "Locked")
                     }
-                }.padding(18).brutalCard(fill: .white, shadow: 4)
+                }.padding(18).brutalCard(fill: Palette.surface, shadow: 4)
                 VStack(alignment: .leading, spacing: 12) {
                     Text("About Swapper").font(.display(20))
                     Text("Rift routes your swap. Swapper adds no fee. XP and awards are just for fun and stay on this device with your order history.")

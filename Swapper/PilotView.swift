@@ -93,7 +93,7 @@ struct PilotView: View {
                 PerpButton("Review resume", "pilot-resume") { command = .resume }.disabled(prices == nil)
             }
             if run.status != .finished {
-                PerpButton("End paper run", "pilot-stop", .white) {
+                PerpButton("End paper run", "pilot-stop", Palette.surface) {
                     if run.status == .watching { desk.apply(.pause, plan: run.plan) }
                     command = .stop
                 }.disabled(prices == nil)
@@ -125,7 +125,7 @@ private struct PilotProposal: View {
             Text("Write a rule or paste a strategy code").font(.subheadline.bold())
             TextField("Rule or strategy code", text: $prompt, axis: .vertical)
                 .lineLimit(3...6).focused($editing).autocorrectionDisabled().textInputAutocapitalization(.never)
-                .padding(12).brutalCard(fill: .white, radius: 14, shadow: 2)
+                .padding(12).brutalCard(fill: Palette.surface, radius: 14, shadow: 2)
                 .accessibilityIdentifier("pilot-input")
                 .onChange(of: prompt) { _, _ in error = nil; preview = nil }
             HStack {
@@ -243,7 +243,7 @@ private struct PilotReplay: View {
             if request != nil {
                 ProgressView("Replaying closed candles...").frame(minHeight: 44)
             } else {
-                PerpButton("Replay \(plan.period.rawValue) on \(plan.coin)", "pilot-replay", .white) {
+                PerpButton("Replay \(plan.period.rawValue) on \(plan.coin)", "pilot-replay", Palette.surface) {
                     result = nil
                     problem = nil
                     request = plan

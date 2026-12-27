@@ -17,13 +17,14 @@ struct SwappyTabs: View {
                 }.accessibilityAddTraits(selected == index ? .isSelected : [])
                     .accessibilityIdentifier("\(prefix)-\(labels[index])")
             }
-        }.padding(4).brutalCard(fill: .white, radius: 26, shadow: 2)
+        }.padding(4).brutalCard(fill: Palette.surface, radius: 26, shadow: 2)
     }
 }
 
 struct SwappyView: View {
     private enum Reply: Identifiable {
-        case memory, brief, agents
+        case memory, brief, agents, launch, radar, tools, limits
+        case suggestion(SwappyIntelligence.Hint)
         case about, help(String), ready(SwapDraft, String)
         case pulse(PulseQuery, String), practice(TradeLesson, String, PracticeTrade = PracticeTrade())
         case strategies(saved: Bool), lab(LabQuery)
@@ -36,6 +37,11 @@ struct SwappyView: View {
             case .memory: "Swappy Memory"
             case .brief: "Daily brief"
             case .agents: "Agent dashboard"
+            case .launch: "Launch replay"
+            case .radar: "Meme Radar"
+            case .tools: "Swappy tools"
+            case .limits: "Swappy's limits"
+            case .suggestion: "Tool suggestion"
             case .about: "How I work"
             case .help: "One more detail"
             case .ready: "Draft ready!"
@@ -61,6 +67,7 @@ struct SwappyView: View {
         var caption: String {
             switch self {
             case .help: "No quote requested"
+            case .suggestion, .tools, .limits: "On device. Nothing has run."
             case .ready(_, let engine): engine + " · On device"
             default: Swappy.status
             }
@@ -68,7 +75,8 @@ struct SwappyView: View {
 
         var height: CGFloat {
             switch self {
-            case .help: 345
+            case .help: 420
+            case .suggestion, .limits: 420
             case .ready: 575
             default: 550
             }
@@ -88,7 +96,8 @@ struct SwappyView: View {
 
         var examples: [String] {
             switch self {
-            case .practice: ["Show strategies", "What if SOL drops 10%?", "Backtest SMA on ETH", "Paper trade BTC"]
+            case .practice: ["Show strategies", "What if SOL drops 10%?", "Backtest SMA on ETH", "Paper trade BTC",
+                             "Show me how liquidity can disappear"]
             case .markets: ["Compare BTC and SOL this week", "Research ETH this month",
                             "Alert me when ETH falls below $2,000", "Build a BTC and SOL board with news"]
             case .swap: ["Swap 25 USDC on Base to ETH on Ethereum", "Swap 0.1 ETH on Ethereum to USDC on Base",
@@ -138,7 +147,7 @@ struct SwappyView: View {
                             Image(systemName: "chevron.right").font(.caption.bold())
                         }.padding(.horizontal, 4).frame(minHeight: 44).contentShape(Rectangle())
                     }.disabled(submitting).accessibilityIdentifier("swappy-memory")
-                    Label("Your words stay here. Spot charts use Coinbase and perps use Hyperliquid. Only a quote request sends the pair and amount to Rift.",
+                    Label("Requests stay on device. Spot charts use Coinbase and perps use Hyperliquid. Meme Radar uses Jupiter and can check a mint on Solana. Swap quotes send the pair and amount to Rift.",
                           systemImage: "lock.fill")
                         .font(.footnote.weight(.medium)).foregroundStyle(Palette.muted).padding(.top, 4)
                 }.padding(.horizontal, 21).padding(.top, 10).padding(.bottom, 26)
@@ -157,6 +166,8 @@ struct SwappyView: View {
             switch response {
             case .memory: SwappyMemoryView(original: memory)
             case .agents: StrategyLabView(initial: nil, dashboard: true)
+            case .launch: LaunchReplayView()
+            case .radar: MemeRadarView(trackingPaused: viewModel.store.activeOrder != nil)
             case .brief: SwappyBriefView(memory: memory ?? SwappyMemory(), followUp: askAbout)
             case .boards(let board, let engine):
                 SwappyBoardView(initial: board, engine: engine, followUp: askAbout)
@@ -199,6 +210,11 @@ struct SwappyView: View {
                     guard !Task.isCancelled else { return }
                     switch response.action {
                     case .memory: reply = .memory
+                    case .agents: reply = .agents
+                    case .launch: reply = .launch
+                    case .radar: reply = .radar
+                    case .tools: reply = .tools
+                    case .limits: reply = .limits
                     case .brief: reply = .brief
                     case .boards(let board): reply = .boards(board, response.engine)
                     case .pulse(let query): reply = .pulse(query, response.engine)
@@ -209,7 +225,7 @@ struct SwappyView: View {
                     case .price(let asset, let direction, let target): reply = .price(asset, direction, target)
                     case .gas(let network, let target): reply = .gas(network, target)
                     case .resize(let draft): showDraft(draft, engine: response.engine)
-                    case .help(let message): reply = .help(message)
+                    case .help(let message): showHelp(message)
                     }
                 } else {
                     topic = nil
@@ -219,7 +235,7 @@ struct SwappyView: View {
                 }
             } catch {
                 guard !Task.isCancelled else { return }
-                reply = .help(error.localizedDescription)
+                showHelp(error.localizedDescription)
             }
             submitting = false
         }
@@ -234,6 +250,14 @@ struct SwappyView: View {
     private func showDraft(_ draft: SwapDraft, engine: String) {
         topic = .draft(draft)
         reply = .ready(draft, engine)
+    }
+
+    private func showHelp(_ message: String) {
+        if let suggestion = SwappyIntelligence.shared?.suggest(text) {
+            reply = .suggestion(suggestion.hint)
+        } else {
+            reply = .help(message)
+        }
     }
 
     private var header: some View {
@@ -280,11 +304,11 @@ struct SwappyView: View {
         let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let intent = SwappyQuestion.parse(text)
         let destination = PerpMode.destination(text)
-        let agents = ["agent dashboard", "my agents", "strategy performance"].contains(empty ? "" : text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+        let coach = CoachRequest.parse(text, topic: topic)
         let example = topic?.example ?? goal.example
-        let asks = destination != nil || intent != nil || CoachRequest.parse(text, topic: topic) != nil
+        let asks = destination != nil || intent != nil || coach != nil || !text.contains(where: \.isNumber)
         let label = destination == .paper ? "Open paper perps" : destination == .autopilot ? "Open Autopilot" :
-            agents ? "Open agent dashboard" : empty ? "Use this example" : asks ? "Ask Swappy" : "Prepare draft"
+            coach?.action == .agents ? "Open agent dashboard" : empty ? "Use this example" : asks ? "Ask Swappy" : "Prepare draft"
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 if let topic {
@@ -331,13 +355,12 @@ struct SwappyView: View {
                     .focused($editing).accessibilityHint(example)
                     .accessibilityIdentifier("swappy-input")
             }
-            .font(.system(size: 19, weight: .medium, design: .rounded))
+            .font(.manrope(19))
             .frame(maxWidth: .infinity, minHeight: 54, alignment: .topLeading)
             .contentShape(Rectangle()).onTapGesture { editing = true }
             Button {
                 editing = false
                 if empty { text = example }
-                else if agents { reply = .agents }
                 else if let destination { perps = destination }
                 else if let intent { question = intent }
                 else { submitting = true }
@@ -351,7 +374,7 @@ struct SwappyView: View {
                 .accessibilityIdentifier(empty ? "swappy-example" : asks ? "swappy-ask" : "swappy-prepare")
         }
         .disabled(submitting).padding(.horizontal, 17).padding(.top, 6).padding(.bottom, 19)
-        .brutalCard(fill: .white, radius: 24, shadow: 5)
+        .brutalCard(fill: Palette.surface, radius: 24, shadow: 5)
     }
 
     private var tools: some View {
@@ -386,7 +409,15 @@ struct SwappyView: View {
                     tool("perps", "Paper perps", "Try longs and shorts on Hyperliquid prices.", "chart.line.uptrend.xyaxis", Palette.mint) {
                         perps = .paper
                     }
+                    Divider()
+                    tool("launch", "Launch replay", "Test your read on ten past Pump.fun launches.", "clock.arrow.circlepath", Palette.yellow) {
+                        reply = .launch
+                    }
                 case .markets:
+                    tool("radar", "Meme Radar", "Check Solana mints, liquidity and exit quotes.", "scope", Palette.mint) {
+                        reply = .radar
+                    }
+                    Divider()
                     tool("brief", "Daily brief", "Catch up on today's moves and news.", "sun.max.fill", Palette.yellow) {
                         reply = .brief
                     }
@@ -419,7 +450,7 @@ struct SwappyView: View {
                         reply = .gas(nil, "")
                     }
                 }
-            }.padding(.horizontal, 15).brutalCard(fill: .white, radius: 22, shadow: 4)
+            }.padding(.horizontal, 15).brutalCard(fill: Palette.surface, radius: 22, shadow: 4)
         }.disabled(submitting)
     }
 
@@ -441,6 +472,41 @@ struct SwappyView: View {
                 Image(systemName: "chevron.right").font(.subheadline.bold()).accessibilityHidden(true)
             }.padding(.vertical, 14).contentShape(Rectangle())
         }.accessibilityIdentifier("swappy-\(key)")
+    }
+
+    @ViewBuilder private var directory: some View {
+        if let items = SwappyIntelligence.shared?.tools, !items.isEmpty {
+            Text("I can help you research, practice and prepare swaps. I can't place orders, sign or move funds.")
+                .padding(16).brutalCard(fill: Palette.mint, shadow: 3)
+            Text("Agents only simulate trades. I can't predict prices or guarantee profits. Never enter a private key or recovery phrase.")
+            Text("Using an example only fills the editor. Review it before asking.")
+            ForEach([true, false], id: \.self) { editable in
+                let group = items.filter { !$0.command.isEmpty == editable }
+                Text("\(editable ? "Editable commands" : "Guides only") (\(group.count))")
+                    .font(.display(20)).accessibilityAddTraits(.isHeader)
+                VStack(spacing: 0) {
+                    ForEach(group, id: \.title) { hint in
+                        Divider()
+                        DisclosureGroup {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text(hint.detail).frame(maxWidth: .infinity, alignment: .leading)
+                                if !hint.command.isEmpty {
+                                    ActionButton(title: "Use \"\(hint.command)\"", symbol: "pencil") {
+                                        text = hint.command
+                                        reply = nil
+                                    }
+                                }
+                            }.padding(.bottom, 16)
+                        } label: {
+                            Text(hint.title).font(.display(17)).frame(minHeight: 48)
+                        }.accessibilityIdentifier("swappy-tool-\(hint.title)")
+                    }
+                }
+            }
+        } else {
+            Text("The tool list is unavailable. Try an example in Ask Swappy.")
+        }
+        ActionButton(title: "Done", symbol: "checkmark") { reply = nil }
     }
 
     private func popup(_ response: Reply) -> some View {
@@ -470,7 +536,7 @@ struct SwappyView: View {
                             }
                             Spacer()
                         }.padding(17).background(Palette.mint)
-                    }.brutalCard(fill: .white, radius: 22, shadow: 4)
+                    }.brutalCard(fill: Palette.surface, radius: 22, shadow: 4)
                     Text("Check both networks and the amount. A quote won't create an order or move funds.")
                         .foregroundStyle(Palette.muted)
                     ActionButton(title: "Get live quote") { accepted = draft; reply = nil }
@@ -481,16 +547,42 @@ struct SwappyView: View {
                         Button("Change amount") { text = ""; reply = nil }
                             .frame(maxWidth: .infinity, minHeight: 44).accessibilityIdentifier("swappy-resize")
                     }.font(.display(16))
+                case .suggestion(let hint):
+                    Text(hint.title).font(.display(22)).accessibilityAddTraits(.isHeader)
+                    Text(hint.detail)
+                    if !hint.command.isEmpty {
+                        ActionButton(title: "Use \"\(hint.command)\"", symbol: "pencil") {
+                            text = hint.command
+                            reply = nil
+                        }.accessibilityIdentifier("swappy-use-hint")
+                    }
+                    Button("Edit request") { reply = nil }
+                        .font(.display(17)).frame(maxWidth: .infinity, minHeight: 44)
+                        .accessibilityIdentifier("swappy-edit")
                 case .help(let message):
                     Text(message).padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                        .brutalCard(fill: .white, shadow: 3)
+                        .brutalCard(fill: Palette.surface, shadow: 3)
                     ActionButton(title: "Edit request", symbol: "pencil") { reply = nil }
                         .accessibilityIdentifier("swappy-edit")
-                    if CoachRequest.parse(text, topic: topic) == nil {
+                    if CoachRequest.parse(text, topic: topic) == nil && text.contains(where: \.isNumber) {
                         Button("Use a swap example") { text = SwappyRequest.example; reply = nil }
                             .font(.display(17)).frame(maxWidth: .infinity, minHeight: 44)
+                    } else {
+                        Button("Browse Swappy tools") { reply = .tools }
+                            .font(.display(17)).frame(maxWidth: .infinity, minHeight: 44)
                     }
+                case .limits:
+                    Text("I can't predict prices, promise profits, pick trades or trade for you.")
+                        .padding(16).brutalCard(fill: Palette.mint, shadow: 3)
+                    Text("You can lose money trading. Keep money for rent and bills out of trades.")
+                    Text("Practice uses virtual funds. Its results don't predict future returns.")
+                    ActionButton(title: "Edit request", symbol: "pencil") { reply = nil }
+                        .accessibilityIdentifier("swappy-edit")
+                case .tools:
+                    directory
                 case .about:
+                    Button("Browse Swappy tools") { reply = .tools }
+                        .font(.display(17)).frame(maxWidth: .infinity, minHeight: 44)
                     Text("Try \"Build a weekly board for BTC and SOL with sentiment and news\" or \"What's trending?\". Edit and save a board to keep its layout on this device.")
                     Text("Try “How much SOL do I own?”, “Show my stablecoins”, “Largest network” or “Explain fees”. Answers use app data, not model guesses.")
                     Text("Ask about a market, then “Compare it with BTC” or “Alert me below $50”. Tap the topic to forget it. Closing Swappy clears context.")

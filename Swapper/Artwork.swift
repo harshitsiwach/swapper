@@ -6,67 +6,17 @@ struct PaperBackground: View {
     var body: some View {
         Canvas { context, size in
             let bounds = Path(CGRect(origin: .zero, size: size))
-            let gold = Color(hex: 0xFFE375)
-            if softEdge {
-                // A hard divider can cross a line of text when lessons scroll.
-                context.fill(bounds, with: .linearGradient(Gradient(colors: [Palette.yellow, gold, Palette.cream]),
-                                                          startPoint: .zero, endPoint: CGPoint(x: 80, y: 460)))
-            } else {
-                context.fill(bounds, with: .color(Palette.cream))
-                var sun = Path()
-                sun.move(to: .zero)
-                sun.addLine(to: CGPoint(x: size.width, y: 0))
-                sun.addLine(to: CGPoint(x: size.width, y: 295))
-                sun.addLine(to: CGPoint(x: 0, y: 356))
-                sun.closeSubpath()
-                context.fill(sun, with: .linearGradient(Gradient(colors: [Palette.yellow, gold]),
-                                                        startPoint: .zero, endPoint: CGPoint(x: 0, y: 310)))
-                context.stroke(sun, with: .color(Palette.ink), lineWidth: 2.5)
-            }
+            context.fill(bounds, with: .color(Palette.cream))
+            let wash = Gradient(colors: [Palette.yellow.opacity(softEdge ? 0.6 : 0.23), .clear, Palette.mint.opacity(0.25)])
+            context.fill(bounds, with: .linearGradient(wash, startPoint: .zero, endPoint: CGPoint(x: size.width, y: size.height)))
             var dots = Path()
-            for y in stride(from: CGFloat(0), to: size.height, by: 12) {
-                let offset: CGFloat = Int(y / 12).isMultiple(of: 2) ? 6 : 0
-                for x in stride(from: CGFloat(0), to: size.width, by: 12) {
-                    dots.addEllipse(in: CGRect(x: x + offset, y: y, width: 1.8, height: 1.8))
+            for y in stride(from: CGFloat(0), to: size.height, by: 24) {
+                for x in stride(from: CGFloat(0), to: size.width, by: 24) {
+                    dots.addEllipse(in: CGRect(x: x, y: y, width: 2, height: 2))
                 }
             }
-            context.fill(dots, with: .color(Palette.ink.opacity(0.12)))
+            context.fill(dots, with: .color(Palette.ink.opacity(0.07)))
         }.accessibilityHidden(true)
-    }
-}
-
-struct LevelBanner: View {
-    let xp: Int
-    var mood: CoinMood = .happy
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var launched = false
-
-    var body: some View {
-        let level = GameLogic.level(forXP: xp)
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Text("LV \(level.level)").font(.mono(12)).foregroundStyle(.white)
-                        .padding(.horizontal, 8).padding(.vertical, 4).background(Palette.ink, in: Capsule())
-                    Text(level.name).font(.display(17)).lineLimit(1).minimumScaleFactor(0.7)
-                }
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(.white)
-                        Capsule().fill(Palette.pink).frame(width: proxy.size.width * level.progress)
-                    }.overlay(Capsule().stroke(Palette.ink, lineWidth: 2))
-                }.frame(height: 11)
-                Text(level.nextMin.map { "\(xp) / \($0) XP" } ?? "\(xp) XP · MAX")
-                    .font(.mono(12)).contentTransition(.numericText())
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            CoinArt(mood: mood).frame(width: 108, height: 72)
-                .rotationEffect(.degrees(mood == .looking ? 12 : mood == .concerned ? -8 : 0))
-                .animation(reduced ? nil : .easeOut(duration: 0.2), value: mood)
-                .offset(x: launched || reduced ? 0 : -25)
-                .rotationEffect(.degrees(launched || reduced ? 0 : -14))
-                .onAppear { withAnimation(reduced ? nil : .spring(response: 0.55, dampingFraction: 0.6)) { launched = true } }
-        }.frame(height: 64).accessibilityElement(children: .combine)
     }
 }
 
@@ -155,5 +105,6 @@ struct CoinArt: View {
                 paint(star, color)
             }
         }.accessibilityHidden(true)
+        .environment(\.colorScheme, .light)
     }
 }

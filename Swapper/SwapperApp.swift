@@ -5,6 +5,7 @@ struct SwapperApp: App {
     private static let guideKey = "swapper.guideSeen.v1"
     @UIApplicationDelegateAdaptor(SwapUpdates.self) private var updates
     @Environment(\.scenePhase) private var scene
+    @AppStorage(Preferences.appearance) private var appearance = AppAppearance.system
     @State private var showWelcome = false
 
     init() {
@@ -21,34 +22,42 @@ struct SwapperApp: App {
 
     var body: some Scene {
         WindowGroup {
-            if showWelcome {
-                SwapGuide {
-                    UserDefaults.standard.set(true, forKey: Self.guideKey)
-                    showWelcome = false
-                }
-                .onOpenURL { url in
-                    guard url.scheme == "swapper-ios" else { return }
-                    if let target = WidgetMarket.destination(url) {
-                        updates.market.openedMarket = target
-                    } else if url.host != "wallet" && url.host != "coinbase"
-                                && !SolanaWallet.allCases.contains(where: { $0.callbackHost == url.host }) { return }
-                    // An interrupted wallet request cannot be resumed by a cold-start URL.
-                    showWelcome = false
-                }
-                .onReceive(updates.market.$openedAlertID) { if $0 != nil { showWelcome = false } }
-            } else {
-                ContentView()
-                    .environmentObject(updates.store)
-                    .environmentObject(updates.model)
-                    .environmentObject(updates.market)
-                    .environmentObject(updates.gas)
-                    .environmentObject(updates.remote)
-                    .environmentObject(updates.wallets)
-            }
+            root
+                .font(.manrope(17))
+                .preferredColorScheme(appearance.scheme)
         }
         .onChange(of: scene) { _, phase in
             if phase != .active && !showWelcome { updates.wallets.interruptPrivyReview() }
             if phase == .background { updates.schedule() }
+        }
+    }
+
+    @ViewBuilder private var root: some View {
+        if showWelcome {
+            SwapGuide {
+                UserDefaults.standard.set(true, forKey: Self.guideKey)
+                showWelcome = false
+            }
+            .onOpenURL { url in
+                guard url.scheme == "swapper-ios" else { return }
+                if let target = WidgetMarket.destination(url) {
+                    updates.market.openedMarket = target
+                } else if let shortcut = PracticeShortcut.destination(url) {
+                    updates.model.openPractice(shortcut)
+                } else if url.host != "wallet" && url.host != "coinbase"
+                            && !SolanaWallet.allCases.contains(where: { $0.callbackHost == url.host }) { return }
+                // An interrupted wallet request cannot be resumed by a cold-start URL.
+                showWelcome = false
+            }
+            .onReceive(updates.market.$openedAlertID) { if $0 != nil { showWelcome = false } }
+        } else {
+            ContentView()
+                .environmentObject(updates.store)
+                .environmentObject(updates.model)
+                .environmentObject(updates.market)
+                .environmentObject(updates.gas)
+                .environmentObject(updates.remote)
+                .environmentObject(updates.wallets)
         }
     }
 }

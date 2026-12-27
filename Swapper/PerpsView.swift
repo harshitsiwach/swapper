@@ -38,7 +38,7 @@ struct PerpCoin: View {
             }
         }
         .frame(width: size, height: size).background(Palette.ink).clipShape(Circle())
-        .overlay(Circle().strokeBorder(Palette.ink, lineWidth: 1.5))
+        .overlay(Circle().strokeBorder(Palette.edge, lineWidth: 1.5))
         .accessibilityHidden(true)
     }
 }
@@ -53,7 +53,7 @@ extension View {
 }
 
 struct PerpCard<Content: View>: View {
-    var fill: Color = .white
+    var fill: Color = Palette.surface
     @ViewBuilder let content: () -> Content
     var body: some View {
         VStack(alignment: .leading, spacing: 13, content: content)
@@ -112,7 +112,7 @@ struct PerpSheet<Content: View>: View {
                     }.accessibilityLabel("Cancel review").accessibilityIdentifier("perp-cancel")
                 }
                 content()
-                PerpButton("Go back", "perp-back", .white, action: cancel)
+                PerpButton("Go back", "perp-back", Palette.surface, action: cancel)
             }
             .padding(22).frame(maxWidth: 540).frame(maxWidth: .infinity)
         }

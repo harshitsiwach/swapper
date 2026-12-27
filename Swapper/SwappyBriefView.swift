@@ -140,7 +140,7 @@ struct SwappyBriefView: View {
             if let checked = data.checked {
                 Text("Coinbase / Checked \(checked.formatted(date: .omitted, time: .shortened))").font(.footnote.bold())
             }
-        }.padding(15).brutalCard(fill: .white, radius: 20, shadow: 4)
+        }.padding(15).brutalCard(fill: Palette.surface, radius: 20, shadow: 4)
     }
 }
 

@@ -66,7 +66,7 @@ struct MarketIntelCard: View {
                 Button("Retry \(section.title.lowercased())") { retry += 1 }.buttonStyle(.brutal(fill: accent))
             }
         }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-            .brutalCard(fill: section == .sentiment ? Palette.yellow : .white, radius: 22, shadow: 4)
+            .brutalCard(fill: section == .sentiment ? Palette.yellow : Palette.surface, radius: 22, shadow: 4)
             .onChange(of: assets) { _, _ in boardNews = nil }
             .task(id: [attempt, retry, scene == .active ? 1 : 0]) {
                 guard scene == .active else { return }
@@ -92,9 +92,9 @@ struct MarketIntelCard: View {
             }
             GeometryReader { proxy in
                 Capsule().fill(LinearGradient(colors: [Palette.pink, .white, Palette.lime], startPoint: .leading, endPoint: .trailing))
-                    .frame(height: 14).overlay(Capsule().stroke(Palette.ink, lineWidth: 2))
+                    .frame(height: 14).overlay(Capsule().stroke(Palette.edge, lineWidth: 2))
                     .overlay(alignment: .leading) {
-                        Circle().fill(.white).frame(width: 20, height: 20).overlay(Circle().stroke(Palette.ink, lineWidth: 3))
+                        Circle().fill(.white).frame(width: 20, height: 20).overlay(Circle().stroke(Palette.edge, lineWidth: 3))
                             .offset(x: max(0, proxy.size.width - 20) * CGFloat(value.score) / 100)
                     }
             }.frame(height: 16).padding(.vertical, 3).accessibilityHidden(true)
@@ -142,7 +142,7 @@ struct MarketIntelCard: View {
                             let ratio = NSDecimalNumber(decimal: value / maximum).doubleValue
                             Capsule().fill(Palette.cream).overlay(alignment: .leading) {
                                 Capsule().fill(volume ? Palette.cyan : Palette.lime).frame(width: proxy.size.width * ratio)
-                            }.overlay(Capsule().stroke(Palette.ink, lineWidth: 1.5))
+                            }.overlay(Capsule().stroke(Palette.edge, lineWidth: 1.5))
                         }.frame(height: 10).accessibilityHidden(true)
                     }
                 }.accessibilityElement(children: .combine)

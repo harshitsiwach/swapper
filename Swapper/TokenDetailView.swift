@@ -38,7 +38,7 @@ struct TokenDetailView: View {
                             Button { market.toggleWatch(asset) } label: {
                                 Image(systemName: watching ? "star.fill" : "star")
                                     .frame(width: 44, height: 44)
-                                    .brutalCard(fill: watching ? Palette.yellow : .white, radius: 22, shadow: 2)
+                                    .brutalCard(fill: watching ? Palette.yellow : Palette.surface, radius: 22, shadow: 2)
                             }.buttonStyle(.plain)
                                 .accessibilityLabel(watching ? "Remove from watchlist" : "Add to watchlist")
                                 .accessibilityIdentifier("toggle-watch")
@@ -132,7 +132,7 @@ struct TokenDetailView: View {
             Text("Coinbase samples in USD, not a swap quote.")
                 .font(.caption.weight(.medium)).foregroundStyle(Palette.muted)
         }
-        .padding(16).brutalCard(fill: .white, radius: 22, shadow: 4)
+        .padding(16).brutalCard(fill: Palette.surface, radius: 22, shadow: 4)
         .task(id: "\(period.rawValue)-\(attempt)-\(market.snapshot?.checkedAt.timeIntervalSince1970 ?? 0)") {
             let requested = period
             let values = try? await PriceHistory.shared.series(for: asset, period: requested)
@@ -170,7 +170,7 @@ struct WatchlistEditor: View {
                                 Spacer()
                                 Image(systemName: selected ? "checkmark.circle.fill" : "plus.circle")
                                     .font(.title2)
-                            }.padding(12).brutalCard(fill: selected ? Palette.mint : .white, radius: 14, shadow: 3)
+                            }.padding(12).brutalCard(fill: selected ? Palette.mint : Palette.surface, radius: 14, shadow: 3)
                         }
                         .buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
                         .accessibilityIdentifier("follow-\(asset.ticker)")

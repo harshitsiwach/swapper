@@ -81,7 +81,7 @@ struct StrategyLibraryView: View {
                 .accessibilityLabel("Remove \(query.rule.name) for \(query.asset.ticker)")
                 .accessibilityIdentifier("strategy-remove-\(plan.code)")
             }
-        }.brutalCard(fill: .white, radius: 20, shadow: 4)
+        }.brutalCard(fill: Palette.surface, radius: 20, shadow: 4)
     }
 }
 

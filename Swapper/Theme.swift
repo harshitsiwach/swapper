@@ -1,40 +1,61 @@
 import SwiftUI
 
-// Swapper design system — colorful maximal brutalism, iOS edition.
-// Thick ink borders, hard offset shadows, sticker badges, chunky type.
+enum AppAppearance: String, CaseIterable {
+    case system, light, dark
 
-extension Color {
-    init(hex: UInt32) {
-        self.init(
-            red: Double((hex >> 16) & 0xFF) / 255.0,
-            green: Double((hex >> 8) & 0xFF) / 255.0,
-            blue: Double(hex & 0xFF) / 255.0
-        )
+    var icon: String {
+        switch self {
+        case .system: "circle.lefthalf.filled"
+        case .light: "sun.max.fill"
+        case .dark: "moon.fill"
+        }
+    }
+
+    var scheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
     }
 }
 
-enum Palette {
-    static let cream = Color(hex: 0xFFF7E1)
-    static let card = Color(hex: 0xFFFDF6)
-    static let ink = Color(hex: 0x19191C)
-    static let yellow = Color(hex: 0xFFD22F)
-    static let pink = Color(hex: 0xFF69AA)
-    static let cyan = Color(hex: 0x63E8D1)
-    static let mint = Color(hex: 0xCCF8EB)
-    static let lime = Color(hex: 0xBAF25A)
-    static let danger = Color(hex: 0xA32432)
-    static let purple = Color(hex: 0x6332B8)
-    static let orange = Color(hex: 0xFF7A1A)
-    static let red = Color(hex: 0xFF4040)
-    static let muted = Color(hex: 0x5C5548)
+struct ThemeMenu: View {
+    @AppStorage(Preferences.appearance) private var appearance = AppAppearance.system
+
+    var body: some View {
+        Menu {
+            Picker("Theme", selection: $appearance) {
+                ForEach(AppAppearance.allCases, id: \.self) { option in
+                    Label(option.rawValue.capitalized, systemImage: option.icon).tag(option)
+                }
+            }.pickerStyle(.inline)
+        } label: {
+            VStack(spacing: 2) {
+                Image(systemName: appearance.icon).font(.system(size: 17, weight: .semibold))
+                Text("Theme").font(.manrope(11, bold: true)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Theme")
+        .accessibilityValue(appearance.rawValue.capitalized)
+        .accessibilityIdentifier("theme-menu")
+    }
 }
 
-extension Font {
-    static func display(_ size: CGFloat) -> Font {
-        .system(size: size, weight: .black, design: .rounded)
-    }
-    static func mono(_ size: CGFloat, weight: Font.Weight = .bold) -> Font {
-        .system(size: size, weight: weight, design: .monospaced)
+struct Wordmark: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.left.arrow.right")
+                .font(.system(size: 16, weight: .black))
+                .frame(width: 29, height: 29).foregroundStyle(Palette.black)
+                .background(Palette.gold, in: RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).stroke(Palette.black, lineWidth: 2))
+                .rotationEffect(.degrees(-6)).accessibilityHidden(true)
+            Text("Swapper").font(.display(24)).tracking(-1.2).lineLimit(1).minimumScaleFactor(0.68)
+        }
     }
 }
 
@@ -51,10 +72,10 @@ struct BrutalCardModifier: ViewModifier {
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .stroke(Palette.ink, lineWidth: 2.5)
+                    .stroke(Palette.edge, lineWidth: 1.8)
             )
             .compositingGroup()
-            .shadow(color: Palette.ink, radius: 0, x: shadow, y: shadow)
+            .shadow(color: Palette.shadow, radius: 0, x: shadow, y: shadow)
             .rotationEffect(.degrees(rotation))
     }
 }
@@ -77,7 +98,7 @@ struct Line: Shape {
 /// Chunky sticker label.
 struct Sticker: View {
     let text: String
-    var fill: Color = .white
+    var fill: Color = Palette.surface
     var foreground: Color = Palette.ink
 
     var body: some View {
@@ -89,9 +110,9 @@ struct Sticker: View {
             .foregroundColor(foreground)
             .background(fill)
             .clipShape(Capsule())
-            .overlay(Capsule().stroke(Palette.ink, lineWidth: 2))
+            .overlay(Capsule().stroke(Palette.edge, lineWidth: 1.5))
             .compositingGroup()
-            .shadow(color: Palette.ink, radius: 0, x: 2, y: 2)
+            .shadow(color: Palette.shadow, radius: 0, x: 2, y: 2)
             .rotationEffect(.degrees(-2))
     }
 }
@@ -107,7 +128,7 @@ struct BrutalButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: fontSize, weight: .heavy, design: .rounded))
+            .font(.display(fontSize))
             .foregroundColor(foreground)
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
@@ -116,13 +137,13 @@ struct BrutalButtonStyle: ButtonStyle {
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(Palette.ink, lineWidth: 3)
+                    .stroke(Palette.edge, lineWidth: 2)
             )
             .compositingGroup()
-            .shadow(color: Palette.ink, radius: 0,
-                    x: configuration.isPressed ? 0 : 4,
-                    y: configuration.isPressed ? 0 : 4)
-            .offset(x: configuration.isPressed ? 4 : 0, y: configuration.isPressed ? 4 : 0)
+            .shadow(color: Palette.shadow, radius: 0,
+                    x: configuration.isPressed ? 0 : 2,
+                    y: configuration.isPressed ? 0 : 3)
+            .offset(x: configuration.isPressed ? 2 : 0, y: configuration.isPressed ? 3 : 0)
             .opacity(enabled ? (configuration.isPressed ? 0.92 : 1.0) : 0.58)
     }
 }
@@ -136,13 +157,13 @@ struct ActionButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                if busy { ProgressView().tint(Palette.ink) }
+                if busy { ProgressView().tint(Palette.black) }
                 Text(title)
                 if !busy { Image(systemName: symbol).font(.headline.bold()) }
             }
             .frame(maxWidth: .infinity).frame(minHeight: 28)
         }
-        .buttonStyle(BrutalButtonStyle(fill: Palette.yellow, verticalPadding: 13, fontSize: 19))
+        .buttonStyle(BrutalButtonStyle(fill: Palette.gold, foreground: Palette.black, verticalPadding: 13, fontSize: 18))
         .disabled(busy)
     }
 }

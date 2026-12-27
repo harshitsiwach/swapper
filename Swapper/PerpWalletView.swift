@@ -80,7 +80,7 @@ private struct PerpWalletAccount: View {
             if let progress {
                 ProgressView(progress).frame(minHeight: 48)
                 if signing {
-                    PerpButton("Cancel before submission", "perp-abort", .white) {
+                    PerpButton("Cancel before submission", "perp-abort", Palette.surface) {
                         cancel()
                         problem = "Cancelled. No action was submitted."
                     }
@@ -141,7 +141,7 @@ private struct PerpWalletAccount: View {
                 Text(record.id).font(.mono(13)).textSelection(.enabled)
             }
             if record.pending || !record.setting {
-                PerpButton(record.pending ? "Check original action" : "Check order status", "perp-reconcile", .white) {
+                PerpButton(record.pending ? "Check original action" : "Check order status", "perp-reconcile", Palette.surface) {
                     run("Checking the original action...") { exchange in
                         account = nil
                         try await exchange.reconcile(record)

@@ -121,7 +121,7 @@ struct PortfolioView: View {
             HStack {
                 Text("Watchlist").font(.display(23))
                 Text("1D").font(.mono(12)).padding(.horizontal, 8).padding(.vertical, 4)
-                    .foregroundStyle(.white).background(Palette.ink, in: Capsule())
+                    .foregroundStyle(Palette.card).background(Palette.ink, in: Capsule())
                 Spacer()
                 Button { editWatchlist = true } label: {
                     Label("Edit", systemImage: "plus").font(.subheadline.bold()).frame(minHeight: 44)
@@ -140,7 +140,7 @@ struct PortfolioView: View {
                     if asset != market.watchlist.first { Divider() }
                     MarketRow(asset: asset) { detail = asset }
                 }
-            }.padding(.horizontal, 16).brutalCard(fill: .white, shadow: 4)
+            }.padding(.horizontal, 16).brutalCard(fill: Palette.surface, shadow: 4)
             if market.failed {
                 Text("Price update failed. Tap refresh to retry.").foregroundStyle(Palette.danger)
             }
@@ -251,7 +251,7 @@ private struct HoldingsView: View {
                             .frame(width: 44, height: 44).brutalCard(fill: Palette.yellow, radius: 14, shadow: 2)
                     }
                     .buttonStyle(.plain).accessibilityLabel("Swap \(row.asset.ticker) on \(row.asset.chainMeta.name)")
-                }.padding(12).brutalCard(fill: .white, radius: 16, shadow: 3)
+                }.padding(12).brutalCard(fill: Palette.surface, radius: 16, shadow: 3)
             }
         }
         .sheet(item: $detail) { TokenDetailView(asset: $0, swap: swap) }
@@ -300,7 +300,7 @@ private struct HoldingsView: View {
                 Image(systemName: "chevron.down").font(.caption.bold())
             }
             .font(.display(15)).padding(.horizontal, 12).frame(minHeight: 44)
-            .brutalCard(fill: .white, radius: 22, shadow: 2)
+            .brutalCard(fill: Palette.surface, radius: 22, shadow: 2)
         }.accessibilityHint("Filter holdings and USD value by network")
     }
 

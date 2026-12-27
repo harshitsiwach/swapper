@@ -170,7 +170,7 @@ struct GasView: View {
                                     }
                                 }
                             }
-                        }.padding(14).brutalCard(fill: selected == network ? Palette.mint : .white, shadow: 3)
+                        }.padding(14).brutalCard(fill: selected == network ? Palette.mint : Palette.surface, shadow: 3)
                     }
                     Text("Swapper checks every minute while open. iOS controls background checks, so brief drops can be missed.")
                         .font(.footnote)

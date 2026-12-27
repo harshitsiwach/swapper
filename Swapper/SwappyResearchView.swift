@@ -147,6 +147,6 @@ struct SwappyResearchView: View {
                 Text("USD rates checked \(market.last.date.formatted(date: .abbreviated, time: .shortened))")
                     .font(.caption).foregroundStyle(Palette.muted)
             }
-        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).brutalCard(fill: .white, radius: 20, shadow: 4)
+        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).brutalCard(fill: Palette.surface, radius: 20, shadow: 4)
     }
 }

@@ -19,7 +19,7 @@ struct HistoryPicker: View {
                 .accessibilityAddTraits(period == item ? .isSelected : [])
                 .accessibilityIdentifier("period-\(item.rawValue)")
             }
-        }.padding(3).background(.white, in: Capsule()).overlay(Capsule().stroke(Palette.ink, lineWidth: 2))
+        }.padding(3).background(Palette.surface, in: Capsule()).overlay(Capsule().stroke(Palette.edge, lineWidth: 2))
     }
 }
 
@@ -31,7 +31,7 @@ struct ChangeBadge: View {
             .foregroundStyle(Palette.ink).padding(.horizontal, 8).padding(.vertical, 4)
             .background(text.hasPrefix("-") ? Palette.pink : text.hasPrefix("+") ? Palette.lime : Palette.cream,
                         in: Capsule())
-            .overlay(Capsule().stroke(Palette.ink, lineWidth: 1.5))
+            .overlay(Capsule().stroke(Palette.edge, lineWidth: 1.5))
     }
 }
 

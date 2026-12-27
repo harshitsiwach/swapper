@@ -35,31 +35,31 @@ struct SwapView: View {
         ScrollView {
             VStack(spacing: 9) {
                 if let from = viewModel.fromAsset, let to = viewModel.toAsset {
-                    LevelBanner(xp: store.xp, mood: viewModel.quoteLoading ? .looking :
-                                    viewModel.quoteError != nil ? .concerned : .happy)
                     VStack(spacing: 0) {
-                        sendPanel(from)
-                        ZStack {
-                            Rectangle().fill(Palette.mint)
-                            Line().stroke(Palette.ink, style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
-                        }.frame(height: 2).overlay { pairControls }.zIndex(1)
-                        receivePanel(to)
+                        pairControls.padding(.bottom, 8)
+                        sendPanel(from).clipShape(RoundedRectangle(cornerRadius: 18))
+                        Color.clear.frame(height: 8).overlay { flipButton }.zIndex(1)
+                        receivePanel(to).clipShape(RoundedRectangle(cornerRadius: 18))
+                        QuoteFlowView(viewModel: viewModel) { editing = false; viewModel.reviewing = true }
+                            .padding(.top, 8)
                     }
-                    .brutalCard(fill: .white, radius: 25, shadow: 5)
-                    QuoteFlowView(viewModel: viewModel) { editing = false; viewModel.reviewing = true }
+                    .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 16)
+                    .brutalCard(radius: 24, shadow: 3)
+                    .padding(.bottom, 8)
                     HStack(spacing: 12) {
                         Button { editing = false; viewModel.showingSwappy = true } label: {
                             HStack(spacing: 6) {
                                 Image("SwappyHello").resizable().scaledToFit().frame(width: 36).accessibilityHidden(true)
                                 Text("Ask Swappy")
                             }.frame(maxWidth: .infinity, minHeight: 44)
-                                .brutalCard(fill: Palette.cyan, radius: 16, shadow: 2)
+                                .background(Palette.mint, in: RoundedRectangle(cornerRadius: 14))
                         }.accessibilityIdentifier("ask-swappy")
                         Button { editing = false; showingGas = true } label: {
                             Label("Gas tracker", systemImage: "fuelpump.fill").frame(maxWidth: .infinity, minHeight: 44)
-                                .brutalCard(fill: Palette.card, radius: 16, shadow: 2)
+                                .background(Palette.card, in: RoundedRectangle(cornerRadius: 14))
+                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Palette.line))
                         }.accessibilityIdentifier("gas-tracker")
-                    }.font(.display(16)).buttonStyle(.plain)
+                    }.font(.manrope(15, bold: true)).buttonStyle(.plain)
                     if let order = store.activeOrder {
                         Button { onOpenDeposit(order.localId) } label: {
                             HStack {
@@ -71,11 +71,11 @@ struct SwapView: View {
                     }
                     Label(showUSD ? "USD via Coinbase. Rift quotes can change." :
                             "Rift estimates can change at execution.", systemImage: "info.circle")
-                        .font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
+                        .font(.manrope(13)).foregroundStyle(Palette.muted)
                         .frame(maxWidth: .infinity)
                 }
             }
-            .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 6)
+            .padding(.horizontal, 16).padding(.vertical, 8)
             .frame(maxWidth: 580).frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
@@ -150,7 +150,7 @@ struct SwapView: View {
     private func sendPanel(_ asset: Asset) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("YOU SEND").font(.mono(13)).tracking(0.8)
+                Text("You send").font(.manrope(15, bold: true))
                 Spacer()
                 if owner != nil && asset.walletSupported && !hidden {
                     Button {
@@ -170,7 +170,8 @@ struct SwapView: View {
                     TextField("0.00", text: Binding(get: { viewModel.amount }, set: { input in
                         viewModel.amount = locale.decimalSeparator == "," ? input.replacingOccurrences(of: ",", with: ".") : input
                     }))
-                    .focused($editing).keyboardType(.decimalPad).font(.display(42)).minimumScaleFactor(0.55)
+                    .focused($editing).keyboardType(.decimalPad).font(.display(38)).monospacedDigit()
+                    .tracking(-1.5).minimumScaleFactor(0.5).frame(minHeight: 46)
                     .accessibilityLabel("Amount to send in \(asset.ticker)").accessibilityIdentifier("send-amount")
                     SwapDollarEstimate(asset: asset, amount: viewModel.inputError == nil ? viewModel.amount : nil)
                 }
@@ -193,53 +194,56 @@ struct SwapView: View {
             }
             if owner != nil && !hidden { network(asset) }
         }
-        .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 25).background(Color.white)
+        .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 21).background(Palette.well)
     }
 
     private func receivePanel(_ asset: Asset) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Text("YOU RECEIVE").font(.mono(13)).tracking(0.8)
+                Text("You receive").font(.manrope(15, bold: true))
                 Spacer(); network(asset)
             }
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 1) {
                     if let quote = viewModel.quote {
                         Text(Amounts.formatted(quote.estimatedAmountOut, maxFrac: 8))
-                            .font(.display(38)).lineLimit(1).minimumScaleFactor(0.42)
+                            .font(.display(36)).monospacedDigit().tracking(-1.2)
+                            .lineLimit(1).minimumScaleFactor(0.42)
                             .accessibilityLabel("Estimated receipt: \(quote.estimatedAmountOut) \(asset.ticker)")
                             .accessibilityIdentifier("estimated-receipt")
                     } else if viewModel.inputError == nil && viewModel.quoteError == nil {
-                        Text("0.00").font(.display(38)).hidden().frame(maxWidth: 150)
+                        Text("0.00").font(.display(36)).hidden().frame(maxWidth: 150)
                             .overlay {
                                 RoundedRectangle(cornerRadius: 10).fill(Palette.ink.opacity(0.08)).frame(height: 34)
                                 ProgressView().tint(Palette.ink).accessibilityLabel("Fetching quote")
                             }
-                    } else { Text("0.00").font(.display(38)).foregroundStyle(Palette.muted) }
+                    } else { Text("0.00").font(.display(36)).foregroundStyle(Palette.muted) }
                     SwapDollarEstimate(asset: asset, amount: viewModel.quote?.estimatedAmountOut)
                 }
                 Spacer(minLength: 0); token(asset, side: .receive)
             }
             if let quote = viewModel.quote, let from = viewModel.fromAsset,
                let rate = Amounts.rate(input: quote.amountIn, output: quote.estimatedAmountOut) {
-                Text("1 \(from.ticker) ≈ \(rate) \(asset.ticker)").font(.mono(13)).lineLimit(1).minimumScaleFactor(0.75)
-            } else { Text("Estimated output").font(.mono(13)).foregroundStyle(Palette.muted) }
+                Text("1 \(from.ticker) ≈ \(rate) \(asset.ticker)").font(.manrope(13, bold: true))
+                    .foregroundStyle(Palette.muted).lineLimit(1).minimumScaleFactor(0.75)
+            } else { Text("Estimated output").font(.manrope(13, bold: true)).foregroundStyle(Palette.muted) }
         }
-        .padding(.horizontal, 18).padding(.top, 31).padding(.bottom, 14).background(Palette.mint)
+        .padding(.horizontal, 14).padding(.top, 23).padding(.bottom, 14).background(Palette.receive)
     }
 
     private func network(_ asset: Asset) -> some View {
         HStack(spacing: 6) {
             NetworkBadge(chainId: asset.chain, size: 18).accessibilityHidden(true)
-            Text(asset.chainMeta.name).font(.system(.footnote, design: .rounded, weight: .bold))
+            Text(asset.chainMeta.name).font(.manrope(13, bold: true)).foregroundStyle(Palette.muted)
         }
     }
 
     private func preset(_ label: String, amount: String) -> some View {
         Button { viewModel.amount = amount; editing = false } label: {
-            Text(label).font(.mono(13)).frame(maxWidth: .infinity).padding(.vertical, 7)
-                .background(viewModel.amount == amount ? Palette.yellow : Palette.card, in: Capsule())
-                .overlay(Capsule().strokeBorder(Palette.ink, lineWidth: 1.5))
+            Text(label).font(.manrope(14, bold: true)).monospacedDigit()
+                .foregroundStyle(viewModel.amount == amount ? Palette.black : Palette.ink)
+                .frame(maxWidth: .infinity).padding(.vertical, 7)
+                .background(viewModel.amount == amount ? Palette.gold : Palette.card, in: RoundedRectangle(cornerRadius: 10))
                 .frame(minHeight: 44).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
@@ -252,9 +256,8 @@ struct SwapView: View {
                 Image(systemName: "chevron.down").font(.caption.bold())
             }
             .padding(.leading, 8).padding(.trailing, 12).frame(height: 48)
-            .background(Color.white, in: Capsule()).overlay(Capsule().stroke(Palette.ink, lineWidth: 2.2))
-            .compositingGroup()
-            .shadow(color: Palette.ink, radius: 0, x: 2, y: 3)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 15))
+            .overlay(RoundedRectangle(cornerRadius: 15).stroke(Palette.line))
         }.buttonStyle(.plain).layoutPriority(1)
         .accessibilityLabel("Change \(side.rawValue) asset, \(asset.ticker) on \(asset.chainMeta.name)")
         .accessibilityIdentifier("pick-\(side.rawValue)")
@@ -262,31 +265,34 @@ struct SwapView: View {
 
     private var pairControls: some View {
         let saved = store.savedPairs.contains(viewModel.pair)
-        return HStack {
-            Button { store.togglePair(viewModel.pair) } label: {
-                Label(saved ? "Saved" : "Save", systemImage: saved ? "star.fill" : "star")
-                    .padding(.horizontal, 11).frame(height: 31)
-                    .brutalCard(fill: saved ? Palette.yellow : Palette.card, radius: 16, shadow: 2)
-                    .frame(minHeight: 44).contentShape(Rectangle())
-            }
-            .accessibilityLabel(saved ? "Remove saved pair" : "Save this pair")
-            .accessibilityIdentifier("save-pair")
-            .sensoryFeedback(.selection, trigger: saved)
-            Spacer()
+        return HStack(spacing: 4) {
+            Text("Swap").font(.display(28)).tracking(-1).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            Button { editing = false; viewModel.showingRadar = true } label: {
+                Text("Meme Radar").lineLimit(1).minimumScaleFactor(0.8)
+                    .padding(.horizontal, 8).frame(minHeight: 44)
+                    .background(Palette.receive, in: RoundedRectangle(cornerRadius: 12))
+            }.accessibilityIdentifier("open-radar")
             Button { editing = false; showingPairs = true } label: {
                 HStack(spacing: 6) {
                     Text("Pairs")
                     Image(systemName: "chevron.down").font(.caption.bold())
                 }
-                .padding(.horizontal, 11).frame(height: 31)
-                .brutalCard(fill: Palette.card, radius: 16, shadow: 2)
-                .frame(minHeight: 44).contentShape(Rectangle())
+                .padding(.horizontal, 8).frame(minHeight: 44).contentShape(Rectangle())
             }
             .accessibilityLabel("Choose a swap pair")
             .accessibilityIdentifier("open-pairs")
+            Button { store.togglePair(viewModel.pair) } label: {
+                Image(systemName: saved ? "star.fill" : "star")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(saved ? Palette.favorite : Palette.ink)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel(saved ? "Remove saved pair" : "Save this pair")
+            .accessibilityIdentifier("save-pair")
+            .sensoryFeedback(.selection, trigger: saved)
         }
-        .font(.display(14)).buttonStyle(.plain).padding(.horizontal, 18)
-        .overlay { flipButton }
+        .font(.manrope(15, bold: true)).buttonStyle(.plain).padding(.leading, 5)
     }
 
     private var flipButton: some View {
@@ -295,9 +301,9 @@ struct SwapView: View {
             viewModel.selectPair(SwapPair(fromId: viewModel.toId, toId: viewModel.fromId))
             withAnimation(reduced ? nil : .snappy(duration: 0.32)) { rotation += 180 }
         } label: {
-            Image(systemName: "arrow.up.arrow.down").font(.system(size: 22, weight: .black))
-                .rotationEffect(.degrees(rotation)).frame(width: 50, height: 50)
-                .brutalCard(fill: Palette.pink, radius: 16, shadow: 3)
+            Image(systemName: "arrow.up.arrow.down").font(.system(size: 19, weight: .bold))
+                .rotationEffect(.degrees(rotation)).frame(width: 44, height: 44)
+                .brutalCard(radius: 14, shadow: 1)
         }.buttonStyle(.plain).accessibilityLabel("Reverse swap").sensoryFeedback(.selection, trigger: rotation)
     }
 
@@ -380,7 +386,7 @@ private struct PairPicker: View {
             }
             .buttonStyle(.plain)
             .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 8)
-            .brutalCard(fill: current == pair ? Palette.mint : .white, radius: 16, shadow: 3)
+            .brutalCard(fill: current == pair ? Palette.mint : Palette.surface, radius: 16, shadow: 3)
         }
     }
 }

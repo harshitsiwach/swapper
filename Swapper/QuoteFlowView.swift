@@ -68,7 +68,7 @@ struct RouteDetails: View {
                             Text("Route details").fixedSize()
                             Text("Route").fixedSize()
                             Color.clear.frame(width: 0, height: 1)
-                        }.font(.system(.subheadline, design: .rounded, weight: .heavy))
+                        }.font(.display(15))
                         Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption.bold())
                     }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                 }
@@ -78,10 +78,9 @@ struct RouteDetails: View {
                 TimelineView(.periodic(from: .now, by: 1)) { time in
                     let seconds = max(0, Int(ceil(expiry.timeIntervalSince(time.date))))
                     HStack(spacing: 5) {
-                        Circle().fill(seconds > 0 ? Palette.lime : Palette.red).frame(width: 9, height: 9)
-                            .overlay(Circle().stroke(Palette.ink, lineWidth: 1.3))
+                        Circle().fill(seconds > 0 ? Palette.positive : Palette.danger).frame(width: 8, height: 8)
                         Text(seconds > 0 ? String(format: "%d:%02d", seconds / 60, seconds % 60) : "Expired")
-                            .font(.mono(13))
+                            .font(.manrope(14, bold: true)).monospacedDigit()
                     }.fixedSize().accessibilityLabel(seconds > 0 ? "Quote expires in \(seconds) seconds" : "Quote expired")
                 }
                 if let onRefresh {
@@ -105,7 +104,7 @@ struct RouteDetails: View {
                     }
                 }
                 .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                .brutalCard(fill: .white, radius: 18, shadow: 3)
+                .brutalCard(fill: Palette.surface, radius: 18, shadow: 3)
                 .padding(.bottom, 6)
             }
         }.foregroundStyle(Palette.ink)
@@ -158,7 +157,7 @@ private struct RouteLeg: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(delivery ? "Delivery on \(destination.chainMeta.name)" : RouteVenue.name(step.venue ?? ""))
-                    .font(.system(.headline, design: .rounded, weight: .heavy))
+                    .font(.display(17))
                 if !delivery, let from = step.from, let to = step.to {
                     Text("\(label(from)) → \(label(to))")
                         .font(.footnote.weight(.semibold)).foregroundStyle(Palette.muted)

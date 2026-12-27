@@ -45,16 +45,16 @@ struct SwapJourney: View {
                     let top: CGFloat = compact ? 0 : 48
                     ZStack(alignment: .topLeading) {
                         Capsule().fill(Palette.cream).frame(width: step * 3, height: 7)
-                            .overlay(Capsule().stroke(Palette.ink, lineWidth: 1.5))
+                            .overlay(Capsule().stroke(Palette.edge, lineWidth: 1.5))
                             .offset(x: step / 2, y: top + 8)
                         Capsule().fill(Palette.cyan).frame(width: width, height: 7)
                             .offset(x: step / 2, y: top + 8)
                         ForEach(1...4, id: \.self) { index in
                             VStack(spacing: 5) {
                                 let done = index < state.stage || state.stage == 4
-                                Circle().fill(done ? Palette.lime : index == state.stage ? Palette.yellow : Color.white)
+                                Circle().fill(done ? Palette.lime : index == state.stage ? Palette.yellow : Palette.surface)
                                     .frame(width: 23, height: 23)
-                                    .overlay(Circle().stroke(Palette.ink, lineWidth: 2))
+                                    .overlay(Circle().stroke(Palette.edge, lineWidth: 2))
                                     .overlay {
                                         if done { Image(systemName: "checkmark").font(.system(size: 12, weight: .black)) }
                                         else { Text("\(index)").font(.mono(12)) }

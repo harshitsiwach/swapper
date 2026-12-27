@@ -14,7 +14,7 @@ struct SwappyMarketPicker: View {
                 TokenBadge(asset: asset, size: 26).accessibilityHidden(true)
                 Text(asset.ticker).font(.display(17))
                 Image(systemName: "chevron.down").font(.caption.bold())
-            }.padding(.horizontal, 12).frame(minHeight: 48).brutalCard(fill: .white, radius: 16, shadow: 2)
+            }.padding(.horizontal, 12).frame(minHeight: 48).brutalCard(fill: Palette.surface, radius: 16, shadow: 2)
         }.accessibilityLabel(excluding == nil ? "Market: \(asset.ticker)" : "Compare against: \(asset.ticker)")
     }
 }
@@ -65,7 +65,7 @@ struct MarketPulseView: View {
                                 Text(asset.ticker).font(.display(17))
                                 Spacer()
                                 Text("$0000.00").redacted(reason: .placeholder)
-                            }.padding().brutalCard(fill: .white, shadow: 2)
+                            }.padding().brutalCard(fill: Palette.surface, shadow: 2)
                         }
                     } else {
                         HStack(spacing: 10) {
@@ -73,7 +73,7 @@ struct MarketPulseView: View {
                                 .frame(width: 70).accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(engine).font(.caption.bold()).foregroundStyle(Palette.muted)
-                                Text(PulseReading.summary(query, readings: rows)).font(.system(.headline, design: .rounded))
+                                Text(PulseReading.summary(query, readings: rows)).font(.manrope(17, bold: true))
                                     .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("pulse-summary")
                             }
                         }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
@@ -86,7 +86,7 @@ struct MarketPulseView: View {
                                         row(asset).padding(.horizontal, 14).padding(.vertical, 10).contentShape(Rectangle())
                                     }.accessibilityIdentifier("pulse-\(asset.ticker)")
                                 }
-                            }.brutalCard(fill: .white, radius: 22, shadow: 4)
+                            }.brutalCard(fill: Palette.surface, radius: 22, shadow: 4)
                         } else {
                             lensPicker
                             ForEach(query.assets) { asset in
@@ -103,7 +103,7 @@ struct MarketPulseView: View {
                                             Text("High \(reading.high.price)")
                                         }.font(.caption.bold()).foregroundStyle(Palette.muted)
                                     }
-                                }.padding(15).brutalCard(fill: .white, radius: 20, shadow: 3)
+                                }.padding(15).brutalCard(fill: Palette.surface, radius: 20, shadow: 3)
                             }
                             Text(query.lens.explanation).font(.subheadline.weight(.medium))
                         }
@@ -122,7 +122,7 @@ struct MarketPulseView: View {
                             Button { alert = asset } label: { Label("Price alert", systemImage: "bell.fill").frame(maxWidth: .infinity) }
                                 .buttonStyle(.brutal(fill: Palette.pink)).accessibilityIdentifier("pulse-alert")
                             Button { followUp(example) } label: { Text("Swap example").frame(maxWidth: .infinity) }
-                                .buttonStyle(.brutal(fill: .white)).accessibilityIdentifier("pulse-swap")
+                                .buttonStyle(.brutal(fill: Palette.surface)).accessibilityIdentifier("pulse-swap")
                         }
                     }
                     if !overview {
@@ -169,7 +169,7 @@ struct MarketPulseView: View {
                 ForEach([HistoryPeriod.day, .week], id: \.self) { period in
                     segment(period.rawValue, selected: query.period == period) { query.period = period }
                 }
-            }.padding(3).brutalCard(fill: .white, radius: 24, shadow: 2)
+            }.padding(3).brutalCard(fill: Palette.surface, radius: 24, shadow: 2)
         }
     }
 
@@ -179,7 +179,7 @@ struct MarketPulseView: View {
                 segment(lens.label, selected: lens == query.lens) { query.lens = lens }
                     .frame(maxWidth: .infinity)
             }
-        }.padding(3).brutalCard(fill: .white, radius: 23, shadow: 2)
+        }.padding(3).brutalCard(fill: Palette.surface, radius: 23, shadow: 2)
     }
 
     private func segment(_ label: String, selected: Bool, select: @escaping () -> Void) -> some View {

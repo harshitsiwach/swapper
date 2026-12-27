@@ -79,7 +79,7 @@ struct QuestView: View {
                                             .font(.footnote.bold()).foregroundStyle(Palette.danger)
                                     }
                                 }
-                                .padding(18).brutalCard(fill: order.status == "delivered" ? Palette.mint : .white, shadow: 4)
+                                .padding(18).brutalCard(fill: order.status == "delivered" ? Palette.mint : Palette.surface, shadow: 4)
                             }.buttonStyle(.plain)
                         }
                     }

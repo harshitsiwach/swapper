@@ -168,7 +168,7 @@ struct PaperPerpView: View {
             ForEach(book.positions.filter { $0.coin != selected }) { p in
                 Divider()
                 PaperHoldingView(position: p, mark: prices?.markets[p.coin]?.mark)
-                PerpButton("View \(p.coin)", "perp-view-\(p.coin)", .white) { selected = p.coin }
+                PerpButton("View \(p.coin)", "perp-view-\(p.coin)", Palette.surface) { selected = p.coin }
             }
             Button("Reset paper account", role: .destructive) { resetting = true }
                 .font(.subheadline.bold()).frame(minHeight: 44).foregroundStyle(Palette.danger)

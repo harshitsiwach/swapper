@@ -90,7 +90,7 @@ struct PriceAlertsView: View {
                     Button("Sync") { remote.resume() }.font(.headline).frame(minWidth: 48, minHeight: 44)
                 }
             }
-        }.padding(16).brutalCard(fill: .white, shadow: 3)
+        }.padding(16).brutalCard(fill: Palette.surface, shadow: 3)
     }
 
     private var editor: some View {
@@ -173,7 +173,7 @@ struct PriceAlertsView: View {
             if let message { Text(message).font(.footnote.bold()) }
             Text("Save a pair on Swap to watch its rate here. Only distinct, supported currencies are available.")
                 .font(.footnote).foregroundStyle(Palette.muted)
-        }.padding(16).brutalCard(fill: .white, radius: 22, shadow: 4)
+        }.padding(16).brutalCard(fill: Palette.surface, radius: 22, shadow: 4)
     }
 
     @ViewBuilder private var permissions: some View {
@@ -216,7 +216,7 @@ struct PriceAlertsView: View {
             Button { market.remove(item); message = nil } label: {
                 Image(systemName: "trash").frame(width: 44, height: 44)
             }.accessibilityLabel("Remove \(item.summary)")
-        }.padding(14).brutalCard(fill: item.triggeredAt == nil ? .white : Palette.mint, shadow: 3)
+        }.padding(14).brutalCard(fill: item.triggeredAt == nil ? Palette.surface : Palette.mint, shadow: 3)
     }
 
     private func networkLabel(_ pair: MarketPair) -> String {

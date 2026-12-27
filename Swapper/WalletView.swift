@@ -67,6 +67,7 @@ struct WalletView: View {
         }
         .tint(Palette.ink)
         .onAppear { wallets.error = nil }
+        .task { await wallets.restoreSavedPrivy() }
         .alert("Can't open \(wallets.unavailableWallet?.rawValue ?? "wallet")", isPresented: Binding(
             get: { wallets.unavailableWallet != nil },
             set: { if !$0 { wallets.unavailableWallet = nil } }
@@ -267,7 +268,7 @@ struct WalletView: View {
         VStack(spacing: 10) {
             HStack(spacing: 6) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Reown Wallet").font(.system(.title2, design: .rounded, weight: .black))
+                    Text("Reown Wallet").font(.display(22))
                     Text("Sign in through your browser for Ethereum, Base and more.")
                         .font(.subheadline.weight(.semibold))
                 }
@@ -287,7 +288,7 @@ struct WalletView: View {
                     Text("Continue with Google").font(.headline)
                 }
                 .frame(maxWidth: .infinity, minHeight: 48)
-                .brutalCard(fill: .white, radius: 14, shadow: 2)
+                .brutalCard(fill: Palette.surface, radius: 14, shadow: 2)
             }
             Button { Task { await wallets.connect(.email) } } label: {
                 Label("Continue with email", systemImage: "envelope.fill")
@@ -346,7 +347,7 @@ struct WalletView: View {
         } label: {
             HStack(spacing: 14) {
                 Image(icon).resizable().scaledToFit().frame(width: 34, height: 34)
-                    .background(choice == .solflare ? Palette.ink : Color.clear)
+                    .background(choice == .solflare ? Palette.black : Color.clear)
                     .clipShape(RoundedRectangle(cornerRadius: 8)).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(choice.rawValue).font(.display(18))
@@ -357,7 +358,7 @@ struct WalletView: View {
                 Spacer()
                 Image(systemName: choice.isQR ? "qrcode" : "arrow.up.right").font(.headline.bold())
             }
-            .padding(.horizontal, 14).padding(.vertical, 9).brutalCard(fill: .white, radius: 16, shadow: 3)
+            .padding(.horizontal, 14).padding(.vertical, 9).brutalCard(fill: Palette.surface, radius: 16, shadow: 3)
         }
         .buttonStyle(.plain).accessibilityLabel(choice.rawValue)
         .accessibilityHint(choice.isQR ? "Scan from another device" : "Opens the app on this iPhone")
@@ -436,6 +437,6 @@ private struct WalletBalances: View {
         } label: {
             Label("Balances", systemImage: "chart.pie.fill").font(.headline).frame(minHeight: 44)
         }
-        .padding(.horizontal, 12).brutalCard(fill: .white, radius: 14, shadow: 2)
+        .padding(.horizontal, 12).brutalCard(fill: Palette.surface, radius: 14, shadow: 2)
     }
 }

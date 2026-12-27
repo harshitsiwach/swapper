@@ -5,9 +5,9 @@ private struct BrutalField: ViewModifier {
         content
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(Color.white)
+            .background(Palette.surface)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Palette.ink, lineWidth: 2.5))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Palette.edge, lineWidth: 2.5))
     }
 }
 
@@ -65,7 +65,7 @@ struct AssetPickerView: View {
                         Button { favoritesOnly.toggle() } label: {
                             Image(systemName: favoritesOnly ? "star.fill" : "star")
                                 .font(.headline).frame(width: 44, height: 44)
-                                .brutalCard(fill: favoritesOnly ? Palette.yellow : .white, radius: 14, shadow: 3)
+                                .brutalCard(fill: favoritesOnly ? Palette.yellow : Palette.surface, radius: 14, shadow: 3)
                         }.buttonStyle(.plain).accessibilityIdentifier("favorites-filter")
                             .accessibilityLabel(favoritesOnly ? "Show all tokens" : "Show favorite tokens")
                             .accessibilityAddTraits(favoritesOnly ? .isSelected : [])
@@ -155,11 +155,11 @@ struct AssetPickerView: View {
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 12)
                                     .padding(.horizontal, 8)
-                                    .background(asset.id == selectedId ? Palette.lime : Color.white)
+                                    .background(asset.id == selectedId ? Palette.lime : Palette.surface)
                                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Palette.ink, lineWidth: 3))
+                                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Palette.edge, lineWidth: 3))
                                     .compositingGroup()
-                                    .shadow(color: Palette.ink, radius: 0, x: 3, y: 3)
+                                    .shadow(color: Palette.shadow, radius: 0, x: 3, y: 3)
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityIdentifier("asset-\(asset.id)")
@@ -208,14 +208,14 @@ struct AssetPickerView: View {
     private func chip(_ label: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(label)
-                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .font(.manrope(13, bold: true))
                 .foregroundColor(Palette.ink)
                 .padding(.horizontal, 12).padding(.vertical, 7)
-                .background(active ? Palette.yellow : Color.white)
+                .background(active ? Palette.yellow : Palette.surface)
                 .clipShape(Capsule())
-                .overlay(Capsule().stroke(Palette.ink, lineWidth: 2))
+                .overlay(Capsule().stroke(Palette.edge, lineWidth: 2))
                 .compositingGroup()
-                .shadow(color: Palette.ink, radius: 0, x: active ? 2 : 0, y: active ? 2 : 0)
+                .shadow(color: Palette.shadow, radius: 0, x: active ? 2 : 0, y: active ? 2 : 0)
                 .frame(minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -229,14 +229,14 @@ struct AssetPickerView: View {
                 badge()
                 Text(label)
             }
-            .font(.system(size: 13, weight: .bold, design: .rounded))
+            .font(.manrope(13, bold: true))
             .foregroundColor(Palette.ink)
             .padding(.horizontal, 12).padding(.vertical, 7)
-            .background(active ? Palette.yellow : Color.white)
+            .background(active ? Palette.yellow : Palette.surface)
             .clipShape(Capsule())
-            .overlay(Capsule().stroke(Palette.ink, lineWidth: 2))
+            .overlay(Capsule().stroke(Palette.edge, lineWidth: 2))
             .compositingGroup()
-            .shadow(color: Palette.ink, radius: 0, x: active ? 2 : 0, y: active ? 2 : 0)
+            .shadow(color: Palette.shadow, radius: 0, x: active ? 2 : 0, y: active ? 2 : 0)
             .frame(minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -278,16 +278,16 @@ struct AssetPickerView: View {
                 .brutalField().textInputAutocapitalization(.never).autocorrectionDisabled()
 
             if let formError {
-                Text(formError).font(.footnote.weight(.bold)).foregroundColor(Color(hex: 0xB00020))
+                Text(formError).font(.footnote.weight(.bold)).foregroundColor(Palette.danger)
             }
             Text("Double-check the contract/mint before depositing — a wrong-address transfer cannot be undone.")
-                .font(.caption.weight(.semibold)).foregroundColor(Color(hex: 0x9A4A00))
+                .font(.caption.weight(.semibold)).foregroundColor(Palette.warning)
 
             Button("Add & select") { submitCustom() }
                 .buttonStyle(.brutal(fill: Palette.yellow))
         }
         .padding(16)
-        .background(Color.white)
+        .background(Palette.surface)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
             .stroke(Palette.ink, style: StrokeStyle(lineWidth: 2.5, dash: [6, 5])))

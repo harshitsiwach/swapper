@@ -7,6 +7,11 @@ struct SwapAttributes: ActivityAttributes {
     let route: String
     var remote: Bool?
 
+    var url: URL? {
+        guard let id = UUID(uuidString: localId) else { return nil }
+        return URL(string: "swapper-ios://activity/\(id.uuidString)")
+    }
+
     struct ContentState: Codable, Hashable {
         let status: String
         let checkedAt: Date
@@ -27,6 +32,8 @@ struct SwapAttributes: ActivityAttributes {
 
         var symbol: String {
             switch status {
+            case "pending": return "hourglass"
+            case "funded": return "arrow.down.circle.fill"
             case "delivered": return "checkmark.circle.fill"
             case "refunded": return "arrow.uturn.backward.circle.fill"
             case "expired", "frozen", "underfunded": return "exclamationmark.triangle.fill"
@@ -43,6 +50,30 @@ struct SwapAttributes: ActivityAttributes {
             case "delivered": return 4
             default: return 0
             }
+        }
+    }
+}
+
+// The same stale rule must apply to all four presentations, including minimal.
+struct SwapGlance {
+    let state: SwapAttributes.ContentState
+    let stale: Bool
+
+    var stage: Int { stale ? 0 : state.stage }
+    var title: String { stale ? "Open Swapper for the latest status" : state.title }
+    var symbol: String { stale ? "arrow.clockwise" : state.symbol }
+    var compact: String {
+        if stale { return "Open" }
+        switch state.status {
+        case "awaiting_deposit": return "Wait"
+        case "pending": return "Check"
+        case "funded": return "Seen"
+        case "executing": return "Swap"
+        case "delivered": return "Done"
+        case "refunded": return "Refund"
+        case "expired": return "Ended"
+        case "underfunded", "frozen": return "Help"
+        default: return "Open"
         }
     }
 }

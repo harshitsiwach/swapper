@@ -65,6 +65,9 @@ struct ContentView: View {
         .fullScreenCover(isPresented: $viewModel.showingSwappy) {
             SwappyView(viewModel: viewModel)
         }
+        .sheet(isPresented: $viewModel.showingRadar) {
+            MemeRadarView(trackingPaused: store.activeOrder != nil)
+        }
         .fullScreenCover(isPresented: $viewModel.showingPerps) {
             PerpsView()
         }
@@ -135,7 +138,8 @@ struct ContentView: View {
         .onChange(of: market.openedMarket, initial: true) { _, target in
             guard let target else { return }
             market.openedMarket = nil
-            guard !wallets.busy, !showWallets, !showGuide, !showSettings, depositLocalId == nil,
+            guard !viewModel.foregroundReadsPaused, !wallets.busy, !showWallets, !showGuide, !showSettings,
+                  depositLocalId == nil, widgetDetail == nil,
                   let asset = MarketPair.usdMarkets.first(where: { $0.marketSymbol == target.rawValue }) else { return }
             tab = 3
             widgetDetail = asset
@@ -154,27 +158,28 @@ struct ContentView: View {
     }
 
     private func openLink(_ url: URL) {
-        // Read-only shortcuts never carry a strategy, market or execution mode.
-        if url.absoluteString == "swapper-ios://agents" || url.absoluteString == "swapper-ios://perps" {
-            guard !viewModel.foregroundReadsPaused, store.activeOrder == nil, !wallets.busy, !showGuide,
-                  !showWallets, !showSettings, widgetDetail == nil, depositLocalId == nil else { return }
-            if url.host == "agents" { viewModel.showingAgents = true }
-            else { viewModel.showingPerps = true }
-            return
-        }
+        let shortcut = PracticeShortcut.destination(url)
         // A details sheet cannot be presented until the replay has dismissed.
-        if showGuide, WidgetMarket.destination(url) != nil || LiveSwap.destination(url) != nil {
+        if showGuide, shortcut != nil || WidgetMarket.destination(url) != nil || LiveSwap.destination(url) != nil {
             guideLink = url
             showGuide = false
             return
         }
+        if let shortcut {
+            guard !viewModel.foregroundReadsPaused, store.activeOrder == nil, !wallets.busy,
+                  !showWallets, !showSettings, widgetDetail == nil, depositLocalId == nil else { return }
+            viewModel.openPractice(shortcut)
+            return
+        }
+        if url.host == "agents" || url.host == "perps" { return }
         if url.host == "market" {
             market.openedMarket = WidgetMarket.destination(url)
             return
         }
         if url.host != "activity" { wallets.handle(url); return }
         guard let id = LiveSwap.destination(url), store.order(localId: id) != nil,
-              !viewModel.exploring, !wallets.busy, !showWallets, !showSettings, depositLocalId == nil else { return }
+              !viewModel.foregroundReadsPaused, !wallets.busy, !showWallets, !showSettings,
+              widgetDetail == nil, depositLocalId == nil else { return }
         tab = 1
         depositLocalId = id
     }
@@ -187,46 +192,38 @@ struct ContentView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 4) {
-            Text("Swapper")
-                .font(.system(size: 37, weight: .black, design: .rounded).italic())
-                .tracking(-2.2).lineLimit(1).minimumScaleFactor(0.72)
-                .shadow(color: Palette.pink, radius: 0, x: 2, y: 2)
-                .rotationEffect(.degrees(-3))
-            Spacer(minLength: 4)
+        HStack(spacing: 2) {
+            Wordmark()
+            Spacer(minLength: 0)
+            ThemeMenu()
             Button { showSettings = true } label: {
-                Image(systemName: "gearshape.fill").font(.system(size: 18, weight: .bold))
-                    .frame(width: 36, height: 36)
-                    .brutalCard(fill: Palette.mint, radius: 18, shadow: 2)
+                Image(systemName: "gearshape").font(.system(size: 19, weight: .semibold))
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Settings").accessibilityIdentifier("settings")
             Button { showGuide = true } label: {
-                Image(systemName: "questionmark")
-                    .font(.system(size: 18, weight: .black, design: .rounded))
-                    .frame(width: 36, height: 36)
-                    .brutalCard(fill: Palette.cream, radius: 18, shadow: 2)
+                Image(systemName: "questionmark.circle")
+                    .font(.system(size: 19, weight: .semibold))
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Replay swap tutorial")
             .accessibilityIdentifier("replay-guide")
+            let account = viewModel.fromAsset.flatMap { wallets.address(for: $0) }
+            let title = account.map { "\($0.prefix(5))…\($0.suffix(4))" } ?? (wallets.connected ? "Wallets" : "Connect")
             Button { showWallets = true } label: {
-                HStack(spacing: 7) {
+                ViewThatFits(in: .horizontal) {
+                    Text(title).font(account == nil ? .display(15) : .mono(13))
+                        .lineLimit(1).fixedSize(horizontal: true, vertical: false).padding(.horizontal, 10)
                     Image(systemName: "wallet.pass.fill").font(.headline)
-                    if let account = viewModel.fromAsset.flatMap({ wallets.address(for: $0) }) {
-                        Text("\(account.prefix(5))…\(account.suffix(4))").font(.mono(13))
-                    } else {
-                        Text(wallets.connected ? "Wallets" : "Connect").font(.display(15))
-                    }
                 }
-                .lineLimit(1).fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 12).frame(height: 44)
-                .brutalCard(fill: wallets.connected ? Palette.mint : .white, radius: 22, shadow: 3)
+                .frame(minWidth: 44, minHeight: 44)
+                .background(wallets.connected ? Palette.mint : Palette.card, in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Palette.line))
             }
-            .buttonStyle(.plain).accessibilityIdentifier("wallet-menu")
+            .buttonStyle(.plain).accessibilityLabel(title).accessibilityIdentifier("wallet-menu")
         }
         .frame(maxWidth: 540)
-        .padding(.horizontal, 20).padding(.vertical, 12)
+        .padding(.horizontal, 16).padding(.vertical, 8)
     }
 
     private var navigation: some View {
@@ -237,8 +234,9 @@ struct ContentView: View {
             navButton(1, "Activity", "clock.arrow.circlepath")
             navButton(2, "Awards", "trophy.fill")
         }
-        .padding(6).background(Palette.ink, in: Capsule())
-        .frame(maxWidth: 540).padding(.horizontal, 18).padding(.vertical, 8)
+        .padding(5).background(Palette.card, in: RoundedRectangle(cornerRadius: 21))
+        .overlay(RoundedRectangle(cornerRadius: 21).stroke(Palette.line))
+        .frame(maxWidth: 540).padding(.horizontal, 12).padding(.vertical, 6)
         .sensoryFeedback(.selection, trigger: tab)
     }
 
@@ -251,9 +249,9 @@ struct ContentView: View {
                 Image(systemName: icon).font(.system(size: 16, weight: .bold))
                 Text(title).font(.display(12)).lineLimit(1).minimumScaleFactor(0.72)
             }
-            .foregroundStyle(tab == index ? Palette.ink : .white)
+            .foregroundStyle(tab == index ? Palette.black : Palette.muted)
             .frame(maxWidth: .infinity).frame(height: 48)
-            .background(tab == index ? Palette.yellow : .clear, in: Capsule())
+            .background(tab == index ? Palette.gold : .clear, in: RoundedRectangle(cornerRadius: 16))
             .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(title).accessibilityAddTraits(tab == index ? .isSelected : [])
     }
@@ -278,9 +276,9 @@ struct ContentView: View {
                 .padding(12)
                 .background(backgroundColor(for: toast.type))
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Palette.ink, lineWidth: 3))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Palette.edge, lineWidth: 3))
                 .compositingGroup()
-                .shadow(color: Palette.ink, radius: 0, x: 4, y: 4)
+                .shadow(color: Palette.shadow, radius: 0, x: 4, y: 4)
                 .rotationEffect(.degrees(-1))
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .onTapGesture { viewModel.dismissToast(toast) }
@@ -294,7 +292,7 @@ struct ContentView: View {
     private func backgroundColor(for type: Toast.ToastType) -> Color {
         switch type {
         case .success: return Palette.lime
-        case .error: return Color(hex: 0xFFD9D9)
+        case .error: return Palette.red
         case .info: return Palette.cyan
         }
     }
@@ -312,9 +310,9 @@ struct ContentView: View {
                         .padding(.horizontal, 20).padding(.vertical, 10)
                         .background(Palette.lime)
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Palette.ink, lineWidth: 3))
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Palette.edge, lineWidth: 3))
                         .compositingGroup()
-                        .shadow(color: Palette.ink, radius: 0, x: 6, y: 6)
+                        .shadow(color: Palette.shadow, radius: 0, x: 6, y: 6)
                     Text("Quest complete. XP banked.")
                         .font(.body.weight(.bold)).foregroundColor(Palette.ink)
                 }

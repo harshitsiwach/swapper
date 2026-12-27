@@ -59,7 +59,7 @@ struct AddressBookView: View {
                                 }.foregroundStyle(Palette.danger).accessibilityLabel("Delete \(entry.name)")
                             }.font(.headline)
                         }
-                    }.padding(16).brutalCard(fill: .white, shadow: 4)
+                    }.padding(16).brutalCard(fill: Palette.surface, shadow: 4)
                 }
                 Text("Stored on this device. A valid address doesn't prove who owns it.")
                     .font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)

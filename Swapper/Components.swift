@@ -24,9 +24,9 @@ struct RoundIcon: View {
         let zoom = ["TokenUSDC", "TokenUSDT"].contains(name) ? 1.32 : 1.0
         Image(name).resizable().scaledToFit().scaleEffect(zoom)
             .frame(width: size, height: size)
-            .background(dark ? Palette.ink : Color.white)
+            .background(dark ? Palette.black : Color.white)
             .clipShape(Circle())
-            .overlay(Circle().stroke(Palette.ink, lineWidth: size > 24 ? 1.8 : 1.2))
+            .overlay(Circle().stroke(Palette.edge, lineWidth: size > 24 ? 1.8 : 1.2))
     }
 }
 
@@ -42,7 +42,7 @@ struct TokenBadge: View {
                 Circle().fill(seedColor(asset?.id ?? "token"))
                 Image(systemName: "hexagon.fill").font(.system(size: size * 0.64))
                 Text(asset.map { String($0.ticker.prefix(2)).uppercased() } ?? "?")
-                    .font(.display(size * 0.26)).foregroundStyle(.white)
+                    .font(.display(size * 0.26)).foregroundStyle(Palette.card)
                 Circle().stroke(Palette.ink, lineWidth: 1.8)
             }
             .foregroundStyle(Palette.ink).frame(width: size, height: size)
@@ -179,7 +179,7 @@ struct VenueBadge: View {
             } else {
                 Image(systemName: "arrow.left.arrow.right").font(.system(size: size * 0.45, weight: .heavy))
                     .frame(width: size, height: size).background(seedColor(venue), in: Circle())
-                    .overlay(Circle().stroke(Palette.ink, lineWidth: 1.8))
+                    .overlay(Circle().stroke(Palette.edge, lineWidth: 1.8))
             }
         }.accessibilityLabel(RouteVenue.name(venue))
     }
@@ -195,7 +195,7 @@ struct VenueStrip: View {
                 VenueBadge(venue: venues[index], size: size)
             }
             if venues.count > 3 {
-                Text("+\(venues.count - 3)").font(.mono(12)).foregroundStyle(.white)
+                Text("+\(venues.count - 3)").font(.mono(12)).foregroundStyle(Palette.card)
                     .frame(width: size, height: size).background(Palette.ink, in: Circle())
             }
         }
@@ -242,11 +242,11 @@ struct QRCodeView: View {
         }
         .frame(width: 180, height: 180)
         .padding(10)
-        .background(Color.white)
+        .background(Palette.surface)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Palette.ink, lineWidth: 3))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Palette.edge, lineWidth: 3))
         .compositingGroup()
-        .shadow(color: Palette.ink, radius: 0, x: 4, y: 4)
+        .shadow(color: Palette.shadow, radius: 0, x: 4, y: 4)
         .accessibilityLabel("QR code for deposit")
     }
 
@@ -279,7 +279,7 @@ struct XpHud: View {
                 Text("\(level.level)")
                     .font(.display(22))
                 Text(level.name)
-                    .font(.system(size: 8, weight: .heavy, design: .rounded))
+                    .font(.display(8))
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
             }
@@ -287,9 +287,9 @@ struct XpHud: View {
             .frame(width: 62, height: 62)
             .background(Palette.purple)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Palette.ink, lineWidth: 3))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Palette.edge, lineWidth: 3))
             .compositingGroup()
-            .shadow(color: Palette.ink, radius: 0, x: 3, y: 3)
+            .shadow(color: Palette.shadow, radius: 0, x: 3, y: 3)
             .rotationEffect(.degrees(-3))
 
             VStack(alignment: .leading, spacing: 5) {
@@ -299,7 +299,7 @@ struct XpHud: View {
                         .padding(.horizontal, 7).padding(.vertical, 2)
                         .background(Palette.yellow)
                         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(Palette.ink, lineWidth: 2))
+                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(Palette.edge, lineWidth: 2))
                     Spacer()
                     if let nextMin = level.nextMin {
                         Text("\(nextMin - level.xp) to \(level.nextName ?? "")")
@@ -313,13 +313,13 @@ struct XpHud: View {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(Color.white)
-                            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(Palette.ink, lineWidth: 3))
+                            .fill(Palette.well)
+                            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(Palette.edge, lineWidth: 3))
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
                             .fill(Palette.lime)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .stroke(Palette.ink, lineWidth: 2)
+                                    .stroke(Palette.edge, lineWidth: 2)
                             )
                             .frame(width: geo.size.width * CGFloat(level.progress))
                             .animation(reduced ? nil : .spring(response: 0.5, dampingFraction: 0.8), value: level.progress)
@@ -345,7 +345,7 @@ struct StatusPill: View {
             .foregroundColor(foreground)
             .background(fill)
             .clipShape(Capsule())
-            .overlay(Capsule().stroke(Palette.ink, lineWidth: 2))
+            .overlay(Capsule().stroke(Palette.edge, lineWidth: 2))
             .accessibilityLabel("Status: \(label)")
     }
 

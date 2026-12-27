@@ -122,7 +122,7 @@ struct SwapDollarEstimate: View {
                         Text("USD unavailable")
                     }
                 }
-                .font(.system(.footnote, design: .rounded, weight: .bold))
+                .font(.manrope(13, bold: true))
                 .foregroundStyle(Palette.muted).lineLimit(1).minimumScaleFactor(0.75)
             }
         }

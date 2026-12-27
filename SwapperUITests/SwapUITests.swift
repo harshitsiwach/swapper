@@ -29,6 +29,225 @@ final class SwapUITests: XCTestCase {
     }
 
     @MainActor
+    func testToolDirectoryFillsAnExampleWithoutOpeningAnAgent() {
+        let app = launch()
+        openCoach(app)
+        let input = app.descendants(matching: .any)["swappy-input"]
+        input.tap()
+        input.typeText("What can you do?")
+        app.buttons["swappy-ask"].tap()
+        let agent = app.buttons["swappy-tool-Agent dashboard"]
+        XCTAssertTrue(agent.waitForExistence(timeout: 5))
+        if !agent.isHittable { app.swipeUp() }
+        agent.tap()
+        let use = app.buttons["Use \"Agent dashboard\""]
+        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        if !use.isHittable { app.swipeUp() }
+        use.tap()
+        XCTAssertTrue(use.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(input.value as? String, "Agent dashboard")
+        XCTAssertTrue(app.buttons["swappy-ask"].isHittable)
+        XCTAssertFalse(app.buttons["swappy-apply"].exists)
+    }
+
+    @MainActor
+    func testTradingLimitsDoNotOfferAutopilotOrADraft() {
+        let app = launch()
+        openCoach(app)
+        let input = app.descendants(matching: .any)["swappy-input"]
+        let request = "Earn rent for me with a bot"
+        input.tap()
+        input.typeText(request)
+        app.buttons["swappy-ask"].tap()
+        XCTAssertTrue(app.staticTexts["Swappy's limits"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["swappy-use-hint"].exists)
+        XCTAssertFalse(app.buttons["swappy-apply"].exists)
+        XCTAssertFalse(app.buttons["Use a swap example"].exists)
+        let edit = app.buttons["swappy-edit"]
+        if !edit.isHittable { app.swipeUp() }
+        edit.tap()
+        XCTAssertTrue(edit.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(input.value as? String, request)
+    }
+
+    @MainActor
+    func testVagueConfirmationOnlyOffersClarification() {
+        let app = launch()
+        openCoach(app)
+        let input = app.descendants(matching: .any)["swappy-input"]
+        input.tap()
+        input.typeText("Run that order again")
+        app.buttons["swappy-ask"].tap()
+        XCTAssertTrue(app.staticTexts["One more detail"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["swappy-use-hint"].exists)
+        XCTAssertFalse(app.buttons["swappy-apply"].exists)
+        XCTAssertFalse(app.buttons["Use a swap example"].exists)
+        let browse = app.buttons["Browse Swappy tools"]
+        if !browse.isHittable { app.swipeUp() }
+        browse.tap()
+        XCTAssertTrue(app.staticTexts["Editable commands (19)"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testLaunchSuggestionNeedsAnotherTapAndReplaysWithoutTrading() {
+        let app = launch()
+        openCoach(app)
+        let input = app.descendants(matching: .any)["swappy-input"]
+        input.tap()
+        input.typeText("Show me how liquidity can disappear")
+        app.buttons["swappy-ask"].tap()
+        let use = app.buttons["swappy-use-hint"]
+        XCTAssertTrue(use.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["swappy-apply"].exists)
+        use.tap()
+        XCTAssertTrue(use.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(input.value as? String, "Launch replay")
+        XCTAssertFalse(app.buttons["launch-yes"].exists)
+        app.buttons["swappy-ask"].tap()
+        let yes = app.buttons["launch-yes"]
+        XCTAssertTrue(yes.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.staticTexts["launch-estimate"].exists)
+        if !yes.isHittable { app.swipeUp() }
+        yes.tap()
+        let estimate = app.staticTexts["launch-estimate"]
+        XCTAssertTrue(estimate.waitForExistence(timeout: 5))
+        XCTAssertEqual(estimate.label, "89%")
+        let next = app.buttons["launch-next"]
+        if !next.isHittable { app.swipeUp() }
+        next.tap()
+        XCTAssertTrue(app.buttons["launch-no"].waitForExistence(timeout: 5))
+        XCTAssertFalse(estimate.exists)
+        app.buttons["launch-close"].tap()
+        XCTAssertTrue(app.buttons["swappy-ask"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["swappy-apply"].exists)
+    }
+
+    @MainActor
+    func testMemeRadarChecksExactReturnWithoutChangingEditor() throws {
+        let mint = "8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR"
+        let usd = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+        let host = "https://api.jup.ag"
+        let saved = "/tokens/v2/search?query=\(mint)"
+        let rows = """
+        [{"id":"\(mint)","symbol":"BEAN","name":"Test token","decimals":6,"launchpad":"pump.fun",
+          "tokenProgram":"TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb","liquidity":12345.67,
+          "updatedAt":"\(Date().ISO8601Format())","firstPool":{"createdAt":"\(Date(timeIntervalSinceNow: -31 * 86400).ISO8601Format())"},
+          "graduatedPool":"CktRuQ2mttgRGkXJtyksdKHjUdc2C4TgDzyB98oEzy8","graduatedAt":"\(Date(timeIntervalSinceNow: -600).ISO8601Format())",
+          "stats1h":{"priceChange":12.83,"numBuys":23,"numSells":15,"buyVolume":300,"sellVolume":440},
+          "audit":{"mintAuthorityDisabled":true,"freezeAuthorityDisabled":false,"topHoldersPercentage":27.5},
+          "usdPrice":1.6e-7,"organicScore":54.29,"holderCount":147}]
+        """
+        let refreshed = rows.replacingOccurrences(of: "mintAuthorityDisabled\":true", with: "mintAuthorityDisabled\":false")
+            .replacingOccurrences(of: "freezeAuthorityDisabled\":false", with: "freezeAuthorityDisabled\":true")
+        var replies = [host + "/tokens/v2/recent?limit=30": rows, host + saved: refreshed,
+                       host + "/tokens/v2/toptraded/24h?limit=100": rows]
+        replies["getAccountInfo"] = """
+        {"jsonrpc":"2.0","id":"getAccountInfo","result":{"context":{"slot":441},"value":{
+        "executable":false,"owner":"TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb","space":350,
+        "data":{"space":350,"program":"spl-token-2022","parsed":{"type":"mint","info":{
+        "isInitialized":true,"decimals":6,"supply":"10000","mintAuthority":"\(mint)","freezeAuthority":null,
+        "extensions":[{"extension":"transferHook"}]}}}}}}
+        """
+        replies["getBlockTime"] = #"{"jsonrpc":"2.0","id":"getBlockTime","result":\#(Int(Date().timeIntervalSince1970))}"#
+        for (from, to, input, output) in [(usd, mint, "25000000", "9007199254740993"), (mint, usd, "9007199254740993", "24123456")] {
+            replies[host + "/swap/v2/order?inputMint=\(from)&outputMint=\(to)&amount=\(input)"] = """
+            {"inputMint":"\(from)","outputMint":"\(to)","inAmount":"\(input)","outAmount":"\(output)",
+             "transaction":null,"mode":"ultra","swapMode":"ExactIn","router":"metis"}
+            """
+        }
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-swapper.guideSeen.v1", "YES"]
+        app.launchEnvironment["SWAPPER_RADAR_TEST_ID"] = UUID().uuidString
+        app.launchEnvironment["SWAPPER_RADAR_RESPONSES"] = String(decoding: try JSONEncoder().encode(replies), as: UTF8.self)
+        app.launch()
+        openCoach(app)
+        app.buttons["swappy-goal-Markets"].tap()
+        app.buttons["swappy-example"].tap()
+        let input = app.descendants(matching: .any)["swappy-input"]
+        let original = input.value as? String
+        let radar = app.buttons["swappy-radar"]
+        if !radar.isHittable { app.swipeUp() }
+        radar.tap()
+        let row = app.buttons["radar-row-" + mint]
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        capture("Meme Radar")
+        if !row.isHittable { app.swipeUp() }
+        row.tap()
+        let save = app.buttons["radar-save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.tap()
+        XCTAssertTrue(save.wait(for: \.label, toEqual: "Unsave mint", timeout: 3))
+        capture("Mint and evidence")
+        let shield = app.buttons["shield-check"]
+        for _ in 0..<4 where !shield.isHittable { app.swipeUp() }
+        XCTAssertEqual(app.staticTexts["shield-status"].label, "Solana has not been checked.")
+        shield.tap()
+        XCTAssertTrue(app.staticTexts["shield-conflict"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["shield-status"].label.contains("Finalized slot 441"))
+        XCTAssertTrue(app.staticTexts["Mint supply: 0.01 BEAN"].exists)
+        XCTAssertTrue(app.staticTexts["A transfer hook can apply extra rules or block a transfer."].exists)
+        capture("Swappy Shield")
+        let preview = app.buttons["radar-preview"]
+        XCTAssertFalse(preview.exists)
+        let refresh = app.buttons["Refresh token"]
+        for _ in 0..<4 where !refresh.isHittable { app.swipeDown() }
+        refresh.tap()
+        XCTAssertTrue(app.staticTexts["shield-status"].wait(for: \.label, toEqual: "Solana has not been checked.", timeout: 7))
+        for _ in 0..<4 where !shield.isHittable { app.swipeUp() }
+        shield.tap()
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["shield-status"].label.contains("Finalized slot 441"))
+        XCTAssertFalse(app.staticTexts["shield-conflict"].exists)
+        for _ in 0..<4 where !preview.isHittable { app.swipeUp() }
+        preview.tap()
+        let result = app.staticTexts["radar-return"]
+        XCTAssertTrue(result.waitForExistence(timeout: 10))
+        XCTAssertEqual(result.label, "24.123456 USDC")
+        app.swipeUp()
+        capture("Read only Exit Preview")
+        let track = app.buttons["radar-track"]
+        if !track.isHittable { app.swipeUp() }
+        track.tap()
+        XCTAssertTrue(app.staticTexts["radar-tracked"].waitForExistence(timeout: 4))
+        app.buttons["100 USDC"].tap()
+        XCTAssertFalse(result.exists)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let savedTab = app.buttons["Saved (1)"]
+        XCTAssertTrue(savedTab.waitForExistence(timeout: 5))
+        savedTab.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 7))
+        app.buttons["radar-close"].tap()
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        XCTAssertEqual(input.value as? String, original)
+        XCTAssertFalse(app.buttons["swappy-apply"].exists)
+
+        app.terminate()
+        app.launch()
+        let shortcut = app.buttons["open-radar"]
+        XCTAssertTrue(shortcut.waitForExistence(timeout: 6))
+        let draft = app.textFields["send-amount"].value as? String
+        shortcut.tap()
+        XCTAssertTrue(app.buttons["Graduated"].waitForExistence(timeout: 4))
+        app.buttons["Graduated"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 7))
+        app.buttons["30d+ pools"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 7))
+        app.buttons["Paper (1)"].tap()
+        let recheck = app.buttons["radar-paper-check"]
+        XCTAssertTrue(recheck.waitForExistence(timeout: 5))
+        if !recheck.isHittable { app.swipeUp() }
+        recheck.tap()
+        let paperReturn = app.staticTexts["radar-paper-return"]
+        XCTAssertTrue(paperReturn.waitForExistence(timeout: 10))
+        XCTAssertEqual(paperReturn.label, "24.123456 USDC")
+        capture("Paper exit watch")
+        app.buttons["radar-close"].tap()
+        XCTAssertTrue(shortcut.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["send-amount"].value as? String, draft)
+    }
+
+    @MainActor
     func testBoardPersistsOnlyAfterSaveAndCanBeRemovedAfterRelaunch() throws {
         let app = launch()
         let unique = "Test " + UUID().uuidString.prefix(8)
@@ -545,19 +764,40 @@ final class SwapUITests: XCTestCase {
     }
 
     @MainActor
+    func testPracticeWidgetBypassesIntroInPaperModeAndIgnoresAnInterruptingMarketLink() throws {
+        let app = launch(firstVisit: true)
+        XCTAssertTrue(app.buttons["start-guide"].waitForExistence(timeout: 6))
+        app.open(try XCTUnwrap(URL(string: "swapper-ios://perps?live=1")))
+        XCTAssertTrue(app.buttons["start-guide"].exists)
+        app.open(try XCTUnwrap(URL(string: "swapper-ios://perps")))
+        XCTAssertTrue(app.buttons["perp-mode-Paper"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["perp-mode-Paper"].isSelected)
+        XCTAssertFalse(app.buttons["perp-wallet-sign"].exists)
+        XCTAssertFalse(app.buttons["perp-paper-confirm"].exists)
+        // XCUIApplication.open relaunches the app. Use the OS for a warm handoff.
+        XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: "swapper-ios://market/BTC")))
+        XCTAssertTrue(app.buttons["perp-mode-Paper"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["perp-mode-Paper"].isSelected)
+        app.buttons["perp-close"].tap()
+        XCTAssertTrue(app.textFields["send-amount"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.navigationBars["Token details"].exists)
+    }
+
+    @MainActor
     func testMarketDeepLinkOpensDetailsWithoutChangingAmount() throws {
         let app = launch()
         let amount = app.textFields["send-amount"]
         XCTAssertTrue(amount.waitForExistence(timeout: 5))
-        let original = try XCTUnwrap(amount.value as? String)
-        app.open(try XCTUnwrap(URL(string: "swapper-ios://market/SOL")))
+        app.buttons["0.1"].tap()
+        XCTAssertEqual(amount.value as? String, "0.1")
+        XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: "swapper-ios://market/SOL")))
         XCTAssertTrue(app.navigationBars["Token details"].waitForExistence(timeout: 6))
         XCTAssertTrue(app.staticTexts["SOL"].exists)
         capture("Widget destination")
         app.navigationBars["Token details"].buttons["Done"].tap()
         app.buttons["Swap"].tap()
         XCTAssertTrue(amount.waitForExistence(timeout: 4))
-        XCTAssertEqual(amount.value as? String, original)
+        XCTAssertEqual(amount.value as? String, "0.1")
     }
 
     @MainActor
@@ -585,7 +825,7 @@ final class SwapUITests: XCTestCase {
         app.navigationBars["Token details"].buttons["Done"].tap()
         app.buttons["replay-guide"].tap()
         app.buttons["start-guide"].tap()
-        app.open(try XCTUnwrap(URL(string: "swapper-ios://market/ETH")))
+        XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: "swapper-ios://market/ETH")))
         XCTAssertTrue(app.navigationBars["Token details"].waitForExistence(timeout: 6))
         XCTAssertTrue(app.staticTexts["ETH"].exists)
         XCTAssertFalse(app.buttons["guide-next"].exists)
@@ -751,6 +991,47 @@ final class SwapUITests: XCTestCase {
     }
 
     @MainActor
+    func testAppearanceSurvivesRelaunchWithoutChangingTheDraft() throws {
+        let app = launch()
+        let amount = app.textFields["send-amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 6))
+        let original = amount.value as? String
+        let theme = app.buttons["theme-menu"]
+        XCTAssertTrue(theme.isHittable)
+        let initial = try XCTUnwrap(theme.value as? String)
+        theme.tap()
+        XCTAssertTrue(app.buttons["Dark"].waitForExistence(timeout: 4))
+        capture("Theme menu")
+        app.buttons["Dark"].tap()
+        XCTAssertTrue(app.buttons["Dark"].waitForNonExistence(timeout: 4))
+        XCTAssertEqual(theme.value as? String, "Dark")
+        XCTAssertEqual(amount.value as? String, original)
+        capture("Dark swap")
+        theme.tap()
+        app.buttons["Light"].tap()
+        XCTAssertTrue(app.buttons["Light"].waitForNonExistence(timeout: 4))
+        XCTAssertEqual(theme.value as? String, "Light")
+        XCTAssertEqual(amount.value as? String, original)
+        capture("Light swap")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(theme.waitForExistence(timeout: 5))
+        XCTAssertEqual(theme.value as? String, "Light")
+        app.buttons["settings"].tap()
+        let dark = app.buttons["appearance-dark"]
+        XCTAssertTrue(dark.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["appearance-light"].isSelected)
+        app.buttons["appearance-system"].tap()
+        XCTAssertTrue(app.buttons["appearance-system"].isSelected)
+        capture("Appearance picker")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(dark.waitForNonExistence(timeout: 4))
+        XCTAssertEqual(theme.value as? String, "System")
+        theme.tap()
+        app.buttons[initial].tap()
+    }
+
+    @MainActor
     func testSettingsAndFavoriteShortcut() {
         let app = launch()
         app.buttons["settings"].tap()
@@ -831,8 +1112,19 @@ final class SwapUITests: XCTestCase {
         app.buttons["wallet-menu"].tap()
         app.buttons["MetaMask"].firstMatch.tap()
         app.alerts.buttons["Use WalletConnect QR"].tap()
-        XCTAssertTrue(app.staticTexts["Scan in WalletConnect on another device. Keep this code private."].waitForExistence(timeout: 24))
+        let preview = app.staticTexts["Scan in WalletConnect on another device. Keep this code private."]
+        XCTAssertTrue(preview.waitForExistence(timeout: 24))
         XCTAssertFalse(app.staticTexts["QR unavailable"].exists)
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        app.buttons["Stop waiting"].tap()
+        XCTAssertTrue(app.buttons["WalletConnect"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["Disconnect"].exists)
+
+        // A canceled proposal must not block a fresh read-only request after app switching.
+        app.buttons["WalletConnect"].tap()
+        XCTAssertTrue(preview.waitForExistence(timeout: 24))
         app.buttons["Stop waiting"].tap()
         XCTAssertTrue(app.buttons["MetaMask"].waitForExistence(timeout: 4))
         XCTAssertFalse(app.buttons["Disconnect"].exists)

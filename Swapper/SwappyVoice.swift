@@ -189,7 +189,7 @@ struct SwappyVoice: View {
                     Text("Say a question or swap. Check the amount, token symbols and networks before submitting. Never dictate wallet secrets.")
                     if !speech.transcript.isEmpty {
                         Text(speech.transcript).privacySensitive().padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                            .brutalCard(fill: .white, shadow: 3)
+                            .brutalCard(fill: Palette.surface, shadow: 3)
                     }
                     if let error = speech.error { Text(error).foregroundStyle(Palette.danger) }
                     if speech.phase == .idle {

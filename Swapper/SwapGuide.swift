@@ -83,25 +83,25 @@ struct SwapGuide: View {
                 Text("HI, I'M").font(.display(small ? 34 : 46)).tracking(-1)
                     .shadow(color: Palette.cyan, radius: 0, x: 2, y: 2)
                 Text("SWAPPY!").font(.display(small ? 55 : 72)).tracking(-2.5)
-                    .foregroundStyle(Palette.pink)
+                    .foregroundStyle(Palette.bubblegum)
                     .lineLimit(1).minimumScaleFactor(0.6)
-                    .shadow(color: Palette.ink, radius: 0, x: 1.5, y: 1.5)
-                    .shadow(color: Palette.ink, radius: 0, x: -1.5, y: 1.5)
-                    .shadow(color: Palette.ink, radius: 0, x: 1.5, y: -1.5)
-                    .shadow(color: Palette.ink, radius: 0, x: -1.5, y: -1.5)
-                    .shadow(color: Palette.ink, radius: 0, x: 3, y: 3)
+                    .shadow(color: Palette.black, radius: 0, x: 1.5, y: 1.5)
+                    .shadow(color: Palette.black, radius: 0, x: -1.5, y: 1.5)
+                    .shadow(color: Palette.black, radius: 0, x: 1.5, y: -1.5)
+                    .shadow(color: Palette.black, radius: 0, x: -1.5, y: -1.5)
+                    .shadow(color: Palette.black, radius: 0, x: 3, y: 3)
                     .rotationEffect(.degrees(-3))
             }
             .accessibilityElement(children: .ignore).accessibilityLabel("Hi, I'm Swappy!")
             .accessibilityAddTraits(.isHeader)
             .accessibilityFocused($readingTitle)
             Text("I'll show you how to swap tokens across networks in three quick steps.")
-                .font(.system(.body, design: .rounded, weight: .semibold))
+                .font(.manrope(17, bold: true))
                 .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             ActionButton(title: "Try a practice swap") { go(to: .quote) }
                 .accessibilityIdentifier("start-guide")
             Label("No wallet or real money needed.", systemImage: "checkmark.shield.fill")
-                .font(.system(.subheadline, design: .rounded, weight: .bold)).foregroundStyle(Palette.muted)
+                .font(.manrope(15, bold: true)).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .multilineTextAlignment(.center)
@@ -119,7 +119,7 @@ struct SwapGuide: View {
                 }
             } label: {
                 Image(systemName: "arrow.left").font(.headline.bold()).frame(width: 44, height: 44)
-                    .brutalCard(fill: .white, radius: 22, shadow: 2)
+                    .brutalCard(fill: Palette.surface, radius: 22, shadow: 2)
             }
             .accessibilityLabel("Back")
             Spacer()
@@ -127,7 +127,7 @@ struct SwapGuide: View {
                 Text("PRACTICE \(page.rawValue)/3").font(.mono(12)).tracking(0.6)
                 HStack(spacing: 4) {
                     ForEach(1...3, id: \.self) { index in
-                        Capsule().fill(index <= page.rawValue ? Palette.pink : .white)
+                        Capsule().fill(index <= page.rawValue ? Palette.bubblegum : Palette.card)
                             .frame(width: 36, height: 9)
                             .overlay(Capsule().strokeBorder(Palette.ink, lineWidth: 1.5))
                     }
@@ -146,9 +146,9 @@ struct SwapGuide: View {
 
     private func heading(_ title: String, _ detail: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.system(.largeTitle, design: .rounded, weight: .black))
+            Text(title).font(.display(34))
                 .accessibilityAddTraits(.isHeader).accessibilityFocused($readingTitle)
-            Text(detail).font(.system(.body, design: .rounded, weight: .semibold)).lineSpacing(2)
+            Text(detail).font(.manrope(17, bold: true)).lineSpacing(2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -193,7 +193,7 @@ struct SwapGuide: View {
                 exampleRow("Estimated receipt", amount: Self.samples[sample].usdc, assetID: "base.usdc")
                     .padding(20).padding(.top, 12).background(Palette.mint)
             }
-            .brutalCard(fill: .white, radius: 24, shadow: 5)
+            .brutalCard(fill: Palette.surface, radius: 24, shadow: 5)
             tip("clock", "This is a sample rate. Live quotes expire. Tap Review swap to check the latest estimate. The final amount can still change.")
         }
     }
@@ -206,7 +206,7 @@ struct SwapGuide: View {
                 Text("\(label) on \(asset?.chainMeta.name ?? "")")
                     .font(.subheadline.bold()).foregroundStyle(Palette.muted)
                 Text("\(amount) \(asset?.ticker ?? "")")
-                    .font(.system(.title, design: .rounded, weight: .black))
+                    .font(.display(28))
             }
             Spacer(minLength: 0)
         }.accessibilityElement(children: .combine)
@@ -225,13 +225,13 @@ struct SwapGuide: View {
                         HStack(spacing: 16) {
                             NetworkBadge(chainId: id, size: 40).accessibilityHidden(true)
                             Text(AssetRegistry.chain(id: id).name)
-                                .font(.system(.title3, design: .rounded, weight: .black))
+                                .font(.display(20))
                             Spacer()
                             Image(systemName: selected ? (id == "base" ? "checkmark.circle.fill" : "xmark.circle.fill") : "circle")
                                 .font(.title2.bold()).accessibilityHidden(true)
                         }
                         .padding(16)
-                        .brutalCard(fill: selected ? (id == "base" ? Palette.mint : Palette.yellow) : .white, shadow: 4)
+                        .brutalCard(fill: selected ? (id == "base" ? Palette.mint : Palette.yellow) : Palette.surface, shadow: 4)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("practice-\(id)")
@@ -264,7 +264,7 @@ struct SwapGuide: View {
                 instruction("clock.arrow.circlepath", Palette.lime, "Track it in Activity",
                             "If it's pending, check your wallet and order status. Don't pay twice.")
             }
-            .padding(20).brutalCard(fill: .white, radius: 24, shadow: 5)
+            .padding(20).brutalCard(fill: Palette.surface, radius: 24, shadow: 5)
         }
     }
 
@@ -273,7 +273,7 @@ struct SwapGuide: View {
             Image(systemName: icon).font(.headline).frame(width: 38, height: 38)
                 .brutalCard(fill: fill, radius: 12, shadow: 2).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.system(.headline, design: .rounded, weight: .heavy))
+                Text(title).font(.display(17))
                 Text(detail).font(.subheadline).foregroundStyle(Palette.muted)
             }
         }
@@ -378,13 +378,7 @@ private struct LandingScene: View {
             .position(x: size.width / 2, y: (size.height + cap - 18) / 2)
             .accessibilityHidden(true).allowsHitTesting(false)
             HStack {
-                Text("SWAPPER").font(.display(19)).foregroundStyle(Palette.yellow)
-                    .padding(.horizontal, 12).padding(.vertical, 7)
-                    .background(Palette.ink, in: RoundedRectangle(cornerRadius: 12))
-                    .compositingGroup()
-                    .shadow(color: Palette.pink, radius: 0, x: 3, y: 3)
-                    .shadow(color: Palette.cyan, radius: 0, x: 3, y: 3)
-                    .rotationEffect(.degrees(-3))
+                Wordmark().foregroundStyle(Palette.black)
                 Spacer()
                 Button(action: finish) {
                     HStack(spacing: 6) {
@@ -441,10 +435,10 @@ private struct LandingScene: View {
             .resizable().scaledToFit().foregroundStyle(.white)
             .scaleEffect(ticker == "USDC" ? 1.1 : 0.76)
             .frame(width: size, height: size)
-            .background(ticker == "BTC" ? Color(hex: 0xF7931A) : ticker == "SOL" ? Palette.ink : Color.white)
+            .background(ticker == "BTC" ? Color(hex: 0xF7931A) : ticker == "SOL" ? Palette.black : Color.white)
             .clipShape(Circle())
             .overlay(Circle().strokeBorder(.white, lineWidth: size * 0.085))
-            .overlay(Circle().strokeBorder(Palette.ink, lineWidth: size * 0.05))
+            .overlay(Circle().strokeBorder(Palette.black, lineWidth: size * 0.05))
             .compositingGroup().shadow(color: Palette.ink, radius: 0, x: 1, y: 3)
             .rotationEffect(.degrees(tilt - 65 * (1 - spread)))
             .scaleEffect(spread).opacity(min(1, spread * 2))

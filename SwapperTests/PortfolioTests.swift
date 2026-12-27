@@ -18,6 +18,14 @@ final class PortfolioTests: XCTestCase {
             XCTAssertNil(WidgetMarket.destination(try XCTUnwrap(URL(string: invalid))))
         }
         XCTAssertEqual(WidgetMarket.selection([.solana, .solana, .ether]), [.solana, .ether, .bitcoin])
+        let large = WidgetMarket.selection([.jito, .ether, .solana, .ether, .bnb, .usdc], count: 6)
+        XCTAssertEqual(large, [.jito, .ether, .solana, .bnb, .usdc, .bitcoin])
+        for shortcut in PracticeShortcut.allCases {
+            XCTAssertEqual(PracticeShortcut.destination(shortcut.url), shortcut)
+            for suffix in ["?live=1", "#start", "/SOL"] {
+                XCTAssertNil(PracticeShortcut.destination(try XCTUnwrap(URL(string: shortcut.url.absoluteString + suffix))))
+            }
+        }
     }
 
     @MainActor
@@ -33,22 +41,42 @@ final class PortfolioTests: XCTestCase {
         XCTAssertEqual(prices.map(\.display), ["$50,000.00", "$2,000.00", "$50.00"])
         let unavailable = WidgetPrice(.solana, rates: [:])
         XCTAssertNil(unavailable.display)
-        let sample = VStack(spacing: 12) {
-            HStack(spacing: 12) {
-                MarketTile(prices: prices, checkedAt: Date(), small: true).frame(width: 155, height: 155)
-                    .background(Palette.yellow, in: RoundedRectangle(cornerRadius: 22))
-                MarketTile(prices: [unavailable], checkedAt: nil, small: true).frame(width: 155, height: 155)
-                    .background(Palette.yellow, in: RoundedRectangle(cornerRadius: 22))
+        let entry = PriceEntry(date: Date(), prices: prices)
+        let expired = try XCTUnwrap(entry.timeline.last)
+        XCTAssertEqual(expired.date.timeIntervalSince(entry.date), 1800)
+        XCTAssertTrue(expired.stale)
+        XCTAssertNil(expired.checkedAt)
+        XCTAssertTrue(expired.prices.allSatisfy { $0.display == nil })
+        XCTAssertEqual(expired.prices.map(\.market.url), entry.prices.map(\.market.url))
+        XCTAssertEqual(PriceEntry(date: Date(), prices: [unavailable]).timeline.count, 1)
+        let extra = [WidgetMarket.usdc, .bnb, .hype].map { WidgetPrice($0, rates: ["USDC": "1", "BNB": "0.002", "HYPE": "0.02"]) }
+        for scheme in [ColorScheme.light, .dark] {
+            let tile = RoundedRectangle(cornerRadius: 22)
+            let sample = VStack(spacing: 12) {
+                HStack(spacing: 12) {
+                    MarketTile(prices: prices, checkedAt: entry.date, small: true).frame(width: 155, height: 155)
+                        .background(Palette.card, in: tile)
+                    MarketTile(prices: [unavailable], checkedAt: nil, small: true, stale: true).frame(width: 155, height: 155)
+                        .background(Palette.card, in: tile)
+                }
+                MarketTile(prices: prices, checkedAt: entry.date, small: false).frame(width: 322, height: 155)
+                    .background(Palette.card, in: tile)
+                MarketTile(prices: prices + extra, checkedAt: entry.date, small: false).frame(width: 322, height: 338)
+                    .background(Palette.card, in: tile)
+                PracticeTile(small: false).frame(width: 322, height: 155).background(Palette.card, in: tile)
+                HStack(spacing: 12) {
+                    PracticeTile(small: true).frame(width: 155, height: 155).background(Palette.card, in: tile)
+                    LockMarketTile(price: prices[2], checkedAt: entry.date, inline: false).frame(width: 155, height: 72)
+                }
             }
-            MarketTile(prices: prices, checkedAt: Date(), small: false).frame(width: 322, height: 155)
-                .background(Palette.yellow, in: RoundedRectangle(cornerRadius: 22))
-        }.padding(14).background(Palette.cream)
-        let renderer = ImageRenderer(content: sample)
-        renderer.scale = 3
-        let capture = XCTAttachment(image: try XCTUnwrap(renderer.uiImage))
-        capture.name = "Market widgets"
-        capture.lifetime = .keepAlways
-        add(capture)
+            .padding(14).background(Palette.cream).environment(\.colorScheme, scheme)
+            let renderer = ImageRenderer(content: sample)
+            renderer.scale = 3
+            let capture = XCTAttachment(image: try XCTUnwrap(renderer.uiImage))
+            capture.name = "Widgets \(scheme)"
+            capture.lifetime = .keepAlways
+            add(capture)
+        }
     }
 
     @MainActor
