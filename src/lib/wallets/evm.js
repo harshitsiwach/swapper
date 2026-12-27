@@ -90,7 +90,7 @@ async function getWalletConnectProvider() {
         optionalChains: chains,
         rpcMap: wcRpcMap(),
         showQrModal: true,
-        qrModalOptions: { themeMode: 'light' },
+        qrModalOptions: { themeMode: document.documentElement.dataset.theme },
         metadata: {
           name: 'Swapper',
           description: 'Swap anything. Anywhere.',
@@ -147,6 +147,7 @@ export async function connectEvm(riftChain, connection, expectedProvider, signal
   if (!chain) throw new Error(`Swapper doesn't know the EVM chain "${riftChain}" yet.`);
   const useRelay = connection === 'walletconnect' || (!connection && !getInjectedProvider());
   const provider = useRelay ? await getWalletConnectProvider() : getInjectedProvider(connection);
+  if (useRelay) provider.modal?.setThemeMode?.(document.documentElement.dataset.theme);
   signal?.throwIfAborted();
   if (!provider || (expectedProvider && provider !== expectedProvider)) throw new Error(NO_WALLET_MESSAGE);
   let requested;

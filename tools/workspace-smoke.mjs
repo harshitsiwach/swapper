@@ -59,8 +59,17 @@ export async function workspace(browser, origin) {
       };
     }, ASSETS.filter(a => a.chain === 'ethereum' && a.address));
     const button = name => page.getByRole('button', { name, exact: true });
-    const tab = name => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name }).click();
+    const dock = page.getByRole('navigation', { name: 'Main' });
+    const tab = name => dock.getByRole('link', { name }).click();
     const storage = key => page.evaluate(k => JSON.parse(localStorage.getItem(`swapper-${k}-v1`)), key);
+    async function expectAboveDock(control) {
+      // A details button is visible before the queued toggle event scrolls it.
+      // Observe the layout without tapping: Playwright would scroll for us.
+      await page.waitForFunction(([el, nav]) => {
+        const { top, bottom, height } = el.getBoundingClientRect();
+        return height > 0 && top >= 0 && bottom <= nav.getBoundingClientRect().top;
+      }, [await control.elementHandle(), await dock.elementHandle()], { timeout: 1500 });
+    }
     async function fit(label) {
       for (const width of [375, 768, 1280]) {
         await page.setViewportSize({ width, height: 812 });
@@ -235,15 +244,36 @@ export async function workspace(browser, origin) {
     await button('Save changes').click();
     await page.getByText(/Reload before saving/).waitFor();
     assert.deepEqual(await storage('strategies'), [], 'A stale edit cannot bring back a removed copy');
+    await page.setViewportSize({ width: 375, height: 900 });
+    const replay = await page.goto(origin + '/launch-replay');
+    assert.ok(replay?.fromServiceWorker(), 'The model and replays must launch offline');
+    await button('No, stayed above half').click();
+    await page.locator('.sw-replay-answer').waitFor();
+    await expectAboveDock(page.getByRole('button', { name: /Next launch/ }));
+    await page.getByText('How Swappy scored this').click();
+    await fit('Launch replay');
+    assert.deepEqual(await page.evaluate(() => window.walletReads), []);
+    assert.equal(await storage('paper'), null);
     for (const [path, title] of [['/brief', 'Your daily brief'], ['/#swappy', 'Your daily brief'],
       ['/perps', 'Perps'], ['/autopilot/', 'Swappy Autopilot'],
-      ['/boards', 'Market Pulse'], ['/#markets', 'Market Pulse'], ['/explain', 'Inside your quote'],
+      ['/boards', 'Market Pulse'], ['/#markets', 'Market Pulse'], ['/meme-radar', 'Meme Radar'], ['/explain', 'Inside your quote'],
       ['/memory', 'Swappy Memory'], ['/alerts', 'Alerts'], ['/research', 'Deep research'],
       ['/help', 'Swap help'], ['/practice/', 'What if SOL moves?'], ['/lab', 'Strategy Lab'], ['/portfolio', 'My portfolio']]) {
       const response = await page.goto(origin + path);
       assert.ok(response?.fromServiceWorker(), `${path} must launch offline`);
       await page.getByRole('heading', { name: title, exact: true }).waitFor();
       await page.locator('.offline').waitFor();
+      if (path === '/help') {
+        await button('What can Swappy do?').tap();
+        const tools = page.getByRole('region', { name: 'Swappy tools' });
+        await tools.getByText('Agent dashboard', { exact: true }).tap();
+        const use = tools.getByRole('button', { name: 'Use \u201cAgent dashboard\u201d' });
+        await expectAboveDock(use);
+        await use.tap();
+        assert.equal(await page.locator('#swappy-prompt').inputValue(), 'Agent dashboard');
+        await expectAboveDock(page.locator('.sw-composer form'));
+        assert.deepEqual(await page.evaluate(() => window.walletReads), []);
+      }
       if (path === '/perps') {
         await page.locator('.pp-pair .pp-coin > span').evaluate(async el => {
           const image = new Image();

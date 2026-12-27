@@ -117,12 +117,16 @@ export function summary(rows, expected, lens) {
     (lens === 'change' ? ` ${breadth}` : '');
 }
 
-async function text(url) {
+export async function marketText(url, signal) {
   const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (signal?.aborted) cancel();
+  signal?.addEventListener('abort', cancel);
   const timer = setTimeout(() => controller.abort(), 12000);
   try {
     const response = await fetch(url, { signal: controller.signal, redirect: 'error', cache: 'no-store',
       credentials: 'omit', referrerPolicy: 'no-referrer' });
+    if (response.status === 429) throw new Error('Rate limited');
     check(response.ok);
     const reader = response.body.getReader(), decoder = new TextDecoder('utf-8', { fatal: true });
     let result = '', bytes = 0;
@@ -133,7 +137,10 @@ async function text(url) {
       if (bytes > 512000) { controller.abort(); throw new Error('Feed is too large'); }
       result += decoder.decode(value, { stream: true });
     }
-  } finally { clearTimeout(timer); }
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
+  }
 }
 
 // Quote unquoted number tokens before JSON parsing so volume and TVL never visit binary floats.
@@ -157,7 +164,7 @@ function shared(key, lifetime, load) {
 
 export function rates(fresh = false) {
   return shared('rates', fresh ? 0 : 20_000, async () => {
-    const { data } = JSON.parse(await text(urls.rates));
+    const { data } = JSON.parse(await marketText(urls.rates));
     check(data.currency === 'USD' && amount(data.rates.USD) === scale);
     const values = {};
     for (const symbol of symbols) {
@@ -170,7 +177,7 @@ export function rates(fresh = false) {
 export function history(symbol, period, fresh = false) {
   check(symbols.includes(symbol) && Object.hasOwn(periods, period));
   return shared(`${symbol}-${period}`, fresh ? 0 : 300_000, async now => {
-    return { points: historyPoints(JSON.parse(await text(historyURL(symbol, period))).data, symbol, period, now) };
+    return { points: historyPoints(JSON.parse(await marketText(historyURL(symbol, period))).data, symbol, period, now) };
   });
 }
 
@@ -191,7 +198,7 @@ export const publishers = ['CoinDesk', 'Decrypt'];
 
 function headlines(source) {
   return shared(`news:${source}`, 300000, async checked => {
-    const xml = await text(`/market-news/${source.toLowerCase()}`);
+    const xml = await marketText(`/market-news/${source.toLowerCase()}`);
     const stories = parseHeadlines(source, xml, checked);
     return { stories, validUntil: feedExpiry(stories) };
   });
@@ -250,5 +257,5 @@ export function parseIntel(section, data, now) {
 
 export function intel(section) {
   if (section === 'news') return news();
-  return shared(section, 300_000, async now => parseIntel(section, decimalJSON(await text(urls[section])), now));
+  return shared(section, 300_000, async now => parseIntel(section, decimalJSON(await marketText(urls[section])), now));
 }

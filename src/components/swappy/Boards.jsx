@@ -136,6 +136,7 @@ export function Boards({ request, favorites, go, onTopic, guided }) {
       {library.value && !editing && <div className="sw-actions">
         {library.value.map(item => <button key={item.name} aria-pressed={opened.name === item.name} onClick={() => open(item)}>{item.name}</button>)}
         <button onClick={() => open({ ...defaultBoard, symbols: favorites })}>+ New board</button>
+        <button className="radar-link" onClick={() => go({ page: 'radar' })}>Meme Radar <span aria-hidden="true">&#8599;</span></button>
       </div>}
       {library.error && <p role="alert">{library.error}</p>}
       {!library.value && <ConfirmButton label="Reset saved boards" title="Reset saved boards?" action="Reset"

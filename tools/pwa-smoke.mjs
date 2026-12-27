@@ -351,10 +351,17 @@ async function run(engine) {
     }
     await page.goto(origin);
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await page.getByRole('combobox', { name: 'Appearance' }).selectOption('dark');
     await page.getByRole('banner').getByRole('link', { name: 'Launch app' }).click();
     assert.equal(new URL(page.url()).pathname, '/app');
+    assert.equal(await page.getByRole('combobox', { name: 'Appearance' }).inputValue(), 'dark');
     await button('Skip intro').click();
     await button('Get optimal quote').waitFor();
+    const appearance = page.getByRole('combobox', { name: 'Appearance' });
+    const amount = await page.locator('#swap-amount').inputValue();
+    await appearance.selectOption('light');
+    assert.equal(await page.locator('#swap-amount').inputValue(), amount);
+    assert.equal(await page.locator('.progress-panel, .history-panel').count(), 0);
     assert.deepEqual(await page.evaluate(() => window.foreignReads), []);
     assert.ok(!foreign.some(url => /walletconnect|reown|web3modal|fonts\.google/.test(url)));
     if (engine === chromium) {
@@ -417,12 +424,15 @@ async function run(engine) {
     await reopenOffline();
     await button('View details').click();
     assert.equal(await page.locator('#manual-tx,.deposit-address-value,.deposit-actions').count(), 0);
-    assert.equal(await page.locator('.history-item').count(), 1);
+    assert.equal(await page.locator('.history-panel').count(), 0);
+    assert.equal(await page.locator('.quest-panel').count(), 1, 'Keep the active order available offline');
     await offline(false);
     await button('Show manual deposit').waitFor();
     assert.equal(await page.locator('.deposit-address-value').count(), 0, 'Require a fresh choice after reconnect');
     const second = await context.newPage();
     await second.goto(origin + '/activity');
+    await second.locator('.history-item').waitFor();
+    assert.equal(await second.locator('.history-item').count(), 1);
     await second.getByRole('button', { name: 'Open deposit panel' }).click();
     await second.getByRole('button', { name: 'Show manual deposit' }).waitFor();
     assert.equal(await second.locator('.deposit-actions .btn-primary').count(), 0);
@@ -483,8 +493,10 @@ async function run(engine) {
       const cache = await caches.open((await caches.keys()).find(k => k.startsWith('swapper-shell-')));
       return (await cache.keys()).map(request => new URL(request.url).pathname);
     });
-    assert.ok(cached.includes('/index.html') && cached.some(path => path.endsWith('.woff2')));
-    assert.ok(cached.every(path => /^\/(assets\/[^/]+\.(?:js|css|woff2)|assets\/perp-coins-[\w-]+\.webp|icons\/[^/]+\.png|swappy\w+\.png|index\.html|favicon\.svg|manifest\.webmanifest)$/.test(path)));
+    assert.ok(cached.includes('/index.html') && cached.includes('/appearance.js'));
+    assert.ok(cached.some(path => /^\/assets\/Manrope-.*\.woff2$/.test(path)));
+    assert.ok(cached.includes('/swappy_notices.txt'));
+    assert.ok(cached.every(path => /^\/(assets\/[^/]+\.(?:js|css|woff2)|assets\/perp-coins-[\w-]+\.webp|icons\/[^/]+\.png|swappy\w+\.png|swappy_notices\.txt|index\.html|appearance\.js|favicon\.svg|manifest\.webmanifest)$/.test(path)));
     if (engine === chromium) {
       revision = 2;
       await page.evaluate(async () => {

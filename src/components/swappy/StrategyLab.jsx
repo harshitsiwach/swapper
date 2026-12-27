@@ -113,8 +113,8 @@ function Performance({ book }) {
   </section>;
 }
 
-function Paper({ symbol, choose, size, now }) {
-  const storage = useLocal(paperKey, data => paperLedger(data).fills, []);
+function Paper({ symbol, choose, size, now, storageKey }) {
+  const storage = useLocal(storageKey, data => paperLedger(data).fills, []);
   const book = useMemo(() => storage.value && paperLedger(storage.value), [storage.value]);
   const { data, busy, retry } = useFeed('paper', rates, 45000);
   const [pending, setPending] = useState(null);
@@ -172,7 +172,7 @@ function Paper({ symbol, choose, size, now }) {
   </>;
 }
 
-export function StrategyLab({ request, favorites, onTopic, now, openMarket }) {
+export function StrategyLab({ request, favorites, onTopic, now, openMarket, storageKey = paperKey }) {
   const [mode, setMode] = useState(request.mode || 'compare');
   const [settings, setSettings] = useState({ symbol: request.symbol || favorites[0],
     period: request.period || 'month', size: request.size || '500' });
@@ -188,9 +188,9 @@ export function StrategyLab({ request, favorites, onTopic, now, openMarket }) {
       <ReplayControls plan={settings} update={update} paper={mode === 'paper'} />
       {mode === 'trend' && <RuleEditor {...{ rule, setRule }} />}
       <div className="sw-row"><small>No wallet, quotes or real funds.</small>
-        {mode !== 'paper' && <button onClick={() => openMarket({ plan })}>Review in Strategy Market</button>}
+        {mode !== 'paper' && openMarket && <button onClick={() => openMarket({ plan })}>Review in Strategy Market</button>}
       </div>
     </section>
-    {mode === 'paper' ? <Paper {...{ symbol, size, now }} choose={symbol => update({ symbol })} /> : <Replay plan={plan} />}
+    {mode === 'paper' ? <Paper {...{ symbol, size, now, storageKey }} choose={symbol => update({ symbol })} /> : <Replay plan={plan} />}
   </div>;
 }

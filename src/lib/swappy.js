@@ -2,6 +2,7 @@ import { ASSETS, CHAIN_META, getAssetById } from './assets.js';
 import { baseUnitsToDecimalString, decimalToBaseUnits, isValidAmountString } from './amount.js';
 import { marketName, symbols } from './market.js';
 import { readStrategy } from './strategies.js';
+import { needsTradingLimits, vagueReply } from './tradingLimits.js';
 
 export { marketName, markets, symbols } from './market.js';
 export const sections = {
@@ -94,9 +95,22 @@ const allowed = new Set(`a about add all an and are assets at been big biggest b
   stablecoins stats swappy that the their them these this to today tokens top total track tracking trading updates usd value versus
   view vs want was watch week weekly what which with worth would year yearly you 1d 24h 1w 7d 1m 30d 1y`.split(/\s+/));
 
+const toolQuestions = new Set([
+  'what can you do', 'what can swappy do', 'what can you do for me', 'what can i do here',
+  'what can i ask', 'what can i ask swappy', 'what can i ask you', 'what can you help me with',
+  'how can you help', 'how can you help me', 'what tools do you have', 'what are your capabilities',
+  'how do i use swappy', 'show me your tools', 'swappy tools', 'explain your limits',
+]);
+
 export function interpret(input, topic, favorites = defaultBoard.symbols) {
   const text = input.trim().toLowerCase().replace(/[?!]$/, '').replace(/\s+/g, ' ').replace("what's", 'what is');
   if (!text || text.length > 180) throw new Error('Use one short request at a time.');
+  if (needsTradingLimits(text)) return { page: 'help', limits: true };
+  if (vagueReply(text)) return { page: 'help', clarify: true };
+  if (toolQuestions.has(text.replace(/[.?! ]+$/, ''))) return { page: 'help', tools: true };
+  if (/^(?:show (?:me )?|open )?(?:meme radar|swappy shield|meme ?coins|new solana tokens|exit preview)$/.test(text)) return { page: 'radar' };
+  if (/^(?:open )?launch replay$/.test(text)) return { page: 'launch' };
+  if (text === 'research') return { page: 'research' };
   if (/^(?:show |open )?(?:swappy )?autopilot$/.test(text)) return { page: 'autopilot' };
   if (/^(?:show |open )?(?:agent dashboard|my agents|strategy performance)$/.test(text)) return { page: 'agents' };
   if (/^(?:show |open )?(?:hyperliquid |paper )?(?:perps|perpetuals|perps market)$/.test(text)) return { page: 'perps' };
@@ -162,7 +176,7 @@ export function interpret(input, topic, favorites = defaultBoard.symbols) {
     const describe = id => `${getAssetById(id).ticker} on ${getAssetById(id).chain}`;
     return { page: 'draft', draft: parseDraft(`Swap ${text.split(' ').at(-1)} ${describe(from)} to ${describe(to)}`) };
   }
-  if (/^(?:please )?(?:swap|trade|convert|exchange|turn|change|quote|how much .* (?:for|using|with) |[.\d])/.test(text)) {
+  if (/^(?:please )?(?:(?:swap|trade|convert|exchange|turn|change|quote)\b|how much .* (?:for|using|with) |[.\d])/.test(text)) {
     return { page: 'draft', draft: parseDraft(text) };
   }
   if (/^(?:show (?:me )?|open )?(?:my |swappy )?boards$/.test(text)) return { page: 'boards' };

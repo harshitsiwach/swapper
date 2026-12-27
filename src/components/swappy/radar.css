@@ -1,0 +1,105 @@
+.sw-desk .radar-link { background: var(--mint); }
+.radar {
+  container-type: inline-size;
+  --scan-gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.radar :is(button, input, [role=status]) { scroll-margin-block: 12px; }
+.radar .up { color: var(--success-text); }
+.radar .down { color: var(--danger-text); }
+.radar code { font-size: .84rem; overflow-wrap: anywhere; user-select: all; }
+.radar-banner, .radar-identity {
+  background: radial-gradient(circle, var(--dot) 1.5px, transparent 1.6px) 0 0 / 13px 13px, var(--receive);
+  border-radius: 14px;
+  padding: 18px;
+}
+.radar-banner { display: flex; gap: 14px; align-items: center; }
+.radar-banner small { font: 700 .8rem/1.5 var(--font-mono); text-transform: uppercase; letter-spacing: .05em; }
+.radar-mark { flex-shrink: 0; width: clamp(42px, 12cqi, 64px); color: var(--black); }
+@media (prefers-reduced-motion: no-preference) {
+  .radar-mark[data-busy=true] path {
+    transform-origin: center;
+    animation: radar-scan 1.4s cubic-bezier(.22, .61, .36, 1) infinite;
+  }
+}
+@keyframes radar-scan { to { transform: rotate(360deg); } }
+.radar-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.radar-search label { grid-column: 1 / -1; font-size: .9rem; }
+.radar .sw-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.radar .sw-choices button { padding-inline: 4px; }
+.radar-filter { display: flex; align-items: center; gap: var(--scan-gap); }
+.radar-filter button { flex: none; font-size: .875rem; }
+.radar-filter button[aria-pressed=true]::before { content: "\2713  "; }
+.radar-filter button[aria-pressed=true],
+.radar .sw-choices button[aria-pressed=true],
+.radar button.radar-primary { color: var(--black); background: var(--gold); border-color: var(--black); }
+.radar .radar-primary:disabled { background: var(--well); color: var(--muted); border-color: var(--line); opacity: 1; }
+.radar-identity, .radar-checks, .radar-exit { display: grid; gap: var(--scan-gap); }
+.radar-identity code { user-select: all; }
+.radar :is(.radar-identity, .radar-pools) a {
+  display: inline-flex; align-items: center; min-height: 44px; font-weight: 800; color: var(--ink);
+}
+.radar-pools a { font-size: .9rem; text-underline-offset: 3px; }
+.radar-loading {
+  padding: 12px; min-height: 230px; font-weight: 700;
+  background: repeating-linear-gradient(var(--well) 0 48px, transparent 48px 60px);
+}
+.radar-list .radar-columns {
+  display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) 16px;
+  text-align: right; align-items: center; gap: 10px; width: 100%;
+  border: 0; border-radius: 0; padding: 13px 6px;
+  background: transparent; font-size: 1rem; line-height: 1.35;
+}
+.radar-columns > span:first-child { min-width: 0; text-align: left; }
+.radar-columns bdi { font-size: 1.1em; font-weight: 800; }
+.radar-columns small { padding-top: 3px; }
+.radar-columns span:nth-child(4) { font-size: 1.5rem; }
+.radar-list div.radar-columns {
+  font-size: .82rem; font-weight: 700; color: var(--muted); border-bottom: var(--sw-line); padding-block: 8px;
+}
+.radar-list button.radar-columns { border-bottom: 1px solid var(--line); }
+.radar-list button.radar-columns:is(:focus-visible, :hover) { background: var(--receive); }
+.radar-stats {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0;
+  gap: var(--sw-gap); border-block: var(--sw-line); padding-block: var(--sw-gap);
+}
+.radar-stats dt { font-weight: 700; font-size: .86rem; color: var(--muted); }
+.radar-stats dd { margin: 4px 0 0; font-size: 1.12rem; font-weight: 800; }
+.radar-flow { height: 9px; background: var(--rose-text); border-radius: 6px; overflow: hidden; margin-top: 8px; }
+.radar-flow div { height: 100%; background: var(--success-text); border-right: 2px solid var(--card); }
+.radar .radar-warning { color: var(--warning-text); padding: var(--scan-gap); background: var(--warning); font-weight: 700; }
+.radar-checks { border-top: var(--sw-line); padding-block: var(--sw-gap) 6px; }
+.radar-checks h3 { display: inline-flex; gap: 7px; align-items: center; }
+.shield-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.shield-table :is(th, td) { text-align: right; padding: 8px 0; }
+.shield-table tr > :first-child { text-align: left; }
+.shield-table tr { border-bottom: 1px solid var(--line); }
+.shield-table thead { font-size: .86rem; color: var(--muted); }
+.shield-table td { font-weight: 800; }
+.shield-supply { display: grid; gap: 4px; padding: var(--scan-gap); border-radius: 10px; background: var(--well); }
+.radar .shield-note { border-left: 3px solid currentColor; color: var(--warning-text); padding-left: var(--scan-gap); }
+.shield-status { font-size: .875rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.radar-checks button:not(:disabled):hover { background: var(--receive); }
+.radar-exit, .radar-paper { background: var(--receive); padding: 16px; border-radius: 14px; }
+.radar-paper { display: grid; gap: var(--scan-gap); grid-template-columns: minmax(0, 1fr); }
+.radar-paper code { font-family: var(--font-mono); }
+.radar-return { display: block; font-size: clamp(1.35rem, 5cqi, 2.3rem); line-height: 1.25; letter-spacing: -.03em; }
+.radar :is(.radar-exit, .radar-paper) [role=status]:empty { display: none; }
+.radar :is(.radar-exit, .radar-paper) [role=status] { display: grid; gap: 6px; }
+@container (max-width: 460px) {
+  .radar-banner, .radar-identity, .radar-exit, .radar-paper { padding: var(--scan-gap); }
+  .radar-filter { flex-wrap: wrap; gap: 6px; }
+  .radar-filter small { flex: 1 1 132px; }
+  .radar .sw-choices { gap: 6px; }
+  .radar .sw-choices button { font-size: .84rem; padding-inline: 2px; }
+  .radar-list .radar-columns {
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr) minmax(0, 1fr) 10px;
+    font-size: .84rem; padding-inline: 0; gap: 4px;
+  }
+  .radar-list div.radar-columns, .radar-columns small { font-size: .75rem; }
+  .radar-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shield-table { font-size: .9rem; }
+}
+@container (max-width: 280px) {
+  .radar [aria-label="Radar feed"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

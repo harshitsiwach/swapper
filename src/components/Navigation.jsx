@@ -1,5 +1,5 @@
 import React from 'react';
-import { InstallApp } from './InstallApp.jsx';
+import { Appearance, Wordmark } from './Appearance.jsx';
 import { Achievements, XpHud } from './XpHud.jsx';
 
 const tabs = [
@@ -22,10 +22,10 @@ export function Navigation({ route, swappyLink, showSwappy, active, busy, alertC
     }
   }
   return <header className="topbar">
-    <a href="#swap" className="logo-sticker" onClick={follow} aria-label="Swapper home" aria-disabled={busy}>SWAPPER</a>
+    <a href="#swap" className="logo-sticker" onClick={follow} aria-label="Swapper home" aria-disabled={busy}><Wordmark /></a>
     <nav className="main-tabs" aria-label="Main">
       {tabs.map(([id, text, path]) => <a key={id} href={`#${id}`} onClick={follow} aria-disabled={busy}
-        aria-current={current === `#${id}` ? 'page' : undefined}>
+        aria-current={current === `#${id}` || (id === 'boards' && current === '#meme-radar') ? 'page' : undefined}>
         <svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" fill="none" strokeWidth="2.2"
           strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>
         {text}
@@ -35,29 +35,12 @@ export function Navigation({ route, swappyLink, showSwappy, active, busy, alertC
     </nav>
     <div className="header-actions">
       <a className="swappy-link" ref={swappyLink} href={showSwappy ? '#swap' : '#swappy'} onClick={follow} aria-disabled={busy}>
-        {!showSwappy && <img alt="" width="48" height="40" src="/swappyhello.png" />}
-        {showSwappy ? <>&larr; Back to swap</> : <>Ask Swappy <span aria-hidden="true">&#8599;</span></>}
+        {!showSwappy && <img alt="" width="36" height="30" src="/swappyhello.png" />}
+        {showSwappy ? <>&larr; Back to swap</> : 'Ask Swappy'}
       </a>
-      <InstallApp disabled={busy} />
+      <Appearance />
     </div>
   </header>;
-}
-
-export function FirstSwap() {
-  return <aside className="start-guide panel" aria-label="Getting started">
-    <div className="guide-hero">
-      <h2>Swap<br /><em>anything.</em><br />Anywhere.</h2>
-      <img src="/swappyhello.png" width="168" height="140" alt="" />
-    </div>
-    <div className="hazard-stripes" aria-hidden="true" />
-    <ol>
-      <li>Choose two tokens and check the networks.</li>
-      <li>Check the route, fees and recipient. Creating an order moves no funds.</li>
-      <li>Confirm one deposit in your wallet, then track delivery in Activity.</li>
-    </ol>
-    <a className="btn-brutal" href="#practice">Try a practice swap <span aria-hidden="true">&rarr;</span></a>
-    <span className="guide-note">No wallet. No real funds.</span>
-  </aside>;
 }
 
 export function Progress({ xp, stats }) {

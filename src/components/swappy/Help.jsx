@@ -1,9 +1,51 @@
 import React from 'react';
+import { toolDirectory } from '../../lib/intelligence.js';
 
-export function Help() {
+function ToolDirectory({ fill }) {
+  if (!toolDirectory.length) return <p role="alert">The tool list is unavailable. Try an example in Ask Swappy.</p>;
+  return <section className="sw-block" aria-label="Swappy tools">
+    <h2>Swappy tools</h2>
+    <p className="sw-callout">I can help you research, practice and prepare swaps. I can&rsquo;t place orders, sign or move funds.</p>
+    <p>Agents only simulate trades. I can&rsquo;t predict prices or guarantee profits. Never enter a private key or recovery phrase.</p>
+    <p>Using an example only fills the editor. Review it before asking.</p>
+    {[true, false].map(editable => {
+      const items = toolDirectory.filter(tool => !!tool.command === editable);
+      return <div className="sw-tool-list" key={String(editable)}>
+        <h3>{editable ? 'Editable commands' : 'Guides only'} ({items.length})</h3>
+        {items.map(({ id, title, detail, command }) => <details key={id} name="swappy-tools" onToggle={e => {
+          if (e.currentTarget.open) e.currentTarget.scrollIntoView({ block: 'nearest' });
+        }}>
+          <summary>{title}</summary>
+          <p>{detail}</p>
+          {command && <button type="button" className="sw-primary" onClick={() => fill(command)}>
+            Use &ldquo;{command}&rdquo;
+          </button>}
+        </details>)}
+      </div>;
+    })}
+  </section>;
+}
+
+export function Help({ tools, limits, clarify, fill, go, edit }) {
+  if (limits) return <section className="sw-block" aria-label="Swappy limits">
+    <h2>Swappy&rsquo;s limits</h2>
+    <p className="sw-callout">I can&rsquo;t predict prices, promise profits, pick trades or trade for you.</p>
+    <p>You can lose money trading. Keep money for rent and bills out of trades.</p>
+    <p>Practice uses virtual funds. Its results don&rsquo;t predict future returns.</p>
+  </section>;
+  if (clarify) return <section className="sw-block" aria-label="Clarify request">
+    <h2>Which task did you mean?</h2>
+    <p>Name one task or choose a tool. A chat reply can&rsquo;t approve or repeat a payment.</p>
+    <div className="sw-actions">
+      <button type="button" className="sw-primary" onClick={edit}>Edit request</button>
+      <button type="button" onClick={() => go({ page: 'help', tools: true })}>Browse Swappy tools</button>
+    </div>
+  </section>;
+  if (tools) return <ToolDirectory fill={fill} />;
   return <section className="sw-block">
     <h2>Swap help</h2>
     <p className="sw-callout">A quote is an estimate. Creating an order reserves an address. Only a deposit moves funds.</p>
+    <button type="button" onClick={() => go({ page: 'help', tools: true })}>What can Swappy do?</button>
     <details open>
       <summary>Where is my swap?</summary>
       <p>Open <a href="#activity">Activity</a> for the last saved status. Return there to resume checks.

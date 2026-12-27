@@ -22,9 +22,9 @@ export function buildAppShell() {
     },
     writeBundle({ dir }, bundle) {
       const paths = new Set([
-        'index.html', 'manifest.webmanifest', 'favicon.svg',
+        'index.html', 'appearance.js', 'manifest.webmanifest', 'favicon.svg',
         'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable.png',
-        'swappyhello.png', 'swappythink.png', 'swappyready.png',
+        'swappyhello.png', 'swappythink.png', 'swappyready.png', 'swappy_notices.txt',
       ]);
       // Follow only the shell and offline screens' static imports. Wallet SDKs
       // and thousands of optional artwork chunks must not gate installation.

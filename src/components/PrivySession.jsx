@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { PrivyProvider, useCreateWallet, useLogin, usePrivy, useSignTypedData, useWallets } from '@privy-io/react-auth';
 import {
   useCreateWallet as useCreateSolanaWallet, useSignTransaction, useWallets as useSolanaWallets,
@@ -6,11 +6,12 @@ import {
 import { createSolanaRpc, createSolanaRpcSubscriptions } from '@solana/kit';
 import { EVM_CHAINS } from '../lib/chains.js';
 import { connectEmbedded, embeddedAccounts, privyAppId, privyClientId } from '../lib/wallets/privy.js';
+import { useAppearance } from './Appearance.jsx';
 
 const rpc = import.meta.env.VITE_SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com';
 const config = {
   loginMethods: ['email'],
-  appearance: { theme: 'light', walletChainType: 'ethereum-and-solana', landingHeader: 'Sign in to Swapper' },
+  appearance: { walletChainType: 'ethereum-and-solana', landingHeader: 'Sign in to Swapper' },
   supportedChains: Object.values(EVM_CHAINS),
   externalWallets: { disableAllExternalWallets: true, walletConnect: { enabled: false } },
   embeddedWallets: {
@@ -95,7 +96,9 @@ function Session({ request, onReady, onEnd }) {
 }
 
 export default function PrivySession(props) {
-  return <PrivyProvider appId={privyAppId} clientId={privyClientId} config={config}>
+  const { theme } = useAppearance();
+  const themed = useMemo(() => ({ ...config, appearance: { ...config.appearance, theme } }), [theme]);
+  return <PrivyProvider appId={privyAppId} clientId={privyClientId} config={themed}>
     <Session key={props.request.chain.id} {...props} />
   </PrivyProvider>;
 }

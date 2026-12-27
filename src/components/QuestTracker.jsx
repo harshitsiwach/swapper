@@ -184,17 +184,23 @@ function RecoveryDialog({ onLookup, onTrack, onClose, online }) {
   );
 }
 
-export function HistoryList({ orders, assetsById, onOpen, busy, online, onLookup, onTrack }) {
+export function HistoryList({ orders, assetsById, onOpen, busy, online, onLookup, onTrack, compact }) {
   const [recovering, setRecovering] = useState(false);
+  const recovery = <>
+    <button type="button" className={compact ? 'recover-link' : 'btn-brutal btn-small'}
+      disabled={busy || !online} onClick={() => setRecovering(true)}>Recover a swap</button>
+    {recovering && <RecoveryDialog online={online} onLookup={onLookup} onTrack={onTrack} onClose={() => setRecovering(false)} />}
+  </>;
+  if (compact) return <aside className="swap-links" aria-label="Swap shortcuts">
+    <a href="#practice">Try a practice swap</a>
+    {recovery}
+  </aside>;
   return (
     <section className="panel history-panel" aria-label="Swap history">
       <div className="panel-head-row">
-        <h3 className="panel-title"><span className="sticker sticker-yellow">QUEST LOG</span></h3>
-        <button type="button" className="btn-brutal btn-small" disabled={busy || !online} onClick={() => setRecovering(true)}>
-          Recover a swap
-        </button>
+        <h3 className="panel-title">Swap history</h3>
+        {recovery}
       </div>
-      {recovering && <RecoveryDialog online={online} onLookup={onLookup} onTrack={onTrack} onClose={() => setRecovering(false)} />}
       {!orders?.length ? <p className="panel-empty">Create a swap or recover one with its order ID.</p> :
       <ul className="history-list">
         {orders.map((o) => {

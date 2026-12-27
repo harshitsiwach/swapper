@@ -30,14 +30,18 @@ export function PairShortcuts({ from, to, onSelect, busy }) {
   return <>
     <div className="swap-heading">
       <h1>Swap</h1>
+      <a className="mini-action radar-shortcut" href="#meme-radar" aria-disabled={busy}
+        onClick={event => { if (busy) event.preventDefault(); }}>Meme Radar</a>
       <button type="button" className="mini-action" disabled={busy} aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        Pairs{pairs.length > 0 && <b>{pairs.length}</b>} <span aria-hidden="true">&#9662;</span>
+        Pairs{pairs.length > 0 && <b>{pairs.length}</b>}
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="M3 6l5 5 5-5" fill="none"
+          stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </button>
       {!from.custom && !to.custom && <button type="button" className="mini-action star-button"
         aria-pressed={!!saved} aria-label={label} title={label} disabled={busy || !library.value}
         onClick={() => saved ? remove(saved) : library.save([{ from: from.id, to: to.id }, ...pairs])}>
-        <span aria-hidden="true">{saved ? <>&#9733;</> : <>&#9734;</>}</span>
-        <span>{saved ? 'Saved' : 'Save pair'}</span>
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 2l3 6.5 7 1-5 5 .9 7L12 18l-5.9 3.5.9-7-5-5 7-1Z"
+          fill={saved ? 'var(--gold)' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /></svg>
       </button>}
     </div>
     {library.error && !open && <p className="field-error" role="alert">{library.error}</p>}

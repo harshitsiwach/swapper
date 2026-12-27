@@ -1,7 +1,7 @@
 export const workspaceLinks = new Map([
   ['#swappy', 'brief'], ['#practice', 'practice'], ['#explain', 'quote'], ['#portfolio', 'portfolio'],
   ['#boards', 'boards'], ['#strategies', 'strategies'], ['#lab', 'lab'], ['#research', 'research'], ['#alerts', 'alerts'],
-  ['#agents', 'agents'], ['#memory', 'memory'], ['#help', 'help'],
+  ['#agents', 'agents'], ['#launch-replay', 'launch'], ['#meme-radar', 'radar'], ['#memory', 'memory'], ['#help', 'help'],
 ]);
 const aliases = new Map([['#markets', '#boards'], ['#brief', '#swappy']]);
 

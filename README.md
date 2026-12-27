@@ -9,6 +9,14 @@ This is the `web` branch. The native apps are separate projects on `iphone`
 (SwiftUI, Xcode) and `android` (Kotlin/Compose, Android Studio). All three
 include Ask Swappy. Preferences, boards and practice history stay on each device.
 
+Use **Appearance** in the header to switch between **System** (default),
+**Light** and **Dark**. The website and app share the choice in the same
+browser storage; an installed PWA may have separate storage. The offline
+shell includes the pre-paint theme script and local Manrope font. Changing
+appearance does not dismiss a draft or mark onboarding as complete.
+Swap keeps the active order and recovery link visible. Open **Activity**
+for history, XP and achievements.
+
 ## What it does
 
 - **Live quotes** — check a fast estimate without connecting a wallet. Get
@@ -40,14 +48,25 @@ include Ask Swappy. Preferences, boards and practice history stay on each device
   [`@web3icons/react`](https://www.npmjs.com/package/@web3icons/react)
   plus a local sheet of perpetual market icons.
 
+## No-deposit beta
+
+`npm run beta` opens a separate local build at <http://127.0.0.1:4180/>.
+Walk through six research and simulation tasks with no account, signing,
+trading app, Rift relay or feedback upload. The [host guide](tools/beta/README.md)
+includes offline alternatives and the privacy boundaries. `npm run test:beta`
+uses browser fixtures, not real accounts. This is not a public deployment.
+
 ## Ask Swappy
 
-Open **Ask Swappy** or visit `/#swappy`. No account or model is needed.
+Open **Ask Swappy** or visit `/#swappy`. No account or model download is needed.
 The workspace pauses automatic Rift quotes and order polling. **Back to
 swap** resumes them; it does not cancel an order or stop an on-chain payment.
 
 | Try | What happens |
 | --- | --- |
+| `What can you do?` | Browse 19 editable commands and four guides. **Use** only fills the editor. Check the text and ask again. |
+| `Meme Radar` or `Exit preview` | Inspect Solana pools and saved mints. Opening Radar does not request a round trip. |
+| `Show me how liquidity can disappear` | Try a local suggestion for **Launch replay**. Guess what happened, then compare the recorded low with Swappy's estimate. |
 | `Build a weekly board for BTC and SOL with news and sentiment` | Preview the layout. Edit markets, metrics and sections before saving up to eight boards. |
 | `Which had the biggest dip?` | Compare the current selection. Incomplete prices prevent a ranking. |
 | `Show my daily brief` | See 24-hour price changes, drawdowns, news and a short lesson. |
@@ -60,6 +79,59 @@ swap** resumes them; it does not cancel an order or stop an on-chain payment.
 | `Paper buy $100 of SOL` | Open a simulation. Only **Record paper trade** changes the virtual ledger. |
 | `Research SOL this week` | Choose a comparison market. Download the displayed snapshot with citations, check times, missing sources and limits. |
 | `Swap 100 USDC on Base to SOL` then `Make it 25` | Review the exact amount and networks. Only **Use draft & get live quote** copies them to Swap and requests a quote. |
+
+**Meme Radar** (`/meme-radar`) opens from Swap or Markets. It is read-only:
+discovered tokens never enter the swap picker, an order or a deposit. Search
+by exact ticker, `name:Test Bean` or a full, case-sensitive Solana mint.
+Tickers and names can repeat. Check the mint, not just the name.
+
+- Browse new pools and one-hour trends. **30d+ pools** and **Graduated**
+  filter Jupiter's top 100 traded over 24 hours, not all Solana launches.
+  Pool age starts with the first reported pool, not token creation.
+  Graduation requires a reported date in the last seven days and a pool
+  address. Missing evidence does not establish bonding-curve status.
+  **Pump.fun only** filters by launchpad; it is not a safety rating.
+- **Saved** stores up to 12 unique mint IDs in this browser. Jupiter Tokens
+  V2 receives searches, mint refreshes and the IDs when loading Saved.
+  Explorer links share the selected mint or pool address with Solana
+  Explorer. Do not paste a wallet address into the mint field.
+- **Swappy Shield** compares Jupiter's mint and freeze claims with a
+  finalized Solana mint read on demand. `/mint-check/<mint>` fetches that
+  account and its block time only. Evidence includes supply, program,
+  decimals, extension warnings, slot and source time. Unknown, disabled and
+  conflicting controls are distinct. Both sources must be under five
+  minutes old. A flagged mint, detected non-transferable extension,
+  disagreement over controls or program/decimals mismatch blocks the
+  preview. No safety score is inferred.
+- **Exit Preview** starts only with **Check round trip**. Jupiter receives
+  public mints and amounts, not a wallet account. It quotes 10, 25 or 100 USDC
+  into the token and the exact output units back to USDC. No transaction is
+  requested, signed or submitted. Token data must be dated and under five
+  minutes old. The preview expires 30 seconds from the start of the check.
+- **Track on paper** saves the exact token units, mint, program, decimals,
+  symbol, virtual USDC cost and entry time, not a live quote. **Paper**
+  holds up to 12 separate positions, one per mint. **Check paper exit**
+  rechecks that mint with Jupiter and Shield, then requests only a return
+  quote for the original quantity. The estimate expires after 30 seconds
+  or when the evidence expires, whichever comes first. Nothing runs in the
+  background. Saved mints and paper positions can be removed offline;
+  resetting an unreadable list requires confirmation and leaves the other
+  list intact.
+- A missing or invalid leg means **unknown**, not zero. The two independent
+  quotes do not simulate the first trade's effect on the second, execution
+  slippage, gas or account rent. They cannot prove that a sale will work.
+  Jupiter responses are not training data. The separate [observation tool](tools/observe-launches.md)
+  samples finalized Solana data, never user watchlists or Jupiter responses.
+
+**Launch replay** (`/launch-replay`) runs offline after setup. Ten historical
+Pump.fun examples ask whether recorded SOL reserves fell by half in the
+15 minutes after the first minute. A 50% probability cutoff flagged every
+test case, including every false alarm. Do not use it for trading or alerts.
+The [on-device classifier](src/lib/intelligence.js) can suggest a reviewed
+command, not run it or supply swap fields. All three apps use the same
+compact v1 model and [source and license notices](public/swappy_notices.txt).
+Recognized requests to risk essential money, guarantee returns, predict
+prices or delegate trades show Swappy's limits without suggesting a tool.
 
 **Memory** starts off. Enabling it stores selected markets, briefing style
 and completed checks in this browser, never prompts or balances. Turning it
@@ -182,8 +254,8 @@ Local records do not coordinate other devices or separate browser profiles.
 
 ## Run it
 
-Use Node 22.12+ for web (tested with 22.21.1), or Node 24+ if using the
-Capacitor CLI.
+Use Node 22.12+ for web (tested with 22.21.1), 22.13+ for the SQLite
+observer and `test:radar`, or Node 24+ if using the Capacitor CLI.
 
 ```sh
 npm ci
@@ -236,7 +308,7 @@ exercise orders and wallet requests.
 
 Both `/#activity` and `/activity` work, as do `swap`, `wallets`, `swappy`, `brief`,
 `practice`, `explain`, `portfolio`, `markets`, `boards`, `alerts`, `lab`,
-`strategies`, `agents`, `perps`, `autopilot`, `research`, `memory` and `help`.
+`strategies`, `agents`, `launch-replay`, `meme-radar`, `perps`, `autopilot`, `research`, `memory` and `help`.
 Updates wait for existing app windows and
 tabs to close. Finish any wallet handoff first; don't force-reload mid-swap.
 
@@ -251,10 +323,11 @@ tabs to close. Finish any wallet handoff first; don't force-reload mid-swap.
   `PORT` default to `127.0.0.1` and `4173`. Bind `HOST=0.0.0.0` only when
   needed inside a container behind the proxy. Restart the server per build.
 - **Do not deploy `dist/` alone.** Run from the checkout, or ship `dist/`,
-  `server.js`, `market-news.js`, `src/lib/{amount,headlines,routes}.js`,
+  `server.js`, `market-news.js`, `mint-check.js`,
+  `src/lib/{amount,assets,headlines,market,radar,routes,shield}.js`,
   `package.json`, `package-lock.json` and runtime dependencies
   (`npm ci --omit=dev` in the runtime image).
-- Route `/rift/*` and `/market-news/*` to the Node server before any page
+- Route `/rift/*`, `/market-news/*` and `/mint-check/*` to Node before page
   fallback. Keep them `no-store`; don't log request bodies, order paths
   or lookup queries, and don't retry POSTs. The relay constructs new
   upstream headers, not browser cookies or authorization. The news relay
@@ -407,6 +480,8 @@ npm test
 npm run build
 npx playwright install --only-shell chromium webkit  # once per Playwright version
 npm run test:swappy
+npm run test:radar
+npm run test:beta
 npm run test:perps
 npm run test:pwa
 npm run test:privy
@@ -415,7 +490,10 @@ npm run test:privy
 The browser suites run in Chromium and WebKit. Build with the default
 `/rift` base. Wallets, RPCs, orders and
 feeds are fixtures. `test:swappy` covers research exports, local saves,
-keyboard use, optimal review and interrupted handoffs. `test:pwa` exercises
+keyboard use, optimal review and interrupted handoffs. `test:radar` covers
+the SQLite journal, two-leg quote precision, Shield disagreements, exact
+paper rechecks, watchlist conflicts, offline removal, mobile layout and
+wallet isolation. `test:pwa` exercises
 the production server and real service worker, including the public website,
 motion controls, offline demo and app handoff in `tools/site-smoke.mjs`,
 QR import, contacts, multiple tabs, receipts and the workspace checks in
@@ -439,13 +517,15 @@ dispatch and recovery used fixtures, not a funded exchange account.
 | --- | --- | --- |
 | Web/PWA | Chromium and WebKit, offline routes, paper and mock Privy flows | Installed PWA, production origin and real Privy session on hardware |
 | Android | Unit tests, lint, debug and unsigned release APKs; paper runs and offline strategy recovery on Android 15 emulator | Signed distribution build and physical phone checks |
-| iPhone | Signed build 10 installed and dashboard opened on iPhone 15 Pro; simulator paper lifecycle, previews and recovery fixtures | Physical wallet handoff, Privy login and testnet recovery |
+| iPhone | Signed build 11 installed and launched on iPhone 15 Pro; simulator theme, Radar, paper exit and recovery fixtures | Physical wallet handoff, Privy login and testnet recovery |
 
 ### Before a public release
 
 1. On the deployed HTTPS origin verify `/rift/health` returns `ok`, the
    default pair gets fast and optimal quotes, and API responses aren't HTML
    or cached. Stop at quotes. Verify publisher cards and partial-feed errors.
+   Check that Shield returns a dated finalized mint or an explicit error,
+   not a cached reading, wallet request or HTML fallback.
 2. Install on physical iPhone and Android devices. Check cold online/offline
    launch, app shortcuts, browser vs. app storage, updates, notification
    support and whether local dictation is available.
@@ -478,6 +558,10 @@ Marks belong to their respective owners.
 - `src/components/swappy/` — workspace, boards, briefing, research and simulations
 - `src/components/perps/` and `src/lib/perps/` — markets, paper desk, Autopilot and separate wallet reviews
 - `src/lib/{swappy,market,brief,lab,research}.js` — local commands, public observations and calculations
+- `src/lib/radar.js` — keyless Jupiter reads, validated mints and quote-only round trips
+- `src/lib/radarPaper.js` — local paper entries and exact-quantity return estimates
+- `mint-check.js` and `src/lib/shield.js` — finalized mint evidence and source comparison
+- `tools/observe-launches.mjs` — separate, bounded Solana research sampler
 - `src/lib/rift.js` — Rift API client (queued, rate-limit friendly)
 - `src/lib/assets.js` — asset registry + deposit-mode rules
 - `src/lib/chains.js` — EVM chain definitions, explorers

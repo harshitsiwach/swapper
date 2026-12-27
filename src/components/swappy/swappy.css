@@ -1,11 +1,11 @@
 .sw-desk {
   --sw-mint: var(--mint);
   --sw-muted: var(--muted);
-  --sw-compare: #9e1856;
-  --sw-curve: #006554;
+  --sw-compare: var(--rose-text);
+  --sw-curve: var(--success-text);
   --sw-gap: 18px;
-  --sw-stroke: 3px solid var(--ink);
-  --sw-line: 2px solid var(--ink);
+  --sw-stroke: 3px solid var(--edge-ink);
+  --sw-line: 2px solid var(--edge-ink);
   display: grid;
   grid-template-columns: minmax(308px, 0.96fr) minmax(0, 2fr);
   gap: 28px;
@@ -21,7 +21,7 @@
   gap: var(--sw-gap);
 }
 .sw-desk :is(p, h1, h2, h3, figure) { margin: 0; }
-.sw-desk :is(h1, h2, h3) { font-family: var(--font-display); line-height: 1.07; font-weight: normal; text-wrap: balance; }
+.sw-desk :is(h1, h2, h3) { font-family: var(--font-display); line-height: 1.07; font-weight: 800; text-wrap: balance; }
 .sw-desk h1 { font-size: clamp(2.2rem, 3.3vw, 2.8rem); letter-spacing: -.05em; }
 .sw-desk h2 { font-size: clamp(1.65rem, 3.3vw, 2.55rem); letter-spacing: -.045em; }
 .sw-desk h3 { font-size: 1.22rem; letter-spacing: -.025em; }
@@ -35,10 +35,10 @@
 .sw-desk .sticker-pink { color: var(--ink); }
 .sw-desk button, .sw-desk select {
   border: var(--sw-line); border-radius: 12px; font-weight: 700; min-height: 44px; padding: 7px 13px;
-  min-width: 44px; font-size: .95rem; color: var(--ink); background: white; line-height: 1.15;
+  min-width: 44px; font-size: .95rem; color: var(--ink); background: var(--surface); line-height: 1.15;
 }
 .sw-desk select { font-size: 1rem; cursor: pointer; max-width: 100%; height: 44px; }
-.sw-desk button[aria-pressed=true], .sw-desk .sw-primary { background: var(--yellow); box-shadow: 2px 2px 0 var(--ink); }
+.sw-desk button[aria-pressed=true], .sw-desk .sw-primary { background: var(--yellow); box-shadow: 2px 2px 0 var(--shadow-ink); }
 .sw-desk :focus-visible { outline: 3px dashed var(--sw-curve); outline-offset: 3px; }
 .sw-desk .sw-result:focus-visible { outline: none; }
 .sw-result:focus-visible h2:first-of-type { text-decoration: underline var(--pink); text-underline-offset: 4px; }
@@ -47,10 +47,10 @@
 .sw-desk input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--ink); }
 .sw-desk input:not([type=checkbox],[type=range]), .sw-desk textarea {
   display: block; width: 100%; min-width: 0; color: var(--ink); font: 600 1rem/1.4 var(--font-body);
-  border: var(--sw-line); border-radius: 12px; padding: 12px; background: white; resize: vertical;
+  border: var(--sw-line); border-radius: 12px; padding: 12px; background: var(--surface); resize: vertical;
 }
 .sw-desk input::placeholder, .sw-desk textarea::placeholder { opacity: 1; color: var(--sw-muted); }
-.sw-desk [role=alert] { color: #8b1627; font-weight: 700; }
+.sw-desk [role=alert] { color: var(--danger-text); font-weight: 700; }
 .sw-result { min-width: 0; scroll-margin-top: 18px; }
 .sw-result .sw-jump { margin-bottom: 14px; background: var(--sw-mint); }
 .sw-result .sw-hit { font-weight: 700; color: var(--sw-curve); }
@@ -68,7 +68,7 @@
 .sw-welcome em { font-style: normal; background: linear-gradient(transparent 58%, var(--pink) 58% 89%, transparent 89%); }
 .sw-composer .sw-primary {
   display: flex; align-items: center; justify-content: space-between; padding-inline: 16px;
-  background: var(--ink); color: var(--card); font: 1.04rem var(--font-display); box-shadow: 3px 3px 0 var(--pink);
+  background: var(--ink); color: var(--card); font: 800 1.04rem var(--font-display); box-shadow: 3px 3px 0 var(--pink);
 }
 .sw-composer .sw-primary:disabled { opacity: 1; color: var(--sw-mint); background: var(--sw-muted); }
 .sw-composer .sw-primary span { color: var(--yellow); font-size: 1.4rem; }
@@ -76,14 +76,14 @@
 .sw-desk nav button { box-shadow: var(--shadow-sm); min-height: 50px; }
 .sw-desk nav .sw-market-link {
   grid-column: 1/-1; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  background: var(--yellow); font: 1.05rem var(--font-display); letter-spacing: -.025em;
+  background: var(--yellow); font: 800 1.05rem var(--font-display); letter-spacing: -.025em;
 }
 .sw-market-link span { font: 700 .85rem var(--font-mono); }
 .sw-desk nav button[aria-pressed=true] { background: var(--cyan); }
 .sw-examples { gap: 6px; box-shadow: var(--shadow-sm); }
 .sw-examples button {
   display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; padding-inline: 0;
-  border: none; border-radius: 0; border-bottom: 1px solid var(--ink); background: transparent; line-height: 1.35;
+  border: none; border-radius: 0; border-bottom: 1px solid var(--edge-ink); background: transparent; line-height: 1.35;
 }
 .sw-examples button:last-child, .sw-block .sw-line:last-child { border-bottom: none; }
 .sw-examples button span { font-size: 1.22rem; }
@@ -112,6 +112,12 @@
 .sw-desk summary::before { content: '+'; font: 1.3em var(--font-mono); }
 .sw-desk details[open] summary::before { content: '-'; }
 .sw-desk details .sw-line { margin-top: 8px; }
+.sw-tool-list h3 { margin-bottom: calc(var(--sw-gap) / 2); }
+.sw-tool-list details { border-top: 1px solid var(--line); }
+.sw-tool-list details[open] { padding-bottom: var(--sw-gap); }
+.sw-tool-list details[open] summary { color: var(--sw-curve); }
+.sw-tool-list p { max-width: 62ch; padding-top: calc(var(--sw-gap) / 2); }
+.sw-tool-list button { margin-top: calc(var(--sw-gap) / 2); }
 .sw-rule, .sw-paper { display: grid; gap: 12px; background: var(--sw-mint); padding: 16px; border-radius: 14px; }
 .sw-rule p { font-size: .925rem; }
 .sw-rule.sw-row { display: flex; }
@@ -158,7 +164,7 @@
 }
 .sw-compare-options summary span:last-child { margin-left: auto; text-decoration: underline; }
 .sw-strategy-market .sw-replay-controls, .sw-share-code, .sw-saved-plan {
-  border-top: 1px dashed var(--ink); padding-top: 12px;
+  border-top: 1px dashed var(--edge-ink); padding-top: 12px;
 }
 .sw-saved-plan { display: grid; gap: 12px; }
 .sw-saved-plan b { font: 700 .9rem var(--font-mono); }
@@ -232,7 +238,7 @@
 .sw-block > small:last-child { margin-top: auto; }
 .sw-block > button { align-self: flex-start; }
 .sw-story { display: grid; gap: 6px; }
-.sw-index strong { font: 2.5rem var(--font-display); }
+.sw-index strong { font: 800 2.5rem var(--font-display); }
 .sw-meter {
   position: relative; height: 12px; border: var(--sw-line); border-radius: 10px;
   background: linear-gradient(90deg, var(--pink), var(--yellow), var(--lime), var(--cyan));

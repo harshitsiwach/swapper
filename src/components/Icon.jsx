@@ -66,7 +66,7 @@ function LetterTile({ label, seed, size, className = '' }) {
       style={{
         width: size,
         height: size,
-        background: `hsl(${hue} 90% 62%)`,
+        background: `hsl(${hue} 90% 80%)`,
         fontSize: Math.max(9, Math.round(size * 0.34)),
       }}
       aria-hidden="true"

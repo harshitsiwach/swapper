@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import sirv from 'sirv';
 import { marketNews } from './market-news.js';
+import { mintCheck } from './mint-check.js';
 import { isValidAmountString } from './src/lib/amount.js';
 import { launchPaths } from './src/lib/routes.js';
 
@@ -79,14 +80,15 @@ async function relay(req, res, upstream) {
 
 // Use the same narrow relay in Vite, preview and the production server.
 export function apiRoutes(req, res, next, upstream = fetch) {
-  if (!/^\/(?:rift|market-news)(?:[/?]|$)/.test(req.url)) return next();
+  if (!/^\/(?:rift|market-news|mint-check)(?:[/?]|$)/.test(req.url)) return next();
   const { origin, host } = req.headers;
   if (req.headers['sec-fetch-site'] === 'cross-site' ||
       (origin !== undefined && origin !== `https://${host}` && origin !== `http://${host}`)) {
     return res.writeHead(403, { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' })
       .end(JSON.stringify({ error: 'Use the Swapper site.' }));
   }
-  const handler = req.url.startsWith('/rift') ? relay(req, res, upstream) : marketNews(req, res, next, upstream);
+  const handler = req.url.startsWith('/rift') ? relay(req, res, upstream) :
+    req.url.startsWith('/mint-check') ? mintCheck(req, res, upstream) : marketNews(req, res, next, upstream);
   handler.catch(next);
 }
 

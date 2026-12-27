@@ -1,4 +1,9 @@
 .site-arcade {
+  /* These colors belong to the illustration, not the surrounding surfaces. */
+  --yellow: var(--gold);
+  --cyan: #2ed9ff;
+  --pink: #ff4fa3;
+  --lime: #7dff3a;
   display: block; position: relative; isolation: isolate; margin: 0;
   border: 0; padding: 0; width: 100%; aspect-ratio: 700/660; background: none;
   -webkit-tap-highlight-color: transparent;
@@ -9,7 +14,8 @@
   mask-image: radial-gradient(ellipse closest-side, black 50%, transparent 100%);
   transform: rotate(-8deg);
 }
-.site-arcade svg { display: block; width: 100%; overflow: visible; }
+.site-arcade svg { display: block; width: 100%; overflow: visible; color: var(--black); }
+.arc-sign { font-family: 'Archivo Black', sans-serif; }
 .site-arcade .web3icons { width: 108px; height: 108px; }
 .arc-bitcoin path { fill: white; }
 .arc-hello { opacity: 0; }

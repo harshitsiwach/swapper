@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { firstVisit } from '../../lib/routes.js';
 import { STORAGE_KEYS, writeJSON } from '../../lib/store.js';
 import { NetworkBadge, TokenBadge } from '../Icon.jsx';
+import { Appearance, Wordmark } from '../Appearance.jsx';
 import sky from './sky.svg';
 import pad from './launchpad.svg';
 import './guide.css';
@@ -158,7 +159,7 @@ function SwapGuide({ replay = false, finish }) {
     `Practice step ${step} of 3: ${titles[step - 1]}` : 'Welcome to Swapper'} tabIndex={-1} ref={guide}
     onKeyDown={event => { if (!replay && event.key === 'Escape') finish(); }}>
     <header className="sg-header">
-      {!step ? <span className="logo-sticker">SWAPPER</span> : <>
+      {!step ? <><span className="logo-sticker"><Wordmark /></span><Appearance /></> : <>
         <button type="button" aria-label="Back" onClick={() => setStep(step - 1)}><Glyph d="M21 12H3m8-8-8 8 8 8" /></button>
         <div className="sg-progress">Practice {step}/3
           <span>{titles.map((name, i) => <i key={name} className={i < step ? 'filled' : ''} />)}</span>

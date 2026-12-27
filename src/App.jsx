@@ -32,7 +32,8 @@ import { QuoteCard } from './components/QuoteCard.jsx';
 import { ReviewModal } from './components/ReviewModal.jsx';
 import { DepositPanel } from './components/DepositPanel.jsx';
 import { QuestTracker, HistoryList } from './components/QuestTracker.jsx';
-import { FirstSwap, Navigation, Progress } from './components/Navigation.jsx';
+import { Navigation, Progress } from './components/Navigation.jsx';
+import { InstallApp } from './components/InstallApp.jsx';
 import { ReplayIntro } from './components/guide/SwapGuide.jsx';
 import { PairShortcuts } from './components/PairShortcuts.jsx';
 import { Wallets } from './components/Wallets.jsx';
@@ -81,6 +82,19 @@ function fireConfetti() {
   } catch {
     // confetti is decoration — never break the flow
   }
+}
+
+function AssetChoice({ asset, side, onPick, busy }) {
+  return <button type="button" className="asset-pick-btn" disabled={busy} onClick={onPick}
+    aria-label={`Choose token to ${side}, current: ${asset.ticker} on ${CHAIN_META[asset.chain].name}`}>
+    <TokenBadge asset={asset} size={36} />
+    <span className="asset-pick-text">
+      <span className="asset-ticker">{asset.ticker}</span>
+      <span className="asset-chain-name"><NetworkBadge chain={asset.chain} size={14} /> {CHAIN_META[asset.chain]?.name}</span>
+    </span>
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="M3 6l5 5 5-5" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+  </button>;
 }
 
 export default function App() {
@@ -796,11 +810,15 @@ export default function App() {
 
   /* ---------- derived UI state ---------- */
   const activeOrder = orders.find((o) => !isTerminalStatus(o.status)) ?? null;
-  const detailOrder = orders.find((o) => o.localId === detailLocalId) ?? activeOrder ?? orders[0] ?? null;
+  const attention = orders.find(o => o.status === 'frozen' || o.status === 'underfunded');
+  const selectedOrder = (activity || depositOpen) ? orders.find(o => o.localId === detailLocalId) : null;
+  const detailOrder = selectedOrder ?? activeOrder ?? (activity ? orders[0] : attention);
   const detailFromAsset = detailOrder ? assetById(detailOrder.fromId) : null;
   const fromMode = depositModeFor(fromAsset);
   const sourceWallet = fromMode === 'evm' ? evmWallet : fromMode === 'solana' ? solanaWallet : null;
   const expectedChainId = getEvmChain(fromAsset?.chain)?.id;
+  const estimate = quoteLoading ? '…' : quote && Date.parse(quote.expires_at) > now
+    ? formatAmountDisplay(quote.estimated_amount_out, 8) : '—';
 
   function openDeposit(localId) {
     if (depositBusy || connecting || historyError) return;
@@ -881,31 +899,22 @@ export default function App() {
       </React.Suspense> : showSwappy ? <React.Suspense fallback={<div className="panel" role="status">Opening Swappy...</div>}>
         {activeOrder && <p className="swappy-paused" role="status">Order tracking is paused here. <a href="#swap">Return to Swap to resume tracking</a></p>}
         <Swappy key={visit} startPage={workspace} onTool={selectTool} onReview={applyDraft} quote={quoteLoading || !online ? null : quote} from={fromAsset} to={toAsset}
-          now={now} portfolio={portfolio} online={online} monitor={monitor} />
+          now={now} portfolio={portfolio} online={online} foreground={foreground} monitor={monitor} />
       </React.Suspense> : <>
-      <main className={activity ? 'activity-page' : 'main-grid'}>
+      <main className={activity ? 'activity-page' : detailOrder ? 'main-grid' : 'swap-home'}>
         {!activity && <section className="swap-card" aria-label="Swap">
-          <div className="swap-card-glow" aria-hidden="true" />
           <PairShortcuts from={fromAsset} to={toAsset} onSelect={applyDraft} busy={busy} />
-          {/* FROM */}
-          <div className="asset-field-label">
-            <label className="sticker sticker-orange" htmlFor="swap-amount">YOU SEND</label>
-            {!hideBalances && balance?.value && balance.assetId === fromId ? (
-              <span className="balance-chip">
-                {formatAmountDisplay(balance.value, 6)} {fromAsset.ticker} available
-                <button type="button" className="max-btn" disabled={busy} onClick={() => { setDepositOpen(false); maxAmount(); }}>MAX</button>
-              </span>
-            ) : null}
-          </div>
-          <div className={`asset-field${amount.length > 9 ? ' long-amount' : ''}`}>
-            <button type="button" className="asset-pick-btn" disabled={busy} onClick={() => setPickerTarget('from')} aria-label={`Choose token to send, current: ${fromAsset?.ticker}`}>
-              <TokenBadge asset={fromAsset} size={52} />
-              <span className="asset-pick-text">
-                <span className="asset-ticker">{fromAsset?.ticker} ▾</span>
-                <span className="asset-chain-name"><NetworkBadge chain={fromAsset?.chain} size={16} /> {CHAIN_META[fromAsset?.chain]?.name}</span>
-              </span>
-            </button>
-            <div className="amount-side">
+          <div className="asset-panel">
+            <div className="asset-field-label">
+              <label htmlFor="swap-amount">You send</label>
+              {!hideBalances && balance?.value && balance.assetId === fromId ? (
+                <span className="balance-chip">
+                  {formatAmountDisplay(balance.value, 6)} {fromAsset.ticker} available
+                  <button type="button" className="max-btn" disabled={busy} onClick={() => { setDepositOpen(false); maxAmount(); }}>MAX</button>
+                </span>
+              ) : null}
+            </div>
+            <div className={`asset-field${amount.length > 10 ? ' long-amount' : ''}`} style={{ '--digits': Math.max(1, amount.length) }}>
               <input
                 className="amount-input"
                 id="swap-amount"
@@ -920,22 +929,23 @@ export default function App() {
                 aria-describedby={quoteError ? 'quote-error' : undefined}
                 aria-label={`Amount of ${fromAsset?.ticker} to send`}
               />
+              <AssetChoice asset={fromAsset} side="send" busy={busy} onPick={() => setPickerTarget('from')} />
             </div>
-          </div>
-          <div className="flip-row">
             <div className="amount-presets" role="group" aria-label="Amount presets">
               {['0.01', '0.1', '1', '10', '100'].map((p) => (
                 <button key={p} type="button" className="preset-chip" aria-pressed={quantity === p}
                   disabled={busy} onClick={() => { setDepositOpen(false); preset.current = true; setAmount(p); }}>{p}</button>
               ))}
             </div>
+          </div>
+          <div className="flip-row">
             <motion.button
               type="button"
               className="flip-btn"
               aria-label="Flip swap direction"
               disabled={busy}
               onClick={() => applyDraft({ from: toId, to: fromId })}
-              whileTap={{ rotate: 180, scale: 0.92 }}
+              whileTap={reduced ? undefined : { rotate: 180, scale: 0.92 }}
             >
               <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" fill="none" strokeWidth="2.6">
                 <path d="M7 20V4L2 9m5-5 5 5m5-5v16l-5-5m5 5 5-5" />
@@ -943,22 +953,17 @@ export default function App() {
             </motion.button>
           </div>
 
-          {/* TO */}
-          <div className="asset-field-label">
-            <span><span className="sticker sticker-lime">YOU RECEIVE ≈</span></span>
-            <span className="network-hint">{destinationHint(toAsset.chain)}</span>
-          </div>
-          <div className="asset-field">
-            <button type="button" className="asset-pick-btn" disabled={busy} onClick={() => setPickerTarget('to')} aria-label={`Choose token to receive, current: ${toAsset?.ticker}`}>
-              <TokenBadge asset={toAsset} size={52} />
-              <span className="asset-pick-text">
-                <span className="asset-ticker">{toAsset?.ticker} ▾</span>
-                <span className="asset-chain-name"><NetworkBadge chain={toAsset?.chain} size={16} /> {CHAIN_META[toAsset?.chain]?.name}</span>
-              </span>
-            </button>
-            <output className={`est-out ${quote ? '' : 'est-out-empty'}`} aria-label={`Estimated ${toAsset.ticker} to receive`}>
-              {quoteLoading ? '…' : quote && Date.parse(quote.expires_at) > now ? formatAmountDisplay(quote.estimated_amount_out, 8) : '—'}
-            </output>
+          <div className="asset-panel receive-panel">
+            <div className="asset-field-label">
+              <span>You receive <span className="estimate-label">(est.)</span></span>
+              <span className="network-hint">{destinationHint(toAsset.chain)}</span>
+            </div>
+            <div className={`asset-field${estimate.length > 12 ? ' long-amount' : ''}`} style={{ '--digits': estimate.length }}>
+              <output className={`est-out ${quote ? '' : 'est-out-empty'}`} aria-label={`Estimated ${toAsset.ticker} to receive`}>
+                {estimate}
+              </output>
+              <AssetChoice asset={toAsset} side="receive" busy={busy} onPick={() => setPickerTarget('to')} />
+            </div>
           </div>
 
           <QuoteCard
@@ -1005,13 +1010,12 @@ export default function App() {
           {walletError && !walletSheet && !walletRoute && <p className="field-error" role="alert">{walletError}</p>}
 
           {storageWarning}
-          <p className="safety-caption">Your wallet signs. Never share a recovery phrase or private key.</p>
+          <p className="safety-caption">Never share a recovery phrase or private key.</p>
         </section>}
 
         {/* ---------- side column ---------- */}
         <div className="side-stack" id="activity" tabIndex={-1}>
           {activity && <><h1>Activity</h1>{storageWarning}</>}
-          {!activity && !detailOrder && <FirstSwap />}
           {detailOrder && <QuestTracker
             order={detailOrder}
             online={online}
@@ -1051,6 +1055,7 @@ export default function App() {
           </AnimatePresence>
 
           <HistoryList
+            compact={!activity}
             orders={orders}
             assetsById={assetById}
             onOpen={openDeposit}
@@ -1060,17 +1065,19 @@ export default function App() {
             onTrack={trackOrder}
           />
 
-          <Progress xp={game.xp} stats={stats} />
+          {activity && <Progress xp={game.xp} stats={stats} />}
         </div>
       </main>
       </>}
 
       <footer className="app-footer">
-        <p className="footer-sticker-line">{perps ? 'Swapper / Hyperliquid perpetuals' : 'Swapper ★ Routed by Rift ★ No added Swapper fees'}</p>
+        <p className="footer-sticker-line">{perps ? 'Swapper / Hyperliquid perpetuals' : 'Routed by Rift. No added Swapper fees.'}</p>
         <p className="fine-print">{perps ? 'Leverage magnifies losses. Paper results do not predict live fills.' :
-          'Check every network and address. Deposits are irreversible. XP stays on this device and has no monetary value.'}</p>
+          'Check every network and address. Deposits are irreversible.'}
+          {activity && ' XP stays on this device and has no monetary value.'}</p>
         <a href="#help">Help &amp; support</a>
         {route === '#swap' && <ReplayIntro disabled={busy} />}
+        <InstallApp disabled={busy} />
       </footer>
 
       {/* ---------- modals ---------- */}

@@ -1,0 +1,41 @@
+.sw-hint {
+  display: grid; gap: 7px; padding: 13px; background: var(--card);
+  border-left: 4px solid var(--ink); border-radius: 4px 12px 12px 4px;
+}
+.sw-hint small, .sw-replay > .sw-row small { font: 700 .78rem var(--font-mono); }
+.sw-hint strong { font: 800 1.1rem var(--font-display); }
+.sw-hint p { font-size: .925rem; }
+.sw-replay .sticker { font-weight: 800; }
+.sw-replay-data {
+  padding: clamp(14px, 2vw, 22px); display: grid; gap: 14px; border-radius: var(--radius);
+  background: repeating-linear-gradient(90deg, var(--dot) 0 1px, transparent 1px 10%), var(--well);
+}
+.sw-replay-data .sw-row { font-weight: 700; font-size: .9rem; }
+.sw-replay-data b { font: 700 .95rem var(--font-mono); }
+.sw-depth {
+  height: 14px; margin-top: 6px; overflow: hidden;
+  border-radius: 4px; background: var(--surface); border: 1px solid var(--edge-ink);
+}
+.sw-depth:empty { border-style: dashed; background: transparent; }
+.sw-depth i { display: block; height: 100%; min-width: 1px; background: var(--ink); }
+.sw-replay-data > :nth-child(3) i { background: var(--sw-curve); }
+.sw-replay-data > :nth-child(4) i { background: var(--sw-compare); }
+.sw-replay-choices { display: flex; gap: 10px; flex-wrap: wrap; }
+.sw-replay-choices button { flex: 1 1 120px; min-height: 52px; }
+.sw-desk .sw-replay :is(button[aria-pressed=true], button.sw-primary) {
+  background: var(--gold); color: var(--black); border-color: var(--black);
+}
+.sw-replay-choices button[aria-disabled=true] { cursor: default; box-shadow: none; transform: none; }
+.sw-replay-answer {
+  display: grid; grid-template-columns: 1fr minmax(105px, 32%); gap: 12px;
+  align-items: center; background: var(--sw-mint); border-radius: 14px; padding: 15px;
+}
+.sw-replay-answer strong { font: 800 1.15rem var(--font-display); }
+.sw-replay-answer b { font: 800 2.1rem/1 var(--font-display); font-variant-numeric: tabular-nums; }
+.sw-replay-answer small { color: var(--ink); }
+.sw-replay details { border-top: 1px solid var(--line); }
+.sw-replay details p { margin-bottom: 10px; }
+@media (prefers-reduced-motion: no-preference) {
+  .sw-depth i { transform-origin: left; animation: sw-fill-depth 300ms ease-out; }
+  @keyframes sw-fill-depth { from { transform: scaleX(0); } }
+}

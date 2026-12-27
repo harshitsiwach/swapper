@@ -1,17 +1,17 @@
 .perps {
-  --pp-up: #006143;
+  --pp-up: var(--success-text);
   --pp-down: var(--danger-text);
   --pp-rise: #13be88;
   --pp-fall: #ff5e88;
-  --pp-blush: #ffe2e9;
-  --pp-edge: 2px solid var(--ink);
+  --pp-blush: var(--error);
+  --pp-edge: 2px solid var(--edge-ink);
   --pp-gap: 20px;
   margin-top: 28px;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
 .perps :is(h1,h2,h3,p,dl,dd,figure) { margin: 0; }
-.perps :is(h1,h2,h3) { font-family: var(--font-display); font-weight: 400; line-height: 1.1; }
+.perps :is(h1,h2,h3) { font-family: var(--font-display); font-weight: 800; line-height: 1.1; }
 .perps h1 { font-size: clamp(2rem, 4vw, 3rem); letter-spacing: -.045em; }
 .perps h2 { font-size: 1.25rem; letter-spacing: -.025em; }
 .perps small { font-size: .82rem; color: var(--muted); font-weight: 600; }
@@ -24,17 +24,17 @@
 .perps button:not(.btn-brutal):not(:disabled):hover, .pp-modes a:hover { background: var(--mint); }
 .perps button[aria-pressed=true]:not(.btn-brutal), .pp-modes [aria-current] { background: var(--yellow); }
 .perps button.pp-primary:not(.btn-brutal) {
-  font: .94rem var(--font-display); background: var(--yellow); min-height: 48px;
+  font: 800 .94rem var(--font-display); background: var(--gold); color: var(--black); min-height: 48px;
   box-shadow: var(--shadow-sm); text-transform: uppercase; letter-spacing: .01em;
 }
-.perps button.pp-primary:not(.btn-brutal):hover:not(:disabled) { background: var(--lime); }
+.perps button.pp-primary:not(.btn-brutal):hover:not(:disabled) { background: var(--lime); color: var(--ink); }
 .perps button.pp-primary:not(.btn-brutal):active:not(:disabled) { transform: translate(2px, 2px); box-shadow: none; }
 .perps :is(label, summary) { font-weight: 700; }
 .perps summary { padding-block: 12px; min-height: 44px; }
 .perps :is(input:not([type=range]),select,textarea) {
   display: block; width: 100%; min-width: 0; padding: 10px 12px; margin-top: 6px;
   min-height: 46px; border: var(--pp-edge); border-radius: 10px;
-  background: white; color: var(--ink); font-size: 1rem; font-weight: 600;
+  background: var(--surface); color: var(--ink); font-size: 1rem; font-weight: 600;
 }
 .perps select { cursor: pointer; }
 .pp-row, .pp-heading, .pp-actions {
@@ -46,12 +46,12 @@
 }
 .pp-venue::before { content: ''; width: 12px; height: 12px; border: var(--pp-edge); background: var(--cyan); transform: skew(-12deg); }
 .pp-modes, .pp-instruments, .pp-group { display: flex; gap: 6px; }
-.pp-modes { align-items: center; padding: 4px; border: 3px solid var(--ink); border-radius: 16px;
+.pp-modes { align-items: center; padding: 4px; border: 3px solid var(--edge-ink); border-radius: 16px;
   background: var(--card); box-shadow: var(--shadow-sm); }
 .pp-modes a:not([aria-current]), .pp-modes button:not([aria-pressed=true]):not(.btn-brutal) { border-color: transparent; }
 .pp-modes a { padding-block: 2px; }
 .pp-modes a img { object-fit: contain; }
-.pp-modes button.pp-mainnet[aria-pressed=true]:not(.btn-brutal), .pp-real .pp-tag { background: var(--pp-fall); }
+.pp-modes button.pp-mainnet[aria-pressed=true]:not(.btn-brutal), .pp-real .pp-tag { background: var(--pp-fall); color: var(--black); }
 .pp-wallet code, .perps .app-sheet code { display: block; font-size: .82rem; font-weight: 600; user-select: all; }
 .pp-wallet .pp-warning button { margin-top: 12px; }
 .pp-wallet .pp-consent { min-height: 44px; display: flex; align-items: center; gap: 12px; margin-block: 8px; cursor: pointer; }
@@ -88,7 +88,7 @@
 .pp-universe button strong { min-width: 8ch; text-align: right; }
 .pp-desk { display: grid; grid-template-columns: minmax(0, 1.72fr) minmax(358px, 1fr); gap: var(--pp-gap); align-items: start; }
 .pp-box {
-  background: var(--card); border: 3px solid var(--ink); border-radius: var(--radius);
+  background: var(--card); border: 3px solid var(--edge-ink); border-radius: var(--radius);
   padding: 20px; box-shadow: var(--shadow); min-width: 0;
 }
 .pp-market { display: grid; gap: 12px; }
@@ -109,7 +109,7 @@
 .pp-candles figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; font: .75rem/1.5 var(--font-mono); }
 .pp-plot {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin: 10px 0 6px; padding: 8px;
-  background: linear-gradient(90deg, transparent 99%, #17141012 99%) 0 0 / 10% 100%, white;
+  background: linear-gradient(90deg, transparent 99%, var(--dot) 99%) 0 0 / 10% 100%, var(--surface);
   border: var(--pp-edge); border-radius: 10px;
 }
 .pp-graph { position: relative; }
@@ -139,18 +139,18 @@
 .pp-ticket .pp-row { font-size: .92rem; }
 .pp-tag {
   padding: 4px 9px; border: var(--pp-edge); border-radius: 8px; transform: rotate(2deg);
-  background: var(--mint); font: .75rem var(--font-display); text-transform: uppercase;
+  background: var(--mint); font: 800 .75rem var(--font-display); text-transform: uppercase;
 }
 .pp-balance { padding: 10px 12px; background: var(--ink); color: var(--card); border-radius: 10px; }
 .pp-balance b { color: var(--lime); font-size: 1rem; }
-.perps .pp-ticket button:is(.pp-long,.pp-short):not(.btn-brutal) { flex: 1; min-height: 48px; font: 1rem var(--font-display); }
+.perps .pp-ticket button:is(.pp-long,.pp-short):not(.btn-brutal) { flex: 1; min-height: 48px; font: 800 1rem var(--font-display); }
 .perps .pp-ticket button.pp-long[aria-pressed=true] { background: var(--lime); }
-.perps .pp-ticket button.pp-short[aria-pressed=true] { background: var(--pp-fall); }
+.perps .pp-ticket button.pp-short[aria-pressed=true] { background: var(--pp-fall); color: var(--black); }
 .pp-field { display: block; position: relative; }
 .pp-ticket .pp-field input:not([type=range]) { padding-right: 96px; font: 700 1.22rem var(--font-mono); }
 .pp-field b { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); gap: 4px;
   font-size: .87rem; color: var(--muted); pointer-events: none; }
-.pp-facts { display: grid; gap: 7px; border-top: 2px dashed var(--ink); padding-top: 12px; font-size: .89rem; }
+.pp-facts { display: grid; gap: 7px; border-top: 2px dashed var(--edge-ink); padding-top: 12px; font-size: .89rem; }
 .pp-facts div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
 .pp-facts dd { font-weight: 700; }
 .perps .pp-callout, .perps .pp-warning { padding: 10px 12px; border-radius: 10px; background: var(--mint); font-weight: 600; }
@@ -167,7 +167,7 @@
 .pp-pilot p { font-size: .95rem; }
 .pp-pilot details .pp-row + .pp-row { margin-top: 8px; }
 .pp-wide, .pp-journal { grid-column: 1 / -1; display: grid; gap: 14px; }
-.pp-wide details { border-top: 2px dashed var(--ink); }
+.pp-wide details { border-top: 2px dashed var(--edge-ink); }
 .pp-wide details p + p { margin-top: 8px; }
 .pp-position { display: grid; gap: 12px; grid-template-columns: 1.4fr repeat(4, 1fr) auto; align-items: center;
   padding-block: 12px; border-top: var(--pp-edge); }
@@ -195,7 +195,7 @@
   .pp-modes { gap: 2px; width: 100%; }
   .pp-modes a, .pp-modes button:not(.btn-brutal) { flex: auto; padding: 3px; font-size: .85rem; }
   .pp-modes a img { width: 32px; height: auto; }
-  .pp-box { padding: 14px; box-shadow: 4px 4px 0 var(--ink); }
+  .pp-box { padding: 14px; box-shadow: 4px 4px 0 var(--shadow-ink); }
   .pp-instruments { grid-template-columns: repeat(4,minmax(min-content,1fr)) minmax(52px,1fr); gap: 6px; }
   .pp-instruments > button:not(.btn-brutal) { font-size: .75rem; padding: 6px 2px; flex-flow: column nowrap; gap: 2px; }
   .pp-instruments > button b { font-size: clamp(.76rem, 3.65vw, .87rem); overflow-wrap: break-word; max-width: 78px; }

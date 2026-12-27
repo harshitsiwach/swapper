@@ -3,6 +3,9 @@ import react from '@vitejs/plugin-react';
 import { apiRoutes } from './server.js';
 import { buildAppShell } from './tools/pwa.js';
 
+// Phone testing can expose the dev server on the LAN. Review the campaign from disk.
+const localOnly = ['**/.swappy.local/**', '**/promo/bloodshot/**'];
+
 export default defineConfig({
   envPrefix: ['VITE_RIFT_API_URL', 'VITE_SOLANA_RPC_URL', 'VITE_WALLETCONNECT_PROJECT_ID',
     'VITE_PRIVY_APP_ID', 'VITE_PRIVY_CLIENT_ID'],
@@ -23,6 +26,10 @@ export default defineConfig({
     configureServer(server) { server.middlewares.use(apiRoutes); },
     configurePreviewServer(server) { server.middlewares.use(apiRoutes); },
   }],
-  server: { port: 5173 },
+  server: {
+    port: 5173,
+    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', ...localOnly] },
+    watch: { ignored: localOnly },
+  },
   preview: { port: 4173 },
 });

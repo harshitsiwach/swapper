@@ -3,6 +3,7 @@ import { TokenHYPE } from '@web3icons/react';
 import { CHAIN_META } from '../../lib/assets.js';
 import { STATIC_NETWORKS } from '../Icon.jsx';
 import { InstallApp } from '../InstallApp.jsx';
+import { Appearance, Wordmark } from '../Appearance.jsx';
 import Arcade from './Arcade.jsx';
 import { Arrow, Glyph, Modes, SwapDemo } from './Tour.jsx';
 import './site.css';
@@ -32,8 +33,9 @@ function Header({ showDemo, paused, toggleMotion }) {
   return <header className="site-header site-width" onKeyDown={e => {
     if (open && e.key === 'Escape') closeMenu();
   }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
-    <a href="#top" className="logo-sticker" aria-label="Swapper home" onClick={() => setOpen(false)}>SWAPPER</a>
+    <a href="#top" className="logo-sticker" aria-label="Swapper home" onClick={() => setOpen(false)}><Wordmark /></a>
     <div className="site-actions">
+      <Appearance />
       <button type="button" className="site-round site-motion" onClick={toggleMotion} title={motionLabel} aria-label={motionLabel}>
         <Glyph d={paused ? 'M6 4v16l13-8Z' : 'M6 5h3v14H6ZM15 5h3v14h-3Z'} solid />
       </button>
@@ -56,22 +58,15 @@ function Hero({ showDemo, moving }) {
   return <section className="site-hero site-width" aria-labelledby="site-headline">
     <div className="site-intro">
       <h1 id="site-headline">
-        <span>Swap
-          <svg viewBox="0 0 124 84" className="site-arrows" fill="var(--cyan)" stroke="currentColor" strokeWidth="5"
-            aria-hidden="true" strokeLinejoin="round">
-            <path d="M11 24Q50 4 87 18L87 3 120 31 78 42 82 30Q49 18 11 24Z" />
-            <path d="M113 60Q74 80 37 66L37 81 4 53 46 42 42 54Q75 66 113 60Z" />
-          </svg>
-        </span>{' '}
-        <span className="site-pink">anything.</span>{' '}
+        <span>Swap anything.</span>{' '}
         <span>Anywhere.
           <svg className="site-stroke" viewBox="0 0 386 25" aria-hidden="true">
-            <path d="M3 17Q189-4 381 11Q293 9 151 23" pathLength="1" fill="none" stroke="var(--cyan)"
+            <path d="M3 17Q189-4 381 11Q293 9 151 23" pathLength="1" fill="none" stroke="var(--gold)"
               strokeWidth="8" strokeLinejoin="round" strokeLinecap="round" />
           </svg>
         </span>
       </h1>
-      <p>Swap crypto across {networks.length}&nbsp;networks. Ask&nbsp;Swappy about markets or practice trading with $10,000 in virtual cash.</p>
+      <p>Compare routes across {networks.length}&nbsp;networks, or practice trading with $10,000 in virtual funds.</p>
       <div className="site-choices">
         <Launch />
         <button type="button" className="site-button site-play" onClick={showDemo} aria-haspopup="dialog">
@@ -98,7 +93,6 @@ function NetworkStrip({ moving }) {
     <div className="site-loop">
       {[0, 1].map(loop => <ul key={loop} aria-hidden={loop === 1}>
         {networks.map(chain => <li key={chain}>
-          <Glyph d="M12 2v20M2 12h20M5 5l14 14M5 19 19 5" size={21} />
           <NetworkMark chain={chain} repeat={loop === 1} />
           {CHAIN_META[chain].name}
         </li>)}
@@ -123,7 +117,7 @@ function Swappy() {
       <div className="site-friend" data-reveal data-ambient="">
         <svg viewBox="0 0 500 430" aria-hidden="true">
           <path d="M92 379 25 362 77 307 7 267 65 223 10 145 101 148 81 61 171 94 197 7 257 71 332 11 343 94 444 55 415 145 490 150 435 220 493 286 416 301 452 384 348 351 302 424 243 367 161 412 162 351Z"
-            fill="var(--yellow)" stroke="currentColor" strokeWidth="5" strokeLinejoin="round" />
+            fill="var(--gold)" stroke="currentColor" strokeWidth="5" strokeLinejoin="round" />
         </svg>
         <img loading="lazy" width="714" height="594" alt="" src={`/swappy${example?.pose ?? 'hello'}.png`} />
         <span className="site-speech">Ask me!</span>
@@ -187,7 +181,7 @@ function Footer() {
         <div className="site-choices"><Launch /><InstallApp /></div>
       </div>
       <div className="site-bottom">
-        <a href="#top" className="logo-sticker">SWAPPER</a>
+        <a href="#top" className="logo-sticker"><Wordmark /></a>
         <span>Swaps routed by <a href="https://www.rift.trade/" rel="noreferrer">Rift</a></span>
         <a href="/activity">Track a swap</a>
         <a href="/help">Help &amp; support</a>

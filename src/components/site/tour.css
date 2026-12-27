@@ -4,7 +4,7 @@
 .site-mode { border-bottom: var(--stroke); }
 .site-mode h3 > button {
   display: flex; align-items: center; width: 100%; gap: 18px; background: none; text-align: left;
-  font: clamp(19px, 2vw, 30px)/1.12 var(--font-display); letter-spacing: -.055em;
+  font: 750 clamp(19px, 2vw, 30px)/1.12 var(--font-display); letter-spacing: -.04em;
   padding: 20px 0; border: 0;
 }
 .site-mode button > i {
@@ -38,7 +38,7 @@
   display: flex; align-items: center; gap: 10px; justify-content: space-between;
 }
 .site-ticket-title {
-  font: clamp(22px, 1.95vw, 30px)/1 var(--font-display);
+  font: 800 clamp(22px, 1.95vw, 30px)/1 var(--font-display);
   text-shadow: 2px 2px var(--cyan); text-transform: uppercase; letter-spacing: -.055em; margin-bottom: 18px;
 }
 .site-ticket-title span, .site-label {
@@ -48,8 +48,8 @@
 }
 .site-ticket-line { position: relative; }
 .site-ticket-line + .site-ticket-line { margin-top: 14px; }
-.site-ticket-line > div { padding: 12px; border: 2.5px solid; background: white; border-radius: 14px; }
-.site-ticket-line b { display: grid; font: 20px/1.05 var(--font-display); margin-right: auto; }
+.site-ticket-line > div { padding: 12px; border: 2.5px solid; background: var(--surface); border-radius: 14px; }
+.site-ticket-line b { display: grid; font: 800 20px/1.05 var(--font-display); margin-right: auto; }
 .site-ticket-line small, .tour-pair small { font: 700 13px/1.4 var(--font-body); }
 .site-ticket-line strong { font: 800 25px/1 var(--font-mono); }
 .site-ticket-line .site-label {
@@ -74,7 +74,7 @@
 }
 .tour::backdrop { background: rgb(23 20 16 / .72); }
 .tour-head, .tour-bar { display: flex; align-items: center; gap: 12px; padding: 16px 24px; }
-.tour-head b { font: 1.25rem var(--font-display); text-transform: uppercase; letter-spacing: -.045em; }
+.tour-head b { font: 800 1.25rem var(--font-display); text-transform: uppercase; letter-spacing: -.045em; }
 .tour-head span { font-size: .9rem; font-weight: 700; }
 .tour-head .site-round, .tour-bar .site-link { margin-left: auto; }
 .tour-stage {
@@ -94,7 +94,7 @@
 .tour-pair div {
   display: grid; place-items: center; gap: 8px; padding: 18px 22px; transform: rotate(-6deg);
   border: var(--stroke); border-radius: 20px; box-shadow: var(--shadow); background: var(--card);
-  font: 26px/1 var(--font-display);
+  font: 800 26px/1 var(--font-display);
 }
 .tour-pair div:last-child { transform: rotate(6deg); }
 .tour-pair small { font-size: 16px; }
@@ -113,7 +113,7 @@
   position: absolute; inset: auto 0 0; background: var(--ink); height: 6px; transform-origin: left;
 }
 .tour-caption { padding: 24px 24px 0; min-height: 154px; }
-.tour-caption h2 { font: clamp(22px, 4vw, 29px)/1.1 var(--font-display); letter-spacing: -.055em; }
+.tour-caption h2 { font: 800 clamp(22px, 4vw, 29px)/1.1 var(--font-display); letter-spacing: -.04em; }
 .tour-caption p { font-size: 17px; margin-top: 10px; }
 .tour-bar { padding-block: 12px 24px; }
 .tour-bar span { font: 800 14px var(--font-mono); }

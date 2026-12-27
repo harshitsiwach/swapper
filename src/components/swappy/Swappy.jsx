@@ -1,25 +1,27 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CHAIN_META, getAssetById } from '../../lib/assets.js';
-import { completeLesson, defaultBoard, interpret, lessons, memoryKey, preferences, symbols } from '../../lib/swappy.js';
+import { defaultBoard, interpret, memoryKey, preferences, symbols } from '../../lib/swappy.js';
 import { Alerts } from './Alerts.jsx';
 import { AgentDashboard } from './AgentDashboard.jsx';
 import { Boards } from './Boards.jsx';
 import { Brief } from './Brief.jsx';
 import { Help } from './Help.jsx';
 import { Portfolio } from './Portfolio.jsx';
+import { Practice } from './Practice.jsx';
 import { Research } from './Research.jsx';
 import { StrategyLab } from './StrategyLab.jsx';
 import { StrategyMarket } from './StrategyMarket.jsx';
+import { LaunchReplay } from './LaunchReplay.jsx';
+import { MemeRadar } from './MemeRadar.jsx';
 import { VoiceInput } from './VoiceInput.jsx';
 import { Choices, ConfirmButton, useLocal } from './Controls.jsx';
-import { baseUnitsToDecimalString } from '../../lib/amount.js';
-import { money, percent } from '../../lib/market.js';
+import { suggestTool } from '../../lib/intelligence.js';
 import './swappy.css';
 
 const navigation = {
   strategies: 'Strategy Market', agents: 'Agent dashboard',
-  autopilot: 'Autopilot', perps: 'Paper perps',
-  brief: 'Daily brief', boards: 'Boards', lab: 'Strategy Lab', practice: 'Practice',
+  launch: 'Launch replay', autopilot: 'Autopilot', perps: 'Paper perps',
+  brief: 'Daily brief', boards: 'Boards', radar: 'Meme Radar', lab: 'Strategy Lab', practice: 'Practice',
   research: 'Research', portfolio: 'Portfolio', alerts: 'Alerts', quote: 'Explain quote', memory: 'Memory', help: 'Help',
 };
 const examples = [
@@ -27,8 +29,10 @@ const examples = [
   'Backtest SMA on SOL this month',
   'Research Ethereum this week',
   'What if SOL drops 10%?',
+  'Show me how liquidity can disappear',
   'Alert me when ETH falls below $2,000',
   'Swap 100 USDC on Base to SOL on Solana',
+  'What can you do?',
 ];
 
 function Memory({ memory, go }) {
@@ -62,42 +66,6 @@ function Memory({ memory, go }) {
       </ConfirmButton>}
     </div>
     <span role="status">{notice}</span>
-  </div>;
-}
-
-function Practice({ request, memory, go }) {
-  const [ordered] = useState(() => request.move || request.size || !memory.value ? lessons :
-    lessons.slice().sort(([a], [b]) => Number(memory.value.learned.includes(a)) - Number(memory.value.learned.includes(b))));
-  const [size, setSize] = useState(request.size || '100');
-  const [move, setMove] = useState(request.move || '0');
-  const [step, setStep] = useState(0);
-  const [answer, setAnswer] = useState(null);
-  const [id, question, options, correct, reason] = ordered[step];
-  const invested = BigInt(size) - 1n;
-  return <div className="sw-block">
-    <span className="sticker sticker-yellow">OFFLINE PRACTICE</span>
-    <h2>What if SOL moves?</h2>
-    <p>Send USDC on Base. Receive SOL on Solana at a sample $50, less $1 for the route. Pay another $0.50 in gas.</p>
-    <div className="sw-row">
-      <Choices label="Sample USDC" items={{ 25: '25 USDC', 100: '100 USDC', 500: '500 USDC' }} value={size} change={setSize} />
-      <Choices label="Price move" items={{ '-10': '-10%', 0: 'Flat', 10: '+10%' }} value={move} change={setMove} />
-    </div>
-    <div className="sw-stats">
-      <span>SOL received<b>{baseUnitsToDecimalString(invested * 2n, 2)}</b></span>
-      <span>Profit / loss<b>{money(invested * BigInt(move) - 150n)}</b></span>
-      <span>Break-even move<b>{percent(150n, invested * 100n, true)}</b></span>
-    </div>
-    <h3>{step + 1}/3 &middot; {question}</h3>
-    <div className="sw-actions">{options.map((option, i) => <button key={option} aria-pressed={i === answer}
-      onClick={() => {
-        setAnswer(i);
-        if (i === correct && memory.value) memory.save(completeLesson(memory.value, id));
-      }}>{option}</button>)}</div>
-    {answer !== null && <p role="status" className="sw-callout">{answer === correct ? 'Correct!' : 'Not quite.'} {reason}</p>}
-    {answer === correct && <button className="sw-primary" onClick={() => {
-      if (step < 2) { setStep(step + 1); setAnswer(null); } else go({ page: 'boards' });
-    }}>{step === 2 ? 'Finish practice' : 'Next check'}</button>}
-    <small>Example only. No wallet, quote, order or funds.</small>
   </div>;
 }
 
@@ -136,7 +104,7 @@ function Explanation({ quote, now, from, to }) {
 
 const compact = window.matchMedia('(max-width: 850px)');
 
-export default function Swappy({ onReview, quote, now, from, to, portfolio, online, startPage, onTool, monitor }) {
+export default function Swappy({ onReview, quote, now, from, to, portfolio, online, foreground, startPage, onTool, monitor }) {
   const [request, setRequest] = useState(() => ({
     page: startPage,
     id: startPage === 'brief' ? 0 : 1,
@@ -151,6 +119,7 @@ export default function Swappy({ onReview, quote, now, from, to, portfolio, onli
   const favorites = memory.value?.favorites || defaultBoard.symbols;
   const guided = memory.value?.guided ?? true;
   const page = request.page;
+  const hint = error ? suggestTool(prompt) : null;
   const resultFirst = narrow && page !== 'brief';
 
   useEffect(() => {
@@ -172,15 +141,25 @@ export default function Swappy({ onReview, quote, now, from, to, portfolio, onli
     }
     onTool(next.page);
     setError('');
-    setPrompt('');
+    if (next.page !== 'radar' && !next.limits && !next.clarify && !next.tools) setPrompt('');
     if (next.draft) setTopic({ draft: next.draft });
     else if (next.symbol) setTopic({ symbols: [next.symbol], period: next.period === 'week' ? 'week' : 'day' });
     else if (next.page !== 'boards') setTopic(null);
     setRequest(last => ({ ...next, id: last.id + 1 }));
   }
+  function focusEditor() {
+    // On touch WebKit, focusing a field below the response need not scroll it into view.
+    input.current.focus({ preventScroll: true });
+    input.current.form.scrollIntoView({ block: compact.matches ? 'center' : 'nearest' });
+  }
   function ask(text) {
     try { go(interpret(text, topic, favorites)); }
-    catch (problem) { setError(problem.message); input.current.focus(); }
+    catch (problem) { setError(problem.message); focusEditor(); }
+  }
+  function fill(text) {
+    setPrompt(text);
+    setError('');
+    focusEditor();
   }
   const openMarket = next => go({ ...next, page: 'strategies' });
   const follow = topic?.draft ? 'Make it 25' : topic?.focus ?
@@ -199,10 +178,18 @@ export default function Swappy({ onReview, quote, now, from, to, portfolio, onli
             onKeyDown={e => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(prompt); }
             }} onChange={e => { setPrompt(e.target.value); setError(''); }} />
-          {error && <p role="alert" id="swappy-error">{error}</p>}
+          {hint ? <div className="sw-hint" id="swappy-error" role="status">
+            <small>ON-DEVICE SUGGESTION</small>
+            <strong>{hint.title}</strong>
+            <p>{hint.detail}</p>
+            {hint.command && <button type="button" onClick={() => fill(hint.command)}>Use &ldquo;{hint.command}&rdquo;</button>}
+          </div> : error && <>
+            <p role="alert" id="swappy-error">{error}</p>
+            <button type="button" onClick={() => go({ page: 'help', tools: true })}>Browse Swappy tools</button>
+          </>}
           <button type="submit" disabled={!prompt.trim()} className="sw-primary">Ask Swappy <span aria-hidden="true">&rarr;</span></button>
         </form>
-        <VoiceInput key={request.id} onText={text => { setPrompt(text); setError(''); input.current.focus(); }} />
+        <VoiceInput key={request.id} onText={fill} />
         <small>Local commands. Never enter wallet secrets. Nothing signs or sends here.</small>
       </div>
       <nav aria-label="Swappy tools">
@@ -213,27 +200,29 @@ export default function Swappy({ onReview, quote, now, from, to, portfolio, onli
       </nav>
       <div className="sw-examples">
         <h3>Try asking</h3>
-        {[follow, ...examples].filter(Boolean).map(text => <button key={text} onClick={() => {
-          setPrompt(text); setError(''); input.current.focus();
-        }}>{text} <span aria-hidden="true">&#8599;</span></button>)}
+        {[follow, ...examples].filter(Boolean).map(text => <button key={text} onClick={() => fill(text)}>
+          {text} <span aria-hidden="true">&#8599;</span></button>)}
       </div>
     </aside>;
   return <main className="sw-desk">
     {!resultFirst && sidebar}
     <section key={request.id} tabIndex={-1} ref={result} className="sw-result" aria-label="Swappy response">
-      {resultFirst && <button className="sw-jump" onClick={() => input.current?.focus()}>Ask Swappy &amp; tools <span aria-hidden="true">&darr;</span></button>}
+      {resultFirst && <button className="sw-jump" onClick={focusEditor}>Ask Swappy &amp; tools <span aria-hidden="true">&darr;</span></button>}
       {memory.error && <p role="alert">{memory.error}</p>}
       {page === 'brief' && <Brief {...{ favorites, guided, go, portfolio, now, online }} personal={!!memory.value} />}
       {page === 'portfolio' && <Portfolio {...{ request, go, portfolio, now, online, onReview }} onTopic={setTopic} />}
       {page === 'alerts' && <Alerts {...{ request, monitor, online }} />}
-      {page === 'help' && <Help />}
+      {page === 'help' && <Help tools={request.tools} limits={request.limits} clarify={request.clarify}
+        fill={fill} go={go} edit={focusEditor} />}
       {page === 'memory' && <Memory {...{ memory, go }} />}
       {page === 'boards' && <Boards {...{ request, favorites, go, guided }} onTopic={setTopic} />}
       {page === 'strategies' && <StrategyMarket {...{ request, favorites, openMarket, narrow }} onTopic={setTopic} openAgents={() => go({ page: 'agents' })} />}
       {page === 'agents' && <AgentDashboard {...{ openMarket, online }} />}
+      {page === 'launch' && <LaunchReplay />}
+      {page === 'radar' && <MemeRadar {...{ now, online, foreground }} />}
       {page === 'lab' && <StrategyLab {...{ request, favorites, now, openMarket }} onTopic={setTopic} />}
       {page === 'research' && <Research {...{ request, favorites }} onTopic={setTopic} />}
-      {page === 'practice' && <Practice {...{ request, memory, go }} />}
+      {page === 'practice' && <Practice request={request} memory={memory} onFinish={() => go({ page: 'boards' })} />}
       {page === 'draft' && <Draft draft={request.draft} online={online} editing={!!prompt.trim()} onReview={onReview} cancel={() => go({ page: 'boards' })} />}
       {page === 'quote' && <Explanation {...{ quote, now, from, to }} />}
     </section>

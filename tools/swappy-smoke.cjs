@@ -93,6 +93,49 @@ async function exercise(page, origin) {
   };
 
   await page.goto(`${origin}/#swappy`);
+  const composer = page.locator('#swappy-prompt');
+  await ask('What can you do?');
+  const tools = page.getByRole('region', { name: 'Swappy tools' });
+  await tools.getByText('Prepare a swap', { exact: true }).press('Enter');
+  assert.equal(await tools.getByRole('button', { name: /^Use / }).count(), 0, 'Draft guidance has no generated command');
+  await tools.getByText('Agent dashboard', { exact: true }).press('Enter');
+  await tools.getByRole('button', { name: 'Use \u201cAgent dashboard\u201d' }).press('Enter');
+  assert.equal(await composer.inputValue(), 'Agent dashboard');
+  assert.equal(await composer.evaluate(el => el === document.activeElement), true);
+  assert.equal(new URL(page.url()).hash, '#help', 'Browsing tools cannot open an agent or expose a prompt');
+  await ask('Show me how liquidity can disappear');
+  await button('Use \u201cLaunch replay\u201d').click();
+  assert.equal(await composer.inputValue(), 'Launch replay');
+  assert.equal(await page.locator('.sw-replay').count(), 0, 'A suggestion can only fill the editor');
+  await composer.press('Enter');
+  await page.getByRole('heading', { name: 'Launch replay' }).waitFor();
+  await button('Yes, by 50% or more').click();
+  await page.getByText('89%', { exact: true }).waitFor();
+  await page.getByRole('button', { name: /Next launch/ }).click();
+  await page.getByText('Case 2 / 10').waitFor();
+  await ask('Approve the order for my paper bot');
+  assert.equal(await page.locator('.sw-hint').count(), 0);
+  assert.equal(await page.getByText('Review swap draft').count(), 0);
+  await ask('Swap 1 ETH on Ethereum to USDC on Base');
+  await page.getByText('Review swap draft', { exact: true }).waitFor();
+  await ask('Run that order again');
+  await page.getByRole('heading', { name: 'Which task did you mean?' }).waitFor();
+  assert.equal(await page.getByText('Review swap draft').count(), 0);
+  assert.equal(await page.locator('.sw-hint').count(), 0);
+  await button('Edit request').press('Enter');
+  assert.equal(await composer.evaluate(el => el === document.activeElement), true);
+  await button('Browse Swappy tools').press('Enter');
+  await tools.waitFor();
+  assert.equal(await composer.inputValue(), 'Run that order again');
+  await ask('Earn rent for me with a bot');
+  const limits = page.getByRole('region', { name: 'Swappy limits' });
+  await limits.getByText(/rent and bills/).waitFor();
+  assert.equal(await page.locator('.sw-hint').count(), 0);
+  assert.equal(await limits.getByRole('button', { name: /^Use / }).count(), 0);
+  assert.equal(new URL(page.url()).hash, '#help');
+  assert.equal(await composer.inputValue(), 'Earn rent for me with a bot');
+  assert.deepEqual(await page.evaluate(() => window.walletCalls), []);
+  assert.deepEqual(rift, []);
   await button('Practice').click();
   await page.clock.fastForward(10000);
   assert.deepEqual(rift, [], 'A cold Swappy visit must not poll an existing order');
@@ -491,15 +534,16 @@ async function reviewHandoff(page, origin) {
   orderPatch = { status: 'refunded', amount_out: '0.049', deposit_tx: depositTx, payout_tx: '0x' + '7'.repeat(64) };
   await button('Poll now').click();
   await page.getByText('This order was refunded to the refund address.').waitFor();
-  for (const panel of ['.quest-panel', '.history-panel']) {
-    assert.match(await page.locator(panel).innerText(), /0\.049 ETH/, 'A refund settles in the sending asset');
-  }
+  assert.match(await page.locator('.quest-panel').innerText(), /0\.049 ETH/, 'A refund settles in the sending asset');
   assert.match(await page.getByRole('link', { name: 'View refund' }).getAttribute('href'), /etherscan\.io\/tx\//);
   assert.equal(await button('Yes, send it').count(), 0);
   assert.deepEqual(await sent(), []);
 
   // The ledger can change after startup while the review dialog is open.
   await button('Close deposit panel').click();
+  await page.getByRole('link', { name: 'Activity', exact: true }).click();
+  assert.match(await page.locator('.history-panel').innerText(), /0\.049 ETH/, 'History shows the refunded asset');
+  await page.getByRole('link', { name: 'Swap', exact: true }).click();
   await button('Get optimal quote').click();
   await button('Review & swap').click();
   await page.locator('#review-to').fill(recipient);

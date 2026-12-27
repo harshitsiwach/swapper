@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { build } from 'vite';
@@ -16,6 +17,7 @@ const { output } = await build({
   build: { write: false, minify: false },
 });
 const files = new Map(output.map(file => ['/' + file.fileName, file.code ?? file.source]));
+files.set('/appearance.js', await readFile(new URL('../public/appearance.js', import.meta.url)));
 const origin = 'https://swapper.test';
 const order = {
   id: '019a3c7e-6d2f-7b41-8c3e-2a9f4d5e6b70', quote_id: '019a3c7e-5b1a-7c3e-9a51-6f3d2b8e4a10',

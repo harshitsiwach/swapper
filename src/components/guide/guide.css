@@ -8,10 +8,10 @@
   width: 100%; max-width: none; height: 100%; max-height: none; color: var(--ink);
 }
 .swap-guide {
-  --print: radial-gradient(circle, rgb(23 20 16 / .09) 1px, transparent 1.35px) 0 0 / 16px 16px;
+  --print: radial-gradient(circle, var(--dot) 1px, transparent 1.35px) 0 0 / 20px 20px;
   --edge: clamp(24px, 6.8vw, 150px);
-  --stroke: 3px solid var(--ink);
-  --press: 5px 6px 0 var(--ink);
+  --stroke: 3px solid var(--edge-ink);
+  --press: 5px 6px 0 var(--shadow-ink);
   position: relative; isolation: isolate; text-align: left; overflow: clip;
   min-height: 100vh; min-height: 100dvh; color: var(--ink);
   background: var(--print), linear-gradient(140deg, var(--card), var(--bg) 75%);
@@ -19,7 +19,7 @@
 .swap-guide:focus { outline: none; }
 .swap-guide button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; }
 .swap-guide button svg { flex: none; }
-.swap-guide h1 { margin: 0; text-transform: uppercase; font: 1rem/1 var(--font-display); letter-spacing: -.065em; }
+.swap-guide h1 { margin: 0; text-transform: uppercase; font: 800 1rem/1 var(--font-display); letter-spacing: -.065em; }
 .swap-guide p { margin: 0; font-size: 1.1rem; font-weight: 600; line-height: 1.45; text-wrap: pretty; }
 .sg-header {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; z-index: 1;
@@ -32,12 +32,13 @@
 .sg-header button[aria-label="Back"], .sg-scene .sg-restart { width: 46px; padding: 0; }
 .swap-guide .sg-action {
   width: 100%; min-height: 62px; padding: 14px 20px; gap: 18px;
-  border: var(--stroke); border-radius: 16px; background: var(--yellow); box-shadow: var(--press);
-  text-transform: uppercase; font: 1.05rem/1.2 var(--font-display); letter-spacing: -.025em;
+  border: 2px solid var(--black); border-radius: 16px; background: var(--gold); color: var(--black); box-shadow: var(--press);
+  font: 800 1.1rem/1.2 var(--font-display); letter-spacing: -.025em;
 }
 
 /* The ink edge is a slanted cut in the paper, not a frame around the scene. */
 .sg-welcome { display: flex; align-items: center; }
+.sg-welcome .appearance { margin-left: auto; margin-right: 8px; background: var(--card); }
 .sg-welcome .sg-header {
   position: absolute; inset: 0 0 auto;
   padding: max(4vh, 24px, env(safe-area-inset-top)) max(4vw, env(safe-area-inset-right)) 0 max(var(--edge), env(safe-area-inset-left));
@@ -48,7 +49,7 @@
   display: flex; align-items: center; justify-content: center; padding: 72px 1.5% 52px 4.5%;
 }
 .sg-sky { position: absolute; inset: 0 auto auto 4px; width: 100%; height: 100%; clip-path: var(--cut); }
-.sg-stage { width: min(100%, 95vh, 1020px); aspect-ratio: 6 / 5; position: relative; user-select: none; pointer-events: none; }
+.sg-stage { --ink: var(--black); --surface: white; width: min(100%, 95vh, 1020px); aspect-ratio: 6 / 5; position: relative; user-select: none; pointer-events: none; }
 .sg-pad, .sg-swappy img { position: absolute; inset: 0; width: 100%; height: 100%; }
 .sg-pad { transform-origin: 50% 92%; }
 .sg-swappy { position: absolute; width: 60%; aspect-ratio: 714 / 594; top: 9.5%; left: 20%; transform-origin: 50% 90%; }
@@ -58,7 +59,7 @@
   display: flex; font-size: clamp(12px, 1.75vw, 32px);
 }
 .sg-token .icon-badge {
-  border: .22em solid var(--ink); box-shadow: .06em .23em 0 var(--ink); background: white;
+  border: .22em solid var(--ink); box-shadow: .06em .23em 0 var(--ink); background: var(--surface);
 }
 .sg-token svg { flex: none; }
 .sg-ETH { left: 4.5%; top: 9%; --angle: -16deg; --dx: 150%; --dy: 120%; }
@@ -78,9 +79,9 @@
 .sg-copy h1 span { position: relative; }
 .sg-copy h1 svg { position: absolute; top: -.08em; left: calc(100% + .12em); width: .61em; height: .61em; }
 .sg-copy em {
-  display: block; width: fit-content; font-size: 1.35em; color: var(--pink); font-style: normal;
-  -webkit-text-stroke: .062em var(--ink); paint-order: stroke fill;
-  text-shadow: .047em .058em 0 var(--ink); transform: rotate(-3deg);
+  display: block; width: fit-content; font-size: 1.35em; color: #ff6eae; font-style: normal;
+  -webkit-text-stroke: .062em var(--black); paint-order: stroke fill;
+  text-shadow: .047em .058em 0 var(--black); transform: rotate(-3deg);
 }
 .sg-copy p {
   margin: clamp(24px, 4vh, 48px) 0 0; font-size: clamp(1.125rem, 1.65vw, 1.65rem);
@@ -105,7 +106,7 @@
 .sg-lesson .sg-header { width: min(100%, 600px); display: grid; grid-template-columns: 1fr auto 1fr; }
 .sg-progress { font: 800 .87rem var(--font-mono); text-align: center; text-transform: uppercase; }
 .sg-progress span { display: flex; gap: 5px; margin-top: 6px; }
-.sg-progress i { width: 38px; height: 10px; border-radius: 10px; background: var(--card); border: 2px solid var(--ink); }
+.sg-progress i { width: 38px; height: 10px; border-radius: 10px; background: var(--card); border: 2px solid var(--edge-ink); }
 .sg-progress .filled { background: var(--pink); }
 .sg-exit { justify-self: end; }
 .sg-lesson section { margin-block: auto; width: min(100%, 504px); }
@@ -117,7 +118,7 @@
 .sg-ticket, .sg-options, .sg-tips { margin: 24px 0; }
 .sg-ticket.panel { padding: 0; overflow: hidden; }
 .sg-value { display: flex; align-items: center; gap: 12px; padding: 20px; font-size: .95rem; font-weight: 700; }
-.sg-value strong { display: block; font: 1.6rem var(--font-display); letter-spacing: -.04em; }
+.sg-value strong { display: block; font: 800 1.6rem var(--font-display); letter-spacing: -.04em; }
 .sg-estimate { position: relative; border-top: var(--stroke); padding-top: 30px; background: var(--mint); }
 .sg-estimate > span:last-child {
   position: absolute; top: 0; left: 50%; transform: translate(-50%, -50%); display: grid; place-items: center;
@@ -125,14 +126,14 @@
 }
 .sg-amounts { display: flex; gap: 8px; padding: 0 20px 34px; }
 .sg-amounts button {
-  flex: 1; padding: 0 4px; border-radius: 24px; border: 2px solid var(--ink); background: white;
+  flex: 1; padding: 0 4px; border-radius: 24px; border: 2px solid var(--edge-ink); background: var(--surface);
   font: 800 1rem var(--font-mono);
 }
 .sg-amounts [aria-pressed="true"], .sg-options [aria-pressed="true"] { background: var(--yellow); }
 .sg-options { display: grid; gap: 16px; }
-.sg-options .panel { justify-content: flex-start; gap: 16px; font: 1.2rem var(--font-display); }
+.sg-options .panel { justify-content: flex-start; gap: 16px; font: 800 1.2rem var(--font-display); }
 .sg-options .panel > :last-child { margin-left: auto; }
-.sg-options .panel > span:last-child { border: 2px solid var(--ink); width: 22px; height: 22px; border-radius: 50%; }
+.sg-options .panel > span:last-child { border: 2px solid var(--edge-ink); width: 22px; height: 22px; border-radius: 50%; }
 .sg-options .panel:last-child[aria-pressed="true"] { background: var(--mint); }
 .sg-options + .sg-tip { min-height: 4.35em; }
 .sg-tips { list-style: none; line-height: 1.4; }
@@ -141,8 +142,8 @@
 .sg-tips strong { display: block; margin-bottom: 4px; font-size: 1.15rem; }
 .sg-tips li::before {
   content: counter(tip); position: absolute; left: 0; top: 0; display: grid; place-items: center;
-  border-radius: 11px; width: 32px; height: 32px; border: 2px solid var(--ink); box-shadow: var(--shadow-sm);
-  font: 1rem var(--font-display); background: var(--cyan);
+  border-radius: 11px; width: 32px; height: 32px; border: 2px solid var(--edge-ink); box-shadow: var(--shadow-sm);
+  font: 800 1rem var(--font-display); background: var(--cyan);
 }
 .sg-tips li:nth-child(2)::before { background: var(--pink); }
 .sg-tips li:nth-child(3)::before { background: var(--lime); }
@@ -154,7 +155,7 @@
     flex-direction: column;
   }
   .sg-welcome .sg-header { padding: calc(16px + env(safe-area-inset-top)) 20px 0; }
-  .sg-welcome .logo-sticker { font-size: clamp(1.05rem, 5vw, 1.65rem); min-height: 38px; padding: 4px 9px; }
+  .sg-welcome .logo-sticker { color: var(--black); font-size: clamp(1.05rem, 5vw, 1.65rem); min-height: 44px; }
   .sg-header button { font-size: .92rem; padding: 0 12px; }
   .sg-scene {
     --cut: polygon(0 0, 100% 0, 100% 94%, 0 100%);
@@ -175,6 +176,9 @@
   .sg-safe { font-size: .9rem; margin: 16px auto 0; }
 }
 @media (max-width: 400px) {
+  .sg-welcome .sg-header { gap: 6px; padding-inline: 14px; }
+  .sg-welcome .appearance { margin-right: 0; }
+  .sg-welcome .sg-header button { white-space: nowrap; padding-inline: 9px; }
   .sg-lesson .sg-header { gap: 6px; }
   .sg-progress i { width: 30px; }
   .sg-lesson .sg-exit { padding: 0 8px; }
@@ -208,7 +212,7 @@
 }
 @media (hover: hover) {
   .swap-guide button:hover:not(:disabled, [aria-pressed="true"]) { background-color: var(--mint); }
-  .swap-guide .sg-action:hover:not(:disabled) { background-color: var(--lime); }
+  .swap-guide .sg-action:hover:not(:disabled) { background-color: #ffe584; }
 }
 
 @media (prefers-reduced-motion: reduce) {

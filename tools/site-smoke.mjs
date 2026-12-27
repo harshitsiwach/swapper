@@ -27,6 +27,16 @@ export async function website(browser, origin) {
     const link = name => page.getByRole('link', { name, exact: true });
     await page.goto(origin + '/home?utm_source=launch#preview');
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    const appearance = page.getByRole('combobox', { name: 'Appearance' });
+    const theme = value => page.waitForFunction(color => document.documentElement.dataset.theme === color, value);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await theme('dark');
+    assert.equal(await appearance.inputValue(), 'system');
+    await appearance.selectOption('light');
+    await theme('light');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await appearance.selectOption('dark');
+    await theme('dark');
     await button('Watch demo').press('Enter');
     await button('Pause demo').press('Enter');
     await page.waitForFunction(() => !document.querySelector('dialog').getAnimations({ subtree: true })
@@ -46,6 +56,8 @@ export async function website(browser, origin) {
     const home = await page.goto(origin + '/home/');
     assert.ok(home.fromServiceWorker(), 'The public tour must work offline');
     await button('Watch demo').waitFor();
+    assert.equal(await appearance.inputValue(), 'dark');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'dark');
     await page.evaluate(() => document.fonts.ready);
     for (const width of [1280, 768, 320, 375]) {
       await page.setViewportSize({ width, height: 812 });
@@ -70,6 +82,9 @@ export async function website(browser, origin) {
     assert.equal(await page.evaluate(() => localStorage.getItem('swapper-guide-seen-v1')), null);
     await link('Explore strategies').tap();
     await page.getByText('Reconnect to check Coinbase history.').waitFor();
+    assert.equal(await appearance.inputValue(), 'dark');
+    await appearance.selectOption('system');
+    await theme('light');
     assert.deepEqual(errors, []);
     console.log(`${browser.browserType().name()}: website, demo, reduced motion, wallet isolation and offline handoff passed.`);
   } finally { await context.close(); }
