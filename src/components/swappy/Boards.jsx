@@ -5,9 +5,9 @@ import { Choices, ConfirmButton, LoadState, MarketIcon, Series, useFeed, useLoca
 
 export function Headlines({ feed, picks, limit = 4 }) {
   const [only, setOnly] = useState(false);
-  const stories = feed.items.filter(item => !only || mentions(item, picks)).slice(0, limit);
+  const stories = feed.items.filter(item => !picks || !only || mentions(item, picks)).slice(0, limit);
   return <>
-    <button aria-pressed={only} onClick={() => setOnly(!only)}>Only {picks.join(', ')}</button>
+    {picks && <button aria-pressed={only} onClick={() => setOnly(!only)}>Only {picks.join(', ')}</button>}
     {!stories.length && <p>No matching headlines in the past 72 hours.</p>}
     {stories.map(story => <div className="sw-story" key={story.url}>
       <a href={story.url} target="_blank" rel="noreferrer">{story.title} &#8599;</a>
@@ -17,13 +17,13 @@ export function Headlines({ feed, picks, limit = 4 }) {
   </>;
 }
 
-export function Intel({ section, picks }) {
+export function Intel({ section, picks, limit }) {
   const { data, busy, retry } = useFeed(section, () => intel(section));
   const [name, url] = sources[section];
   return <section className={`sw-block sw-${section}`}>
     <h3>{sections[section]}</h3>
     {!data ? <LoadState title={name} busy={busy} retry={retry} /> : <>
-      {section === 'news' ? <Headlines feed={data} picks={picks} /> :
+      {section === 'news' ? <Headlines feed={data} picks={picks} limit={limit} /> :
         section === 'sentiment' ? <>
           <div className="sw-index"><strong>{data.score}</strong>/100 &middot; {data.label}</div>
           <div className="sw-meter"><i style={{ left: `${data.score}%` }} /></div>

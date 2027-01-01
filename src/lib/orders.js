@@ -121,6 +121,21 @@ export function validOrder(order) {
   return validId(order?.vault_id) && validOrderDetails(order);
 }
 
+// Order responses don't include the quote's route. Keep only the display
+// fields, never a reusable quote or any of the unselected candidates.
+export function quotedRoute(steps, from, to) {
+  if (!Array.isArray(steps) || steps.length < 2 || steps.length > 33 || steps.at(-1)?.type !== 'delivery') return null;
+  const legs = [];
+  let asset = from;
+  for (const step of steps.slice(0, -1)) {
+    if (step?.type !== 'venue' || typeof step.venue !== 'string' || !/^[\w][\w .+/-]{0,79}$/.test(step.venue) ||
+        !sameAssetId(asset, step.from) || !formattedId(step.to)) return null;
+    legs.push({ type: 'venue', venue: step.venue, from: asset, to: step.to });
+    asset = step.to;
+  }
+  return sameAssetId(asset, to) ? [...legs, { type: 'delivery' }] : null;
+}
+
 export function restoreOrders(rows) {
   if (!Array.isArray(rows)) throw new Error('Invalid order history');
   const local = new Set(), ids = new Set(), quotes = new Set();
@@ -147,6 +162,10 @@ export function restoreOrders(rows) {
     quotes.add(row.quoteId.toLowerCase());
     // Old lookup-only rows had no quote estimate and no explicit tracking flag.
     const restored = { ...row, trackingOnly: row.trackingOnly === true || row.estimatedOut == null };
+    // Missing or damaged display metadata must not make a real order unreadable.
+    if (row.quotedRoute != null) {
+      restored.quotedRoute = restored.trackingOnly ? null : quotedRoute(row.quotedRoute, row.fromId, row.toId);
+    }
     if (row.status === 'awaiting_deposit') {
       restored.checkFailed = true;
       if (legacy && row.depositTx) {

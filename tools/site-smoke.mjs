@@ -82,6 +82,8 @@ export async function website(browser, origin) {
     assert.equal(await page.evaluate(() => localStorage.getItem('swapper-guide-seen-v1')), null);
     await link('Explore strategies').tap();
     await page.getByText('Reconnect to check Coinbase history.').waitFor();
+    await button('Profile').tap();
+    await page.getByText('Settings', { exact: true }).tap();
     assert.equal(await appearance.inputValue(), 'dark');
     await appearance.selectOption('system');
     await theme('light');

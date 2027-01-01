@@ -2,13 +2,22 @@ export const workspaceLinks = new Map([
   ['#swappy', 'brief'], ['#practice', 'practice'], ['#explain', 'quote'], ['#portfolio', 'portfolio'],
   ['#boards', 'boards'], ['#strategies', 'strategies'], ['#lab', 'lab'], ['#research', 'research'], ['#alerts', 'alerts'],
   ['#agents', 'agents'], ['#launch-replay', 'launch'], ['#meme-radar', 'radar'], ['#memory', 'memory'], ['#help', 'help'],
+  ['#gas', 'gas'], ['#feed', 'feed'],
 ]);
 const aliases = new Map([['#markets', '#boards'], ['#brief', '#swappy']]);
 
 // The server and the installed app must agree on which paths launch the SPA.
-const mainPages = ['#swap', '#activity', '#wallets', '#perps', '#autopilot'];
+const mainPages = ['#swap', '#activity', '#wallets', '#perps', '#meme-perps', '#autopilot', '#predictions', '#invite'];
+export const isPerpsRoute = hash => hash === '#perps' || hash === '#meme-perps' || hash === '#autopilot';
 const pages = ['#index.html', '#home', '#app', '#welcome', ...mainPages, ...workspaceLinks.keys(), ...aliases.keys()];
 export const launchPaths = ['/', ...pages.flatMap(page => [`/${page.slice(1)}`, `/${page.slice(1)}/`])];
+
+export const siteHeaders = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Content-Security-Policy': "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; " +
+    "script-src 'self' https://challenges.cloudflare.com; worker-src 'self' blob:; manifest-src 'self'; form-action 'self'",
+};
 
 // Neither the public site nor the tutorial should cover a returning user's
 // wallet, outstanding order or storage recovery warning.

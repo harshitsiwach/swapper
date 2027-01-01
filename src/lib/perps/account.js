@@ -46,6 +46,17 @@ export function spentRisk(fills, funding, time) {
   return used;
 }
 
+// Net cash flows on the core USDC perp book, not the gross loss
+// allowance used for risk checks. Never present a truncated result as P&L.
+export function realizedDay(fills, funding, checked) {
+  try {
+    if (spentRisk(fills, funding, checked) == null || !fills.every(f => validCoin(f.coin)) ||
+        !funding.every(f => validCoin(f.delta.coin))) return null;
+    return fills.reduce((sum, fill) => sum + units(fill.closedPnl) - units(fill.fee), 0n) +
+      funding.reduce((sum, { delta }) => sum + units(delta.usdc), 0n);
+  } catch { return null; }
+}
+
 export async function loadAccount(network, address, coin) {
   const user = owner(address);
   ensure(validCoin(coin));
@@ -79,6 +90,7 @@ export async function loadAccount(network, address, coin) {
     position: positions.find(p => p.coin === coin), equity: units(state.marginSummary.accountValue),
     leverage: leverage(asset.leverage), available: pair(asset.availableToTrade), maxSize: pair(asset.maxTradeSzs),
     mark: positive(asset.markPx), rate, spent: spentRisk(fills, funding, checked),
+    realized: realizedDay(fills, funding, checked),
   };
 }
 

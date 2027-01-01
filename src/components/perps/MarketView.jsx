@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { MarketChart } from '../MarketChart.jsx';
 import { Sheet } from '../Sheet.jsx';
-import { clock, compact, percent, scale, stamp } from '../../lib/market.js';
-import { decimal, fundingLabel, intervals, loadCandles, priceLabel } from '../../lib/perps/market.js';
-import { useFeed } from '../../lib/useFeed.js';
+import { chartWindows, clock, compact, percent, scale } from '../../lib/market.js';
+import { decimal, fundingLabel, loadCandles, marketClasses, matchesClass, priceLabel, xyzCoin } from '../../lib/perps/market.js';
 import { Coin } from './Coin.jsx';
 
 const majors = ['BTC', 'ETH', 'SOL', 'HYPE'];
@@ -47,53 +47,97 @@ export function Instruments({ rows, coin, change, locked }) {
   </div>;
 }
 
-function Candles({ candles, interval }) {
-  const [index, setIndex] = useState(null);
-  const last = candles.length - 1;
-  const focus = Math.min(index ?? last, last), current = candles[focus];
-  const min = candles.reduce((n, c) => c.low < n ? c.low : n, candles[0].low);
-  const max = candles.reduce((n, c) => c.high > n ? c.high : n, candles[0].high);
-  const peak = candles.reduce((n, c) => c.volume > n ? c.volume : n, 1n);
-  const step = intervals[interval], span = candles[last].time - candles[0].time + step;
-  const slot = 640 * step / span;
-  const x = c => slot / 2 + (c.time - candles[0].time) * 640 / span;
-  const y = v => max === min ? 100 : 190 - Number((v - min) * 18000n / (max - min)) / 100;
-  const quote = `O ${priceLabel(current.open)}  H ${priceLabel(current.high)}  L ${priceLabel(current.low)}  C ${priceLabel(current.close)}`;
-  function inspect(event) {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const target = (event.clientX - bounds.left) * 640 / bounds.width;
-    setIndex(candles.reduce((i, c, n) => Math.abs(x(c) - target) < Math.abs(x(candles[i]) - target) ? n : i, 0));
+function Cap({ max }) {
+  return <span className="pp-cap" aria-label={`Venue maximum leverage ${max}x`}>{max}x</span>;
+}
+
+function Classes({ value, change }) {
+  const group = useRef(null);
+  useLayoutEffect(() => {
+    const el = group.current.querySelector('[aria-pressed=true]');
+    const { left, right } = group.current.getBoundingClientRect();
+    const rect = el.getBoundingClientRect();
+    if (rect.left < left || rect.right > right) group.current.scrollLeft += (rect.left + rect.right - left - right) / 2;
+  }, [value]);
+  function move(event) {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (!step && event.key !== 'Home' && event.key !== 'End') return;
+    event.preventDefault();
+    const count = marketClasses.length;
+    const next = step ? (marketClasses.indexOf(value) + step + count) % count : event.key === 'Home' ? 0 : count - 1;
+    change(marketClasses[next]);
+    group.current.children[next].focus();
   }
-  return <figure className="pp-candles">
-    <figcaption><b>{stamp(current.time)}</b><span>{quote}</span></figcaption>
-    <div className="pp-plot">
-      <div className="pp-graph">
-        <svg viewBox="0 0 640 230" preserveAspectRatio="none" role="img"
-          aria-label={`${candles.length} ${interval} candles. Low ${priceLabel(min)}, high ${priceLabel(max)}. Volume bars underneath.`}>
-          {[10, 70, 130, 190].map(h => <path key={h} d={`M0 ${h}H640`} stroke="currentColor" opacity=".2" strokeDasharray="3 5" />)}
-          {candles.map(c => {
-            const mid = x(c), top = y(c.high), bottom = y(c.low);
-            const height = Number(c.volume * 2800n / peak) / 100;
-            return <g key={c.time} className={c.open > c.close ? 'pp-bear' : 'pp-bull'}>
-              <path d={`M${mid} ${top}V${bottom}`} stroke="currentColor" strokeWidth="1.45" />
-              <rect x={mid - slot * .35} y={Math.min(y(c.open), y(c.close))} width={slot * .7}
-                height={Math.max(1.5, Math.abs(y(c.open) - y(c.close)))} stroke="currentColor" />
-              <rect x={mid - slot * .35} y={230 - height} width={slot * .7} height={height} opacity=".65" />
-            </g>;
-          })}
-          <path d={`M${x(current)} 0V230 M0 ${y(current.close)}H640`} fill="none" stroke="currentColor" strokeDasharray="4 3" />
-          <circle cx={x(current)} cy={y(current.close)} r="3.5" fill="currentColor" />
+  return <div ref={group} className="pp-classes" role="group" aria-label="Market category" onKeyDown={move}>
+    {marketClasses.map(item => <button type="button" key={item} tabIndex={value === item ? 0 : -1}
+      aria-pressed={value === item} onClick={() => change(item)}>{item}</button>)}
+  </div>;
+}
+
+const MarketRows = React.memo(function MarketRows({ rows, choose }) {
+  return rows.map(row => <button type="button" className="pp-market-row" id={`contract-${row.coin}`} key={row.coin}
+    onClick={() => choose(row.coin)}>
+    <Coin coin={row.coin} size={44} />
+    <span className="pp-symbol">
+      <span><b>{row.coin.split(':').at(-1)}</b><Cap max={row.max} /></span>
+      <small>{xyzCoin(row.coin) && 'xyz / '}{compact(row.volume)} Vol</small>
+    </span>
+    <span className="pp-column">{compact(row.interest * row.mark / scale)}</span>
+    <span className="pp-column">{fundingLabel(row.funding)}</span>
+    <span className="pp-last"><b>{priceLabel(row.mark)}</b><Change row={row} /></span>
+  </button>);
+});
+
+export function PaperMarkets({ rows, labels, initial, choose, children, status, retry }) {
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState(initial);
+  const [limit, setLimit] = useState(30);
+  const restore = useRef(null);
+  const filter = useRef(null);
+  const visible = useMemo(() => rows && choose ? [...rows.values()]
+    .filter(row => matchesClass(row.coin, category, labels.data?.names) && row.coin.toLowerCase().includes(search.trim().toLowerCase()))
+    .sort((a, b) => a.volume === b.volume ? a.coin.localeCompare(b.coin) : a.volume > b.volume ? -1 : 1) : [],
+  [rows, category, search, labels.data, choose]);
+  const shown = useMemo(() => visible.slice(0, limit), [visible, limit]);
+  const open = useCallback(coin => { restore.current = coin; choose(coin); }, [choose]);
+  useLayoutEffect(() => {
+    if (!rows || !restore.current || !filter.current) return;
+    const item = document.getElementById(`contract-${restore.current}`) || filter.current;
+    item.focus({ preventScroll: true });
+    item.scrollIntoView({ block: 'nearest' });
+    restore.current = null;
+  }, [rows, choose]);
+  // Retain the current search, category and place in the list while reading a chart.
+  if (!choose) return null;
+  const needLabels = !['All', 'Crypto', 'Memes'].includes(category);
+  const noBuilders = rows && ![...rows.keys()].some(xyzCoin);
+  return <section className="pp-board" aria-label="Perpetual markets">
+    <div className="pp-tools">
+      <label className="pp-search">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+          <circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" />
         </svg>
-        <input type="range" aria-label="Inspect candle" min="0" max={last} value={focus}
-          aria-valuetext={`${stamp(current.time)}, ${quote}`} onPointerMove={inspect} onPointerDown={inspect}
-          onChange={event => setIndex(event.target.valueAsNumber)} onPointerLeave={() => setIndex(null)} />
-      </div>
-      <div className="pp-axis" aria-hidden="true">
-        {[3n, 2n, 1n, 0n].map(t => <span key={t}>{priceLabel(min + (max - min) * t / 3n)}</span>)}
-      </div>
+        <input type="search" aria-label="Search markets" ref={filter} placeholder="Search markets" maxLength={30}
+          autoComplete="off" spellCheck={false} value={search} onChange={e => { setSearch(e.target.value); setLimit(30); }} />
+      </label>
+      <Classes value={category} change={next => { setCategory(next); setLimit(30); }} />
+      {children}
     </div>
-    <div className="pp-row"><small>{stamp(candles[0].time)}</small><small>{stamp(candles[last].time)}</small></div>
-  </figure>;
+    <div className="pp-markets">
+      <div className="pp-market-row pp-columns">
+        <span>Contract / 24h volume</span>
+        <span className="pp-column">Open interest</span><span className="pp-column">Funding / 1h</span>
+        <span>Mark / 24h</span>
+      </div>
+      {status || (needLabels && labels.busy && !labels.data ? <p role="status">Loading categories...</p> :
+        needLabels && (!labels.data?.names.size || noBuilders) ? <p role="status">
+          Category data unavailable. Try All or <button onClick={retry}>Refresh markets</button>
+        </p> : visible.length ? <>
+          <MarketRows rows={shown} choose={open} />
+          {visible.length > limit && <button onClick={() => setLimit(limit + 30)}>Show more markets</button>}
+        </> : <p role="status">No matches. Try another symbol or category.</p>)}
+    </div>
+  </section>;
 }
 
 function Depth({ book, coin }) {
@@ -109,37 +153,48 @@ function Depth({ book, coin }) {
   </details>;
 }
 
-export function MarketView({ coin, row, book, network, online }) {
-  const [interval, select] = useState('15m');
-  const key = `${network}:${coin}:${interval}`;
-  const feed = useFeed(online && key, () => loadCandles(network, coin, interval), 60000, 75000);
-  return <section className="pp-box pp-market" aria-label={`${coin} market`}>
+export function MarketView({ coin, row, book, network, online, back, status }) {
+  const top = useRef(null);
+  useLayoutEffect(() => {
+    if (!top.current) return;
+    top.current.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }, [coin]);
+  return <section className={`${back ? 'pp-detail-chart' : 'pp-box'} pp-market`} aria-label={`${coin} market`}>
     <div className="pp-row">
-      <div className="pp-pair"><Coin coin={coin} size={38} /><h2>{coin}<span>-PERP</span></h2></div>
-      <div className="pp-mark"><b>{row ? priceLabel(row.mark) : '--'}</b><Change row={row} /></div>
+      <div className="pp-pair">
+        {back && <button ref={top} onClick={back} aria-label="Back to markets">&larr;</button>}
+        <Coin coin={coin} size={back ? 44 : 38} />
+        <div>
+          <div className="pp-contract">
+            <h2>{coin}<span>-PERP</span></h2>
+            {back && row && <Cap max={row.max} />}
+          </div>
+          {back && <small>Hyperliquid / Paper only</small>}
+        </div>
+      </div>
+      {!back && <div className="pp-mark"><b>{row ? priceLabel(row.mark) : '--'}</b><Change row={row} /></div>}
     </div>
+    {back && <div className="pp-row pp-detail-price">
+      <div><b>{row ? priceLabel(row.mark) : '--'}</b><Change row={row} /> <small>24h</small></div>
+      <div><b>{row ? compact(row.interest * row.mark / scale) : '--'}</b><small>Open interest</small></div>
+    </div>}
+    {status}
+    <MarketChart source={`${network}:${coin}`} active={online} format={priceLabel} load={range => {
+      const { interval, count } = chartWindows[range];
+      return loadCandles(network, coin, interval, count);
+    }} />
     <div className="pp-ticker">
       <div><small>Oracle</small><b>{row ? priceLabel(row.oracle) : '--'}</b></div>
       <div><small>24h volume</small><b>{row ? compact(row.volume) : '--'}</b></div>
-      <div><small>Open interest</small><b>{row ? compact(row.interest * row.mark / scale) : '--'}</b></div>
+      {!back && <div><small>Open interest</small><b>{row ? compact(row.interest * row.mark / scale) : '--'}</b></div>}
       <div><small>Funding / 1h</small><b>{row ? fundingLabel(row.funding) : '--'}</b></div>
     </div>
-    <div className="pp-row pp-intervals">
-      <div className="pp-group" role="group" aria-label="Candle interval">
-        {Object.keys(intervals).map(value => <button key={value} aria-pressed={interval === value}
-          onClick={() => select(value)}>{value}</button>)}
-      </div>
-      <small>{row ? `Mark checked ${clock(row.checked)}` : 'No current mark'}</small>
-    </div>
-    {feed.data ? <Candles key={key} candles={feed.data.candles} interval={interval} /> :
-      <div className="pp-placeholder" role="status">
-        {!online ? 'Reconnect for chart prices.' : feed.busy ? 'Loading candles...' :
-          <button onClick={feed.retry}>Retry candle history</button>}
-      </div>}
     <div className="pp-quotes">
       <span>Bid <b className="pp-gain">{book ? priceLabel(book.bids[0].px) : '--'}</b></span>
       <span>Ask <b className="pp-loss">{book ? priceLabel(book.asks[0].px) : '--'}</b></span>
     </div>
     {book && <Depth book={book} coin={coin} />}
+    <small>{row ? `Mark checked ${clock(row.checked)}` : 'No current mark'}</small>
   </section>;
 }

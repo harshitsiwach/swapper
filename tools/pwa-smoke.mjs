@@ -25,6 +25,7 @@ const payoutTx = '0x' + '7'.repeat(64);
 const marker = `swapper-payment-${orderId}-v1`;
 const log = [];
 let quote, order, revision = 1;
+process.env.SWAPPER_INVITE_DB = ':memory:';
 const source = await readFile(new URL('../dist/sw.js', import.meta.url), 'utf8');
 const app = createSwapperServer(async (url, init) => {
   const { pathname: path, hostname } = new URL(url);
@@ -185,6 +186,50 @@ async function scanRecipient(page) {
   assert.equal(writes().length, 0);
 }
 
+async function checkInvites(browser) {
+  const options = { viewport: { width: 320, height: 760 }, serviceWorkers: 'block', reducedMotion: 'reduce' };
+  const owner = await browser.newPage(options);
+  const guestContext = await browser.newContext(options);
+  const guest = await guestContext.newPage();
+  const button = (page, name) => page.getByRole('button', { name, exact: true });
+  try {
+    for (const page of [owner, guest]) {
+      page.setDefaultTimeout(10000);
+      await page.context().route('https://**', route => route.abort());
+    }
+    await owner.goto(`${origin}/invite`);
+    await button(owner, 'Get my invite code').click();
+    const code = await owner.locator('.invite-ticket strong').textContent();
+    assert.match(code, /^[A-HJ-NP-Z2-9]{8}$/);
+    await owner.locator('#invite-code').fill(code);
+    await button(owner, 'Accept invite').click();
+    await owner.getByText(/outside your own invite chain/).waitFor();
+    const link = `${origin}/invite?ref=${code}`;
+    await guest.goto(link);
+    await guest.locator('#invite-code').waitFor();
+    assert.equal(await guest.locator('#invite-code').inputValue(), code);
+    assert.equal(await guest.evaluate(() => localStorage.getItem('swapper-invite-id-v1')), null);
+    for (const [name, scheme] of [['iPhone', 'ios'], ['Android', 'android']]) {
+      assert.equal(await guest.getByRole('link', { name: `Open on ${name}` }).getAttribute('href'),
+        `swapper-${scheme}://invite?code=${code}`);
+    }
+    const other = await guestContext.newPage();
+    await other.goto(link);
+    await Promise.all([guest, other].map(async page => {
+      await button(page, 'Accept invite').click();
+      await page.getByText(`Joined with ${code}`).waitFor();
+      assert.equal(await page.evaluate(() => localStorage.getItem('swapper-trading-mode-v1')), null);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }));
+    assert.equal(await guest.locator('.invite-ticket strong').textContent(), await other.locator('.invite-ticket strong').textContent());
+    await button(owner, 'Refresh count').click();
+    await owner.locator('.invite-ticket').filter({ hasText: '1 accepted' }).waitFor();
+  } finally {
+    await guestContext.close();
+    await owner.close();
+  }
+}
+
 async function checkDeposit(browser, from) {
   const bitcoin = from === 'bitcoin.btc';
   const amount = bitcoin ? '0.00010001' : '0.1';
@@ -194,6 +239,7 @@ async function checkDeposit(browser, from) {
   page.setDefaultTimeout(12000);
   await page.route('https://**', route => route.abort());
   await page.addInitScript(({ bitcoin, marker }) => {
+    localStorage.setItem('swapper-trading-mode-v1', '"live"');
     const local = window.fetch.bind(window);
     window.rpcReads = [];
     window.signatures = [];
@@ -235,9 +281,10 @@ async function checkDeposit(browser, from) {
   await page.getByLabel('Search tokens and chains').fill(from);
   await page.locator('.asset-card').filter({ hasText: from }).click();
   if (!bitcoin) {
-    await button('Connect Solana wallet').click();
+    await button('Profile').click();
+    await button('Wallets').click();
     await button('Solana browser wallet').click();
-    await button('Show balances').waitFor();
+    await page.locator('.profile-button[data-connected=true]').waitFor();
   }
   await page.locator('#swap-amount').fill(amount);
   await button('Get optimal quote').click();
@@ -329,6 +376,10 @@ async function run(engine) {
         await page.getByText('Compare 2 routes', { exact: false }).click();
       }
       await button('Review & swap').click();
+      const reviewedRoute = page.getByRole('dialog', { name: 'Review swap' }).getByRole('list', { name: 'Trade route' });
+      await reviewedRoute.getByText('relay', { exact: true }).waitFor();
+      await reviewedRoute.getByText('Delivery', { exact: true }).waitFor();
+      assert.doesNotMatch(await reviewedRoute.innerText(), /kyberswap|across/i);
       await page.locator('#review-to').fill('bad-address');
       assert.equal(await button('Create order').isEnabled(), false);
       if (compare) await scanRecipient(page);
@@ -359,7 +410,17 @@ async function run(engine) {
     await button('Get optimal quote').waitFor();
     const appearance = page.getByRole('combobox', { name: 'Appearance' });
     const amount = await page.locator('#swap-amount').inputValue();
+    assert.equal(await appearance.count(), 0);
+    assert.equal(await page.getByRole('button', { name: /wallet/i }).count(), 0);
+    await button('Profile').click();
+    await page.getByText('Settings', { exact: true }).click();
     await appearance.selectOption('light');
+    assert.equal(await button('Paper').getAttribute('aria-pressed'), 'true');
+    await button('Live').click();
+    assert.equal(await button('Paper').getAttribute('aria-pressed'), 'true');
+    await button('Enable Live trading').click();
+    await button('Close Profile').click();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
     assert.equal(await page.locator('#swap-amount').inputValue(), amount);
     assert.equal(await page.locator('.progress-panel, .history-panel').count(), 0);
     assert.deepEqual(await page.evaluate(() => window.foreignReads), []);
@@ -401,7 +462,7 @@ async function run(engine) {
     assert.equal(await button('Use draft & get live quote').isDisabled(), true);
     assert.equal(log.length, lastRead);
     await offline(false);
-    await page.locator('.swappy-link').click();
+    await page.getByRole('link', { name: 'Swap', exact: true }).click();
     await review();
     await button('Create order').evaluate(el => {
       el.click();
@@ -415,6 +476,9 @@ async function run(engine) {
     assert.equal(writes().length, 0);
     const reviewed = quote.id;
     await button('Create order').click();
+    const original = page.getByRole('list', { name: 'Originally quoted route' });
+    assert.match(await original.innerText(), /relay/i);
+    assert.doesNotMatch(await original.innerText(), /kyberswap|across/i);
     await button('Use an external wallet').click();
     await page.locator('.deposit-address-value').waitFor();
     assert.deepEqual(writes().map(row => row.body), [{ quote_id: reviewed, to_address: recipient }]);
@@ -422,7 +486,9 @@ async function run(engine) {
     await offline(true);
     assert.equal(await page.locator('.deposit-address-value').count(), 0);
     await reopenOffline();
+    assert.match(await original.innerText(), /ETH.*Ethereum.*USDC.*Base/i);
     await button('View details').click();
+    assert.match(await page.locator('#deposit-panel').getByRole('list', { name: 'Originally quoted route' }).innerText(), /relay/i);
     assert.equal(await page.locator('#manual-tx,.deposit-address-value,.deposit-actions').count(), 0);
     assert.equal(await page.locator('.history-panel').count(), 0);
     assert.equal(await page.locator('.quest-panel').count(), 1, 'Keep the active order available offline');
@@ -459,6 +525,7 @@ async function run(engine) {
     await button('Poll now').click();
     await button('Preview receipt').waitFor();
     assert.match(await page.getByRole('link', { name: 'View delivery' }).getAttribute('href'), /basescan\.org\/tx\//);
+    await button('Profile').click();
     await page.getByRole('link', { name: 'Activity', exact: true }).click();
     await page.getByRole('heading', { name: 'Activity', exact: true }).waitFor();
     await offline(true);
@@ -487,7 +554,27 @@ async function run(engine) {
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     assert.ok(await preview.evaluate(el => el === document.activeElement));
+    const predictions = await context.newPage();
+    const landing = await predictions.goto(origin + '/predictions');
+    assert.ok(landing.fromServiceWorker(), 'Predictions must cold-start without loading a quote or wallet');
+    await predictions.getByText(/Reconnect for Polymarket prices/).waitFor();
+    assert.equal(await predictions.getByRole('button', { name: 'My picks' }).count(), 0);
+    await predictions.getByRole('button', { name: 'Profile', exact: true }).click();
+    await predictions.getByText('Settings', { exact: true }).click();
+    await predictions.getByRole('button', { name: 'Paper', exact: true }).click();
+    await predictions.getByRole('button', { name: 'Close Profile' }).click();
+    await page.locator('#deposit-panel').waitFor({ state: 'detached' });
+    await predictions.getByRole('button', { name: 'My picks' }).click();
+    await predictions.getByText(/No paper picks yet/).waitFor();
+    await predictions.getByRole('button', { name: 'Profile', exact: true }).click();
+    await predictions.getByRole('link', { name: 'Activity', exact: true }).click();
+    await predictions.locator('.history-item').waitFor();
+    assert.deepEqual(await predictions.evaluate(() => window.foreignReads), []);
+    await predictions.close();
     await offline(false);
+    await page.locator('.history-item').click();
+    await button('Preview receipt').waitFor();
+    assert.equal(await page.locator('.deposit-actions,.deposit-address-value').count(), 0);
     assert.equal(writes().length, 1);
     const cached = await page.evaluate(async () => {
       const cache = await caches.open((await caches.keys()).find(k => k.startsWith('swapper-shell-')));
@@ -518,9 +605,10 @@ async function run(engine) {
     await website(browser, origin);
     await workspace(browser, origin);
     await externalWallets(browser, origin);
+    await checkInvites(browser);
     await checkDeposit(browser, 'bitcoin.btc');
     await checkDeposit(browser, 'solana.sol');
-    console.log(`${engine.name()}: cold offline launch, practice, routes, QR, contacts, interruption, order, two tabs, restart, transaction checks, offline receipt, portfolio, wallet links, alerts, Bitcoin and Solana passed.`);
+    console.log(`${engine.name()}: cold offline launch, practice, routes, QR, contacts, interruption, order, two tabs, restart, transaction checks, offline receipt, portfolio, invites, wallet links, alerts, Bitcoin and Solana passed.`);
   } finally { await browser.close(); }
 }
 

@@ -39,10 +39,10 @@ async function fixture(t) {
     t.after(() => { if (original) Object.defineProperty(globalThis, key, original); else delete globalThis[key]; });
   }
   t.mock.method(globalThis, 'fetch', async (url, options) => {
-    if (url === '/perps-release') return Response.json({ origin: null });
+    if (url === '/perps-release') return Response.json({ origin: state.released ? location.origin : null });
     const body = JSON.parse(options.body);
-    if (url === 'https://api.hyperliquid-testnet.xyz/info') return Response.json(read(body));
-    writes.push({ url, body, record: lastAction('testnet', user) });
+    if (url === 'https://api.hyperliquid-testnet.xyz/info' || url === 'https://api.hyperliquid.xyz/info') return Response.json(read(body));
+    writes.push({ url, body, record: lastAction(url.includes('testnet') ? 'testnet' : 'mainnet', user) });
     if (state.timeout) throw new Error('No response');
     if (state.receipt) return Response.json(state.receipt);
     const order = body.action.orders?.[0];
@@ -126,6 +126,26 @@ test('only the reviewed order can reach the test transport, once, with a preexis
   assert.equal(lastAction('mainnet', user), null);
   assert.doesNotMatch([...storage.values()].join(), /signature|connectionId|nonce/);
   assert.ok(state.reads.filter(r => r.user).every(r => r.user === user));
+});
+
+test('a mainnet review uses a distinct domain and recovery slot and rechecks release after approval', async t => {
+  const { state, review, writes, prompts, user } = await fixture(t);
+  state.released = true;
+  state.afterPrompt = () => { state.released = false; };
+  await assert.rejects(submitAction(await review(entry, 'mainnet')), /locked/);
+  assert.equal(writes.length, 0);
+  state.released = true;
+  state.afterPrompt = null;
+  const approved = await review(entry, 'mainnet');
+  await submitAction(approved);
+  await assert.rejects(submitAction(approved));
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].url, 'https://api.hyperliquid.xyz/exchange');
+  assert.equal(writes[0].record.pending, true);
+  assert.equal(prompts.at(-1).typed.message.source, 'a');
+  assert.equal(prompts.at(-1).typed.message.connectionId, createL1ActionHash(writes[0].body));
+  assert.equal(lastAction('mainnet', user).pending, false);
+  assert.equal(lastAction('testnet', user), null);
 });
 
 test('changed sessions, late approvals, unverified signatures, storage failure and new exposure cannot submit', async t => {

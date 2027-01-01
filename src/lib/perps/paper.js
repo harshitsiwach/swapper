@@ -1,5 +1,5 @@
 import { scale } from '../market.js';
-import { ceil, decimal, ensure, leverages, positive, priceLabel, recent, signedUSD, units, usd, validCoin } from './market.js';
+import { ceil, decimal, ensure, feeRate, positive, priceLabel, recent, signedUSD, units, usd, validCoin, xyzCoin } from './market.js';
 
 export const paperKey = 'swapper-perps-paper-v1';
 export const newBook = (cash = '10000') => ({ cash, positions: [], log: [] });
@@ -13,7 +13,8 @@ export function restoreBook(book) {
     new Set(book.positions.map(p => p.coin)).size === book.positions.length &&
     Array.isArray(book.log) && book.log.length <= 80);
   for (const p of book.positions) {
-    ensure(validCoin(p.coin) && ['long', 'short'].includes(p.side) && leverages.includes(p.leverage) &&
+    ensure((validCoin(p.coin) || xyzCoin(p.coin)) && ['long', 'short'].includes(p.side) &&
+      Number.isInteger(p.leverage) && p.leverage > 0 &&
       Number.isInteger(p.max) && p.max >= p.leverage && p.max <= 100 &&
       timestamp(p.opened) && timestamp(p.last) && p.last >= p.opened &&
       positive(p.size) && positive(p.entry) && positive(p.margin) && collateral(p) > 0n && units(p.fees) >= 0n);
@@ -71,7 +72,7 @@ export function settle(book, rows, now, includeFunding = true) {
         next = journal(next, row.checked, `${p.coin} funding skipped across a gap. No prices were backfilled.`);
       }
     }
-    const updated = { ...p, funding: decimal(funding), last: row.checked };
+    const updated = { ...p, funding: decimal(funding), last: row.checked, max: Math.max(p.leverage, row.max) };
     const remaining = collateral(updated) + pnl(updated, row.mark);
     const maintenance = ceil(units(p.size) * row.mark, 2n * BigInt(row.max) * scale);
     if (remaining <= maintenance || collateral(updated) <= 0n) {
@@ -86,7 +87,7 @@ export function settle(book, rows, now, includeFunding = true) {
 
 export function fillPaper(book, quote, now, installment = false) {
   const { coin, side, size, price, margin, fee, leverage, max, closing } = quote;
-  ensure(quote.network === 'mainnet' && recent(quote.time, now) && quote.expires > now,
+  ensure(quote.network === 'mainnet' && quote.rate === feeRate && recent(quote.time, now) && quote.expires > now,
     'Paper price expired. Review again with fresh prices.');
   const current = book.positions.find(p => p.coin === coin);
   if (closing) {

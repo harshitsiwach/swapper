@@ -3,6 +3,7 @@ import { briefFocus, explanation, exposure, focusLesson, nextMorning, reminderKe
 import { clock, metric, price, pulse, summary } from '../../lib/market.js';
 import { withTimeout } from '../../lib/payment.js';
 import { defaultBoard } from '../../lib/swappy.js';
+import { LiveMode } from '../../lib/tradingMode.js';
 import { Intel } from './Boards.jsx';
 import { LoadState, MarketIcon, useFeed } from './Controls.jsx';
 
@@ -99,6 +100,7 @@ function Lesson({ rows, count }) {
 }
 
 export function Brief({ favorites, guided, go, portfolio, personal, now, online }) {
+  const live = React.useContext(LiveMode);
   const { data, busy, retry } = useFeed(favorites.join(), () => pulse(favorites, 'day'), 60000);
   const available = data?.checked && now - data.checked < 90000 ? data.rows : [];
   if (!online) return <section className="sw-block">
@@ -131,10 +133,11 @@ export function Brief({ favorites, guided, go, portfolio, personal, now, online 
       </>}
       <div className="sw-actions">
         <button className="sw-primary" onClick={() => go({ page: 'boards', board: { ...defaultBoard, symbols: favorites } })}>Explore charts</button>
+        <button onClick={() => go({ page: 'feed' })}>News &amp; public trades</button>
         <button onClick={() => go({ page: 'memory' })}>Personalize</button>
       </div>
     </section>
-    {!!available.length && <Positions rows={available} portfolio={portfolio} />}
+    {live && !!available.length && <Positions rows={available} portfolio={portfolio} />}
     <Intel section="news" picks={favorites} />
     <Intel section="sentiment" picks={favorites} />
     <Reminder />

@@ -1,10 +1,12 @@
 import { createServer } from 'node:http';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import sirv from 'sirv';
+import { invites } from './invites.js';
 import { marketNews } from './market-news.js';
 import { mintCheck } from './mint-check.js';
+import { requestBody } from './request-body.js';
 import { isValidAmountString } from './src/lib/amount.js';
-import { launchPaths } from './src/lib/routes.js';
+import { launchPaths, siteHeaders } from './src/lib/routes.js';
 
 const dist = fileURLToPath(new URL('./dist/', import.meta.url));
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
@@ -44,15 +46,10 @@ async function relay(req, res, upstream) {
   let body;
   if (method === 'POST' && Object.hasOwn(postFields, path)) {
     if (req.headers['content-type']?.split(';')[0] !== 'application/json') return fail(415, 'Expected JSON.');
-    const chunks = [];
-    let size = 0;
-    for await (const chunk of req) {
-      size += chunk.length;
-      if (size > 4096) return fail(413, 'Request too large.');
-      chunks.push(chunk);
-    }
+    const bytes = await requestBody(req, 4096);
+    if (!bytes) return fail(413, 'Request too large.');
     try {
-      const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
+      const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
       if (!validPost(path, data)) return fail(400, 'Unexpected swap fields.');
       body = JSON.stringify(data);
     } catch { return fail(400, 'Invalid JSON.'); }
@@ -79,17 +76,29 @@ async function relay(req, res, upstream) {
 }
 
 // Use the same narrow relay in Vite, preview and the production server.
-export function apiRoutes(req, res, next, upstream = fetch) {
-  if (!/^\/(?:rift|market-news|mint-check)(?:[/?]|$)/.test(req.url)) return next();
+export function apiRoutes(req, res, next, upstream = fetch, inviteOptions) {
+  if (!/^\/(?:rift|market-news|mint-check|invites)(?:[/?]|$)/.test(req.url)) return next();
   const { origin, host } = req.headers;
   if (req.headers['sec-fetch-site'] === 'cross-site' ||
       (origin !== undefined && origin !== `https://${host}` && origin !== `http://${host}`)) {
     return res.writeHead(403, { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' })
       .end(JSON.stringify({ error: 'Use the Swapper site.' }));
   }
-  const handler = req.url.startsWith('/rift') ? relay(req, res, upstream) :
+  const handler = req.url.startsWith('/invites') ? invites(req, res, inviteOptions) :
+    req.url.startsWith('/rift') ? relay(req, res, upstream) :
     req.url.startsWith('/mint-check') ? mintCheck(req, res, upstream) : marketNews(req, res, next, upstream);
-  handler.catch(next);
+  return handler.catch(next);
+}
+
+// Vite and the isolated practice tour never expose this release check.
+export function productionRoutes(req, res, next, { upstream, inviteOptions, allowRelease = true } = {}) {
+  if (req.url !== '/perps-release') return apiRoutes(req, res, next, upstream, inviteOptions);
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end();
+  const origin = `https://${req.headers.host}`;
+  const released = allowRelease && process.env.SWAPPER_PERPS_LIVE_ORIGIN === origin;
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  return res.end(JSON.stringify({ origin: released ? origin : null }));
 }
 
 export function createSwapperServer(upstream = fetch) {
@@ -102,26 +111,16 @@ export function createSwapperServer(upstream = fetch) {
     },
   });
   return createServer((req, res) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Content-Security-Policy', "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; " +
-      "script-src 'self' https://challenges.cloudflare.com; worker-src 'self' blob:; manifest-src 'self'; form-action 'self'");
-    apiRoutes(req, res, error => {
+    for (const [key, value] of Object.entries(siteHeaders)) res.setHeader(key, value);
+    return productionRoutes(req, res, error => {
       if (error) {
         if (!res.headersSent) res.writeHead(500);
         return res.end();
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end();
-      if (req.url === '/perps-release') {
-        // Only the explicitly released HTTPS host, never Vite or a cached shell.
-        const origin = `https://${req.headers.host}`;
-        const released = process.env.SWAPPER_PERPS_LIVE_ORIGIN === origin;
-        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-        return res.end(JSON.stringify({ origin: released ? origin : null }));
-      }
       if (launchPaths.includes(req.url.split('?')[0])) req.url = '/index.html';
       assets(req, res);
-    }, upstream);
+    }, { upstream });
   });
 }
 

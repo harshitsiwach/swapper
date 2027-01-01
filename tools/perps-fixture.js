@@ -15,6 +15,7 @@ export function perpsFixture(user) {
     const context = { midPx: mark, markPx: mark, oraclePx: mark, prevDayPx: '49000', openInterest: '5',
       dayNtlVlm: '300000', funding: '0.00001' };
     switch (query.type) {
+      case 'perpCategories': return [];
       case 'metaAndAssetCtxs': return [{ universe: [old, old, old, btc], collateralToken: 0 }, [null, null, null, context]];
       case 'l2Book': return { coin: 'BTC', time, levels: [[{ px: '49999', sz: '2' }], [{ px: '50001', sz: '1' }]] };
       case 'candleSnapshot': return [1, 0].map(n => ({ s: 'BTC', i: '15m', t: time - n * 900000,

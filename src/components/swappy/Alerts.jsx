@@ -133,7 +133,7 @@ export function Alerts({ request, monitor, online }) {
       {alerts.error && <p role="alert">{alerts.error}</p>}
       {!alerts.value && <ConfirmButton label="Reset alerts" title="Reset alerts?" action="Reset"
         onConfirm={() => alerts.save(null)}>
-        Remove the unreadable alert list from this device. Your watchlist and swap history will stay.
+        Remove the unreadable alert list from this device. Your swap history will stay.
       </ConfirmButton>}
     </form>
     <section className="sw-block">

@@ -1,11 +1,11 @@
 import { baseUnitsToDecimalString, decimalToBaseUnits } from '../amount.js';
-import { money, round, scale } from '../market.js';
+import { chartWindows, money, round, scale } from '../market.js';
 
 export const networks = {
   mainnet: 'https://api.hyperliquid.xyz',
   testnet: 'https://api.hyperliquid-testnet.xyz',
 };
-export const intervals = { '1m': 60000, '15m': 900000, '1h': 3600000, '4h': 14400000, '1d': 86400000 };
+export const intervals = Object.fromEntries(Object.values(chartWindows).map(({ interval, step }) => [interval, step]));
 export const freshness = 15000;
 export const leverages = [1, 2, 3, 5];
 export const feeRate = 45n * scale / 100000n;
@@ -15,8 +15,35 @@ export const ceil = (n, d) => (n + d - 1n) / d;
 export const usd = n => (n < 0n ? '-' : '') + money(round(abs(n) * 100n, scale));
 export const signedUSD = n => (n > 0n ? '+' : '') + usd(n);
 export const validCoin = coin => typeof coin === 'string' && /^[A-Za-z0-9]{1,16}$/.test(coin);
+export const xyzCoin = coin => typeof coin === 'string' && /^xyz:[A-Za-z0-9]{1,16}$/.test(coin);
 export const recent = (time, now, ttl = freshness) =>
   Number.isSafeInteger(time) && time <= now + 1500 && now - time < ttl;
+
+export const marketClasses = ['All', 'Crypto', 'Stocks', 'FX', 'Memes', 'Pre-IPO', 'Indices', 'Commodities'];
+const categoryNames = new Map([
+  ['stock', 'Stocks'], ['stocks', 'Stocks'], ['indices', 'Indices'], ['preipo', 'Pre-IPO'],
+  ['commodities', 'Commodities'], ['fx', 'FX'], ['forex', 'FX'], ['crypto', 'Crypto'],
+]);
+// A discovery filter on listed contracts only. A Solana ticker cannot identify a perp.
+const memeContracts = new Set(['DOGE', 'kPEPE', 'kSHIB', 'kBONK', 'WIF', 'kFLOKI', 'BOME', 'POPCAT',
+  'TURBO', 'BRETT', 'kNEIRO', 'GOAT', 'MOODENG', 'PURR', 'PENGU', 'FARTCOIN', 'TRUMP', 'MELANIA', 'USELESS']);
+
+export function parseCategories(pairs) {
+  ensure(Array.isArray(pairs) && pairs.length <= 5000);
+  const labels = new Map();
+  for (const pair of pairs) {
+    if (!Array.isArray(pair) || pair.length !== 2 || !xyzCoin(pair[0]) || typeof pair[1] !== 'string') continue;
+    const label = categoryNames.get(pair[1].toLowerCase());
+    if (label) labels.set(pair[0], label);
+  }
+  return labels;
+}
+
+export function matchesClass(coin, category, labels) {
+  if (category === 'All') return true;
+  if (category === 'Memes') return memeContracts.has(coin);
+  return xyzCoin(coin) ? labels?.get(coin) === category : category === 'Crypto' && validCoin(coin);
+}
 
 export function ensure(valid, message = 'Incomplete Hyperliquid data. Refresh and try again.') {
   if (!valid) throw new Error(message);
@@ -58,29 +85,32 @@ export async function info(network, query) {
   return response.json();
 }
 
-// Only the validator-operated USDC perp universe. Resolve the index before
-// filtering: testnet, mainnet, spot and builder-deployed IDs are not interchangeable.
-export function parseMarkets(data, network, checked) {
+// Resolve the asset index before filtering. Builder indices are negative local
+// identifiers, never asset IDs that can be sent to the exchange.
+export function parseMarkets(data, network, checked, xyz = false) {
   const [meta, contexts] = data;
-  ensure(Object.hasOwn(networks, network) && meta?.collateralToken === 0 &&
-    Array.isArray(meta.universe) && Array.isArray(contexts) && meta.universe.length === contexts.length);
+  ensure(Object.hasOwn(networks, network) && (!xyz || network === 'mainnet') && meta?.collateralToken === 0 &&
+    Array.isArray(meta.universe) && meta.universe.length <= 2000 && Array.isArray(contexts) && meta.universe.length === contexts.length);
   const tables = new Map(meta.marginTables);
+  ensure(!meta.marginTables || tables.size === meta.marginTables.length);
   const rows = new Map();
   const names = new Set();
   meta.universe.forEach(({ name: coin, szDecimals: decimals, maxLeverage: max, marginTableId, isDelisted }, id) => {
-    if (isDelisted || !validCoin(coin)) return;
+    if ((isDelisted !== undefined && isDelisted !== false) || !(xyz ? xyzCoin(coin) : validCoin(coin))) return;
     ensure(!names.has(coin));
     names.add(coin);
     const ctx = contexts[id];
-    if (!ctx?.midPx || !Number.isInteger(decimals) || decimals < 0 || decimals > 6 ||
+    if (!ctx || !Number.isInteger(marginTableId) || !Number.isInteger(decimals) || decimals < 0 || decimals > 6 ||
         !Number.isInteger(max) || max < 1 || max > 100) return;
-    const tiers = tables.get(marginTableId)?.marginTiers;
-    if (tiers && (tiers[0]?.maxLeverage !== max || units(tiers[0].lowerBound) !== 0n)) return;
-    if (!tiers && marginTableId !== max) return;
     try {
+      positive(ctx.midPx);
+      const tiers = tables.get(marginTableId)?.marginTiers;
+      if (tables.has(marginTableId)) {
+        if (!Array.isArray(tiers) || tiers[0]?.maxLeverage !== max || units(tiers[0].lowerBound) !== 0n) return;
+      } else if (marginTableId !== max) return;
       const row = {
-        network, checked, coin, id, decimals, max,
-        nextTier: tiers?.[1] ? positive(tiers[1].lowerBound) : null,
+        network, checked, coin, id: xyz ? -id - 1 : id, decimals, max,
+        nextTier: tiers?.length > 1 ? positive(tiers[1].lowerBound) : null,
         mark: positive(ctx.markPx), oracle: positive(ctx.oraclePx), previous: positive(ctx.prevDayPx),
         funding: units(ctx.funding), interest: units(ctx.openInterest), volume: units(ctx.dayNtlVlm),
       };
@@ -92,7 +122,8 @@ export function parseMarkets(data, network, checked) {
 }
 
 export function parseBook(data, coin, network, now) {
-  ensure(data?.coin === coin && recent(data.time, now) && data.levels?.length === 2,
+  // Unlike the UI's periodic clock, the receipt time cannot lag a valid book.
+  ensure(data?.coin === coin && data.time <= now && recent(data.time, now) && data.levels?.length === 2,
     'The order book is stale or unavailable. Check your clock and retry.');
   const [bids, asks] = data.levels.map((side, i) => {
     ensure(Array.isArray(side) && side.length && side.length <= 20);
@@ -104,21 +135,28 @@ export function parseBook(data, coin, network, now) {
   return { coin, network, time: data.time, bids, asks };
 }
 
-export async function loadMarkets(network) {
+export async function loadMarkets(network, paper = false) {
+  ensure(!paper || network === 'mainnet');
   const checked = Date.now();
-  const rows = parseMarkets(await info(network, { type: 'metaAndAssetCtxs' }), network, checked);
+  const native = info(network, { type: 'metaAndAssetCtxs' }).then(data => parseMarkets(data, network, checked));
+  if (!paper) return { rows: await native, checked };
+  const builder = info(network, { type: 'metaAndAssetCtxs', dex: 'xyz' })
+    .then(data => parseMarkets(data, network, checked, true));
+  const [core, xyz] = await Promise.all([native.catch(() => []), builder.catch(() => [])]);
+  const rows = new Map([...core, ...xyz]);
+  ensure(rows.size);
   return { rows, checked };
 }
 
-export async function loadBook(network, coin) {
+export async function loadBook(network, coin, paper = false) {
   const checked = Date.now();
-  ensure(validCoin(coin));
+  ensure(validCoin(coin) || (paper && network === 'mainnet' && xyzCoin(coin)));
   const book = parseBook(await info(network, { type: 'l2Book', coin }), coin, network, Date.now());
   return { ...book, checked };
 }
 
 export async function loadCandles(network, coin, interval, count = 72) {
-  ensure(validCoin(coin) && Object.hasOwn(intervals, interval));
+  ensure((validCoin(coin) || (network === 'mainnet' && xyzCoin(coin))) && Object.hasOwn(intervals, interval));
   const checked = Date.now(), step = intervals[interval];
   const req = { coin, interval, startTime: checked - step * count, endTime: checked };
   const rows = await info(network, { type: 'candleSnapshot', req });
@@ -153,18 +191,20 @@ export function limitPrice({ mark, decimals }, buy) {
   return (buy ? bound / tick : ceil(bound, tick)) * tick;
 }
 
-export function ticket(market, book, { side, budget, leverage, closeSize, rate = feeRate }, now) {
+export function ticket(market, book, { side, budget, leverage, closeSize, rate = feeRate }, now, paper = false) {
   checkedBook(market, book, now);
   const { coin, decimals, mark, max, network } = market;
-  ensure(['long', 'short'].includes(side) && Number.isInteger(leverage) && leverage > 0 && leverage <= max);
   const closing = closeSize !== undefined;
+  ensure((validCoin(coin) || (paper && xyzCoin(coin))) && (!paper || (network === 'mainnet' && rate === feeRate)));
+  ensure(['long', 'short'].includes(side) && Number.isInteger(leverage) && leverage > 0 && leverage <= 100 &&
+    (leverage <= max || (paper && closing)), 'Check the current leverage limit.');
   const buy = (side === 'long') !== closing;
   const limit = limitPrice(market, buy);
   const lot = scale / 10n ** BigInt(decimals);
   const lev = BigInt(leverage);
   let size = closeSize;
   if (!closing) {
-    ensure(leverages.includes(leverage), 'Choose a supported leverage.');
+    ensure(paper || leverages.includes(leverage), 'Choose a supported leverage.');
     ensure(typeof budget === 'string' && /^\d{1,4}(?:\.\d{1,2})?$/.test(budget) &&
       units(budget) >= 10n * scale && units(budget) <= 1000n * scale, 'Use $10 to $1,000 of margin, up to two decimals.');
     // Reserve enough for a buy at the limit. A short can get price improvement

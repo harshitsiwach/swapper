@@ -4,7 +4,8 @@ import { addressFromCode } from './addresses.js';
 import { alertList, checkAlerts, targetRule, watchlist } from './alerts.js';
 import { getAssetById, searchAssets } from './assets.js';
 import { scale } from './market.js';
-import { portfolioSnapshot } from './portfolio.js';
+import { realizedDay } from './perps/account.js';
+import { mainnetSnapshot, paperSnapshot, portfolioSnapshot } from './portfolio.js';
 import { contacts, favoriteIds, savedPairs } from './shortcuts.js';
 import { interpret } from './swappy.js';
 
@@ -72,6 +73,37 @@ test('gas thresholds are inclusive, in network units, and only Solana accepts ze
     { chain: 'bitcoin', target: '1.5' }, { chain: 'hyperliquid' }]) {
     assert.throws(() => targetRule({ ...gas, ...patch }));
   }
+});
+
+test('paper equity reconciles with fees, funding and open P&L without freshening a stale or testnet mark', () => {
+  const now = 1800000000000;
+  const p = { coin: 'BTC', entry: '100', margin: '100', funding: '-0.05', fees: '0.10', size: '2', side: 'short' };
+  const book = { cash: '9899.90', positions: [p] };
+  const row = { checked: now, mark: 95n * scale, network: 'mainnet' };
+  const marks = new Map([[p.coin, row]]);
+  const view = paperSnapshot(book, marks, now);
+  assert.equal(view.realized, -15n);
+  assert.equal(view.unrealized, 1000n);
+  assert.equal(view.total, 1000000n + view.realized + view.unrealized);
+  assert.equal(paperSnapshot(book, marks, now + 15000).total, null);
+  assert.equal(paperSnapshot(book, marks, now - 1).total, null);
+  row.network = 'testnet';
+  assert.equal(paperSnapshot(book, marks, now).unrealized, null);
+  assert.equal(paperSnapshot(book, marks, now).positions[0].cents, null);
+});
+
+test('live performance nets actual cash flows, rejects incomplete history and never displays test funds', () => {
+  const time = 1800000000000;
+  const fill = { time, coin: 'ETH', closedPnl: '12', feeToken: 'USDC', fee: '0.75' };
+  const funding = [{ time, delta: { coin: 'BTC', type: 'funding', usdc: '-0.5' } }];
+  const realized = realizedDay([fill], funding, time);
+  const account = { time, checked: time, network: 'mainnet', positions: [{ pnl: -scale }], equity: 60n * scale, realized };
+  assert.deepEqual(mainnetSnapshot(account, time), { equity: 6000n, realized: 1075n, unrealized: -100n });
+  assert.equal(mainnetSnapshot({ ...account, network: 'testnet' }, time), null);
+  assert.equal(mainnetSnapshot(account, time + 15000), null);
+  assert.equal(realizedDay(Array(500).fill(fill), [], time), null);
+  assert.equal(realizedDay([{ ...fill, coin: '@123' }], [], time), null);
+  assert.equal(realizedDay([fill], funding, time - 1), null);
 });
 
 test('portfolio totals use exact units, round only the total and do not value incomplete holdings at zero', () => {

@@ -1,3 +1,4 @@
+import { LiveMode, stillLive } from '../lib/tradingMode.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, useIsPresent, useReducedMotion } from 'framer-motion';
 import { QRCodeSVG } from 'qrcode.react';
@@ -10,6 +11,7 @@ import { chooseExternal, confirmUnsent, markExternalSent, matchesPayment, paymen
 import { allowEvmDeposit, hasEvmAccess, prepareEvmDeposit } from '../lib/wallets/evm.js';
 import { TokenBadge } from './Icon.jsx';
 import { SwapReceipt } from './SwapReceipt.jsx';
+import { OrderRoute } from './TradeRoute.jsx';
 import { TransactionLine } from './TransactionLine.jsx';
 
 function CopyButton({ value, label = 'Copy' }) {
@@ -120,10 +122,12 @@ export function DepositPanel({
   const differentTx = submittedTx && submittedTx !== depositTx;
   const payoutAsset = order.status === 'refunded' ? fromAsset : toAsset;
   const pending = marker === 'pending' || marker === 'external-pending';
+  const live = React.useContext(LiveMode);
   const blocked = !online ? 'Offline. This is the last saved status. Do not pay until Rift can check this order.' :
     marker && !pending && marker !== 'external' && !submittedTx && !order.depositTx ?
     'Cannot read payment history. Check browser storage before sending.' :
-    paymentBlock({ ...order, submittedTx, paymentPending: pending || order.paymentPending }, now);
+    paymentBlock({ ...order, submittedTx, paymentPending: pending || order.paymentPending }, now) ??
+    (live ? null : 'Paper mode. Tracking only. Switch to Live in Profile > Settings to review a deposit.');
   const eligible = present && !blocked && !connecting && !externalOnly && !hideBalances && !!account && !wrongNetwork;
   const access = eligible && needsAccess && permission?.wallet === wallet && matchesPayment(order, permission, now) &&
     hasEvmAccess(permission.access, account, chainId, order) ? permission.access : undefined;
@@ -166,7 +170,7 @@ export function DepositPanel({
 
   async function checkOrder(signal) {
     const current = await withTimeout(onPollNow(order.orderId), 20000);
-    if (signal?.aborted || document.hidden || !online || navigator.onLine === false || !verifyHistory() ||
+    if (signal?.aborted || !stillLive() || document.hidden || !online || navigator.onLine === false || !verifyHistory() ||
         !current || paymentBlock(current, Date.now())) {
       throw new Error('Cannot verify an unpaid order. Check the status before continuing.');
     }
@@ -176,7 +180,7 @@ export function DepositPanel({
   function currentInvoice(revision) {
     // Provider events invalidate synchronously, even if the wallet switches
     // back before React renders or a pending account read resolves.
-    return revision === walletRevision.current && navigator.onLine !== false &&
+    return stillLive() && revision === walletRevision.current && navigator.onLine !== false &&
       latest.current.wallet === wallet && verifyHistory() ? latest.current.order : null;
   }
 
@@ -273,6 +277,7 @@ export function DepositPanel({
         <SwapReceipt receipt={publicReceipt(order)} />
       </>}
 
+      <OrderRoute order={order} />
       <details className="order-record">
         <summary>Order ID &amp; recipients</summary>
         <p>Created {new Date(order.createdAt).toLocaleString()}</p>
@@ -427,7 +432,7 @@ export function DepositPanel({
             </>}
             <button type="button" className="btn-brutal btn-cyan" disabled={busy}
               onClick={() => run('Checking the order...', () => onPollNow(order.orderId))}>Poll now</button>
-            {pending && !busy && !order.trackingOnly && !order.depositTx && !submittedTx &&
+            {live && pending && !busy && !order.trackingOnly && !order.depositTx && !submittedTx &&
               order.status === 'awaiting_deposit' &&
               <UnsentCheck key={marker} onConfirm={() => run('Verifying unpaid order...', signal =>
                 confirmUnsent(order, marker, () => checkOrder(signal)))} />}

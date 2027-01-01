@@ -48,7 +48,7 @@ export function Help({ tools, limits, clarify, fill, go, edit }) {
     <button type="button" onClick={() => go({ page: 'help', tools: true })}>What can Swappy do?</button>
     <details open>
       <summary>Where is my swap?</summary>
-      <p>Open <a href="#activity">Activity</a> for the last saved status. Return there to resume checks.
+      <p>Open Profile &gt; <a href="#activity">Activity</a> for the last saved status. Return there to resume checks.
         If the order is missing, choose Recover a swap and enter the order ID or deposit transaction.
         Check the full recipient and date before tracking it.</p>
     </details>
@@ -81,6 +81,13 @@ export function Help({ tools, limits, clarify, fill, go, edit }) {
       <p>Never pay an expired order or top up a problem order. A refund is in the sending asset.
         For a frozen, underfunded or missing transfer, contact support through <a href="https://www.rift.trade"
           rel="noreferrer" target="_blank">rift.trade</a>. Share your order ID only with trusted support.</p>
+    </details>
+    <details>
+      <summary>Did my prediction move money?</summary>
+      <p>No. In <a href="#predictions">Predictions</a>, My picks records paper trades on this device.
+        Check result waits for Polymarket to confirm the winning outcome.
+        Open on Polymarket checks your region using your IP address. Only Polymarket can place a real order
+        after you review it there.</p>
     </details>
     <details>
       <summary>Using the installed app offline</summary>

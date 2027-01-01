@@ -27,7 +27,7 @@ export function FirstVisit({ children }) {
   }} />;
 }
 
-export function ReplayIntro({ disabled }) {
+export function ReplayIntro({ disabled, children }) {
   const [open, setOpen] = useState(false);
   const dialog = useRef(null);
   const trigger = useRef(null);
@@ -42,7 +42,7 @@ export function ReplayIntro({ disabled }) {
   }, [open]);
   return <>
     <button type="button" className="replay-intro" ref={trigger} aria-haspopup="dialog" disabled={disabled}
-      onClick={() => setOpen(true)}>Replay intro</button>
+      onClick={() => setOpen(true)}>{children}Replay intro</button>
     {open && <dialog ref={dialog} className="intro-dialog" aria-label="Swap tutorial"
       onCancel={() => setOpen(false)}>
       <SwapGuide replay finish={() => setOpen(false)} />
@@ -100,7 +100,7 @@ const titles = ['Try a quote', 'Check the network', 'Send only once'];
 const tips = [
   ['Review the order', 'Check the route, fees and recipient. Creating an order gives you a deposit address. It does not move funds.'],
   ['Approve in your wallet', 'Check the token, network, amount and deposit address before you send. Deposits are irreversible.'],
-  ['Track it in Activity', 'If a transfer is pending, check your wallet and order status. Never pay twice.'],
+  ['Track it in Activity', 'Open Profile > Activity for your order status. Check your wallet before retrying. Never pay twice.'],
 ];
 
 function SampleQuote({ sample, choose }) {

@@ -1,31 +1,37 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { baseUnitsToDecimalString } from '../../lib/amount.js';
+import { haptic } from '../../lib/haptics.js';
 import { maxSaved, rateError, shortMint } from '../../lib/radar.js';
-import { paperEntry, paperExit } from '../../lib/radarPaper.js';
+import { canSell, paperEntry, paperExit } from '../../lib/radarPaper.js';
+import { stillLive } from '../../lib/tradingMode.js';
+import { PaperSlide } from '../TradeControls.jsx';
 import { ConfirmButton } from './Controls.jsx';
 
 const time = value => new Date(value).toLocaleTimeString();
 
-export function TrackEntry({ paper, row, preview }) {
+export function TrackEntry({ paper, row, preview, complete }) {
   const [error, setError] = useState('');
   if (!paper.value) return <small>Open Paper to check local storage.</small>;
   if (paper.value.some(item => item.mint === row.mint)) return <b>Tracked on paper. Open Paper to recheck this exit.</b>;
   if (paper.value.length >= maxSaved) return <small>Paper is full. Remove a position to add another.</small>;
   function record() {
-    if (document.hidden || !navigator.onLine) return;
+    if (document.hidden || !navigator.onLine || stillLive()) return;
     try {
       setError('');
-      paper.save([paperEntry(row, preview), ...paper.value]);
-    } catch (issue) { setError(issue.message); }
+      if (paper.save([paperEntry(row, preview), ...paper.value])) {
+        haptic('success');
+        complete(`Tracked on paper. ${preview.size} virtual USDC in ${row.symbol}.`);
+      } else haptic('error');
+    } catch (issue) { haptic('error'); setError(issue.message); }
   }
   return <>
     <small>Save this quantity and virtual cost on this device. No purchase or wallet.</small>
-    <button type="button" onClick={record}>Track on paper</button>
+    <PaperSlide buy confirm={record} />
     {(error || paper.error) && <p role="alert">{error || paper.error}</p>}
   </>;
 }
 
-function Position({ entry, now, remove, active }) {
+export function Position({ entry, now, remove, active, paper, complete }) {
   const [state, setState] = useState({});
   const request = useRef(null);
   useEffect(() => {
@@ -33,7 +39,7 @@ function Position({ entry, now, remove, active }) {
     return () => request.current?.abort();
   }, [active]);
   async function check() {
-    if (!active || state.busy || document.hidden) return;
+    if (!active || state.busy || document.hidden || !navigator.onLine) return;
     const controller = new AbortController();
     request.current = controller;
     setState({ busy: true });
@@ -51,6 +57,18 @@ function Position({ entry, now, remove, active }) {
   const { mint, symbol, units, decimals, size, opened } = entry;
   const { result, busy } = state;
   const tick = result && now < result.checked ? Date.now() : now;
+  function sell() {
+    if (!active || document.hidden || !navigator.onLine || stillLive()) return;
+    if (!canSell(entry, result) || !paper.value?.includes(entry)) {
+      haptic('error');
+      setState({ error: 'Position changed or estimate expired. Check again.' });
+      return;
+    }
+    if (paper.save(paper.value.filter(item => item !== entry))) {
+      haptic('success');
+      complete(`Paper sale: ${symbol} returned an estimated ${result.returned} USDC (${result.difference} USDC from entry).`);
+    } else haptic('error');
+  }
   return <section className="radar-paper" aria-label={`Paper position ${shortMint(mint)}`}>
     <div className="sw-row">
       <h3><bdi>{symbol}</bdi></h3>
@@ -60,33 +78,38 @@ function Position({ entry, now, remove, active }) {
     <code>{mint}</code>
     <div role="status">
       {!active ? 'Reconnect to check an exit.' : state.error || (busy ? 'Checking the mint and return quote...' :
-        result && (tick >= result.expires || tick < result.checked ? 'Estimate expired. Check again.' : <>
+        result && (!canSell(entry, result, tick) ? 'Estimate expired. Check again.' : <>
           <small>Estimated exit</small>
           <strong className="radar-return">{result.returned} USDC</strong>
           <b>From entry: {result.difference} USDC ({result.change})</b>
           <small>{result.routes} &middot; Checked {time(result.checked)} &middot; Expires {time(result.expires)}</small>
         </>))}
     </div>
+    {active && result && canSell(entry, result, tick) &&
+      <PaperSlide key={result.checked} buy={false} confirm={sell} />}
     <div className="sw-actions">
       <button type="button" className="radar-primary" disabled={!active || busy} aria-busy={!!busy}
         onClick={check}>Check paper exit</button>
-      <ConfirmButton label="Remove" title="Remove paper position?" action="Remove position" onConfirm={remove}>
+      {remove && <ConfirmButton label="Remove" title="Remove paper position?" action="Remove position" onConfirm={remove}>
         Remove {shortMint(mint)} from this device. This does not sell anything.
-      </ConfirmButton>
+      </ConfirmButton>}
     </div>
   </section>;
 }
 
 export function RadarPaper({ paper, active, now }) {
+  const [receipt, setReceipt] = useState('');
   return <>
-    <h3>Paper exit watch</h3>
+    <h3>Paper positions</h3>
+    {receipt && <b role="status">{receipt}</b>}
     <p>Virtual entries stay on this device. Each check sends the mint to Solana and the mint and original quantity to Jupiter. No wallet or trades.</p>
     {paper.error && <p role="alert">{paper.error}</p>}
     {!paper.value && <ConfirmButton label="Reset paper positions" title="Reset paper positions?" action="Reset"
       onConfirm={() => paper.save(null)}>Remove the unreadable paper entries on this device. Saved mints stay.</ConfirmButton>}
-    {paper.value?.length === 0 && <p>Open a token, check its round trip, then choose Track on paper.</p>}
-    {paper.value?.map(entry => <Position key={`${entry.mint}:${entry.opened}:${entry.units}:${entry.size}`} {...{ entry, now, active }}
-      remove={() => paper.save(paper.value.filter(item => item.mint !== entry.mint))} />)}
+    {paper.value?.length === 0 && <p>Open a token and choose Buy to practise a round trip.</p>}
+    {paper.value?.map(entry => <Position key={`${entry.mint}:${entry.opened}:${entry.units}:${entry.size}`}
+      {...{ entry, now, active, paper }} complete={setReceipt}
+      remove={() => { if (paper.save(paper.value.filter(item => item !== entry))) setReceipt(''); }} />)}
     <small>Jupiter Swap V2 (Ultra). Estimates exclude slippage, network fees and rent. A quote does not guarantee a sale.</small>
   </>;
 }

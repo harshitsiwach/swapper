@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getAssetById } from './assets.js';
 import { toolDirectory } from './intelligence.js';
-import { currentToken, exitPreview, radarMint, radarPercent, radarPins, radarQuery, radarRows, staleToken } from './radar.js';
-import { paperEntry, paperExit, radarPositions } from './radarPaper.js';
+import { currentToken, exitPreview, radarCandles, radarMint, radarPercent, radarPins, radarPrice, radarQuery, radarRows, staleToken } from './radar.js';
+import { canSell, paperEntry, paperExit, radarPositions } from './radarPaper.js';
 import { interpret, parseDraft } from './swappy.js';
 
 const mint = '8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR';
@@ -41,6 +41,19 @@ test('tickers never replace a case-sensitive mint, including saved-list lookups'
   for (const [tab, query] of [['saved', [other]], ['search', other]]) {
     assert.deepEqual(radarRows(tokens, tab, query, now).map(r => r.mint), [other]);
   }
+});
+
+test('only Jupiter thumbnails can load, and low token prices never look like zero or missing data', () => {
+  const safe = `https://static.datapi.jup.ag/token-icons/${'a'.repeat(64)}.webp`;
+  for (const icon of [safe, safe + '?ref=track', safe + '\n', safe.replace('ag/', 'ag.invalid/'), 'data:image/png,xx', null, [safe]]) {
+    const [token] = radarRows(JSON.stringify([{ ...row, icon }]), 'trending', '', now);
+    assert.equal(token.icon, icon === safe ? safe : null);
+  }
+  assert.equal(radarPrice(null), 'Unknown');
+  assert.equal(radarPrice(0n), '$0.00');
+  assert.equal(radarPrice(1n), '<$0.000000000001');
+  assert.equal(radarPrice(1_347_810_306n), '$0.000000001348');
+  assert.equal(radarPrice(160_000_000_000n), '$0.00000016');
 });
 
 test('unknown audits and sparse volume stay unknown, decimal references and the source clock stay precise', () => {
@@ -133,6 +146,17 @@ test('Exit Preview reverses exactly the output units, even beyond Number precisi
   assert.equal(result.change, '-3.51%');
 });
 
+test('Radar rejects stale, future, unordered and impossible candles without losing tiny price digits', () => {
+  const bar = { time: now / 1000 - 60, open: '1e-7', low: '8e-8', high: '1.8e-7', close: '0.00000016123456789', volume: 24 };
+  const parse = (patch, first = bar) => radarCandles(JSON.stringify({ candles: [first, { ...bar, time: now / 1000, ...patch }] }), '1H', now);
+  assert.equal(parse({}).candles[0].close, 161234567890n);
+  for (const patch of [{ time: bar.time }, { time: bar.time - 60 }, { time: now / 1000 + 1 }, { high: '0' },
+    { low: '1.1e-7' }, { high: '1.4e-7' }, { volume: -1 }, { close: 'unknown' }]) {
+    assert.throws(() => parse(patch));
+  }
+  assert.throws(() => parse({ time: bar.time - 60 }, { ...bar, time: bar.time - 120 }));
+});
+
 test('a paper position saves only the virtual entry and rechecks one exact return, not another buy', async () => {
   const signal = new AbortController().signal;
   const [token] = radarRows(JSON.stringify([row]), 'recent', '', now);
@@ -159,6 +183,13 @@ test('a paper position saves only the virtual entry and rechecks one exact retur
   assert.equal(result.returned, '26.000001');
   assert.equal(result.difference, '+1.000001');
   assert.equal(result.expires, later + 20000);
+  assert.ok(canSell(position, result, later));
+  assert.ok(!canSell(position, result, result.expires));
+  assert.ok(!canSell(position, result, later - 1));
+  for (const patch of [{ mint: other }, { size: '10' }, { units: '9007199254740992' }, { opened: now + 1 },
+    { program: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA' }, { decimals: 9 }]) {
+    assert.ok(!canSell({ ...position, ...patch }, result, later));
+  }
   for (const patch of [{ mint: other }, { flagged: true }, { updated: now }, { decimals: 9 }, { program: 'unknown' }]) {
     await assert.rejects(testExit(patch));
   }

@@ -44,9 +44,10 @@ in memory with no Vite environment files, wallet SDKs, Rift client, order
 pages, perps module or service worker. The server accepts GET only, with
 only the existing bounded news and mint-check relays. Market sources still
 receive normal network metadata and public queries, including searches
-and saved mints when opening Saved. Exit Preview requests two read-only
-Jupiter quotes only if selected. **Track on paper** stores the virtual
-entry locally. **Check paper exit** rechecks the mint with Jupiter and
+and saved mints when opening Saved. Opening a token requests its Jupiter
+chart. **Buy > Check round trip** requests two read-only Jupiter quotes.
+**Slide to buy** stores the virtual entry locally. **Check paper exit**
+rechecks the mint with Jupiter and
 Solana and sends the original quantity to Jupiter for one return quote.
 A quote cannot guarantee a sale. External citations and Explorer open
 other sites. Beta storage uses its own origin

@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
+import { stillLive } from '../../lib/tradingMode.js';
 import { useFeed } from '../../lib/useFeed.js';
 import { privyAppId } from '../../lib/wallets/privy.js';
 import { decimal, fundingLabel, priceLabel, recent, signedUSD, usd } from '../../lib/perps/market.js';
@@ -94,7 +95,7 @@ function WalletDesk({ network, coin, row, book, online, foreground, now, wallet,
 
   function prepare(kind) {
     const revision = walletRevision.current, visit = session.current;
-    const valid = () => revision === walletRevision.current && session.current === visit;
+    const valid = () => stillLive() && revision === walletRevision.current && session.current === visit;
     run('Checking current margin, depth and risk...', async () => {
       const prepared = await prepareAction(network, wallet, coin, { ...input, kind }, valid);
       if (valid()) setReview(prepared);
@@ -193,7 +194,7 @@ export default function Exchange(props) {
     <h2>{release.busy ? 'Checking availability...' : 'Live trading locked'}</h2>
     <p>Real-money orders are off on this site. You can practice on mainnet prices or review a testnet order with Privy.</p>
     <button className="pp-primary" onClick={() => switchMode('testnet')}>Try testnet</button>
-    <button onClick={() => switchMode('paper')}>Back to paper</button>
+    <a href="https://app.hyperliquid.xyz/trade" target="_blank" rel="noopener noreferrer">Open Hyperliquid mainnet &#8599;</a>
   </aside>;
   return <aside className={`pp-box pp-ticket pp-wallet${live ? ' pp-real' : ''}`} aria-label="Wallet trading">
     <div className="pp-row">

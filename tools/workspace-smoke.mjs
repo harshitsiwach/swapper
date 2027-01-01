@@ -34,6 +34,12 @@ export async function workspace(browser, origin) {
       window.fetch = async (input, options) => {
         const url = new URL(input.url ?? input, location.href);
         if (url.origin === location.origin) return local(input, options);
+        if (url.href === 'https://api.hyperliquid.xyz/info') {
+          const body = JSON.parse(options.body);
+          if (body.type !== 'recentTrades' || Object.keys(body).length !== 2) throw new Error('Unexpected account read');
+          return Response.json([{ coin: body.coin, time: Date.now() - 2000, tid: 42, side: 'A',
+            px: '100.50', sz: '1.25', users: ['buyer-address', 'seller-address'], hash: 'transaction-id' }]);
+        }
         if (url.hostname === 'api.coinbase.com') {
           if (url.pathname.endsWith('/exchange-rates')) {
             window.priceReads++;
@@ -115,13 +121,28 @@ export async function workspace(browser, origin) {
     assert.deepEqual(await page.evaluate(() => window.walletReads), [], 'Do not inspect installed wallets before selection');
     const amount = page.locator('#swap-amount');
     await amount.fill('0.37');
+    await button('Profile').press('Enter');
+    const profile = page.getByRole('dialog', { name: 'Profile' });
+    const awards = profile.locator('summary').filter({ hasText: 'Awards' });
+    await awards.click();
+    await profile.getByRole('region', { name: 'Achievements' }).waitFor();
+    await fit('Profile');
+    await awards.click();
+    await profile.getByRole('link', { name: 'Help & support' }).waitFor();
     await button('Replay intro').click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Try a practice swap' }).click();
+    await button('Try a practice swap').click();
     await button('0.01 ETH').click();
     await page.keyboard.press('Escape');
-    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    await button('Replay intro').waitFor();
     assert.equal(await amount.inputValue(), '0.37');
     assert.ok(await button('Replay intro').evaluate(el => el === document.activeElement));
+    await profile.getByRole('link', { name: 'Gas tracker' }).click();
+    await page.getByText('Ethereum = 1 gwei').waitFor();
+    assert.equal(await button('Network fees').getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await page.evaluate(() => window.walletReads), []);
+    const gasReads = await page.evaluate(() => window.rpcReads);
+    await tab('Swap');
+    assert.equal(await amount.inputValue(), '0.37');
     await button('Save pair').click();
     await button('Flip swap direction').click();
     await page.getByRole('button', { name: /^Pairs/ }).click();
@@ -131,6 +152,18 @@ export async function workspace(browser, origin) {
     const connect = page.getByRole('link', { name: 'Connect a wallet', exact: true });
     const chooser = page.getByRole('dialog', { name: 'Wallets' });
     await tab('Portfolio');
+    await page.getByText('Paper / Virtual').waitFor();
+    assert.equal(await page.locator('.pf-total').innerText(), '$10,000.00');
+    assert.equal(await page.getByText('Watchlist', { exact: true }).count(), 0);
+    assert.equal(await button('Check balances').count(), 0);
+    await fit('Paper portfolio');
+    await button('Profile').click();
+    await page.getByText('Settings', { exact: true }).click();
+    await button('Live').click();
+    await button('Enable Live trading').click();
+    await button('Close Profile').click();
+    await page.getByText('Live / Real funds').waitFor();
+    assert.equal(await page.locator('.pf-total').innerText(), '--');
     await connect.waitFor();
     assert.deepEqual(await page.evaluate(() => window.walletReads), []);
     await connect.click();
@@ -142,9 +175,10 @@ export async function workspace(browser, origin) {
     await page.goBack();
     await connect.click();
     await button('Browser wallet').click();
-    await button('Show balances').waitFor();
     assert.equal(new URL(page.url()).hash, '#swap');
-    assert.deepEqual(await page.evaluate(() => window.rpcReads), [], 'Connecting is not permission to query an RPC');
+    await button('Profile').click();
+    await button('Show balances').waitFor();
+    assert.deepEqual(await page.evaluate(() => window.rpcReads), gasReads, 'Connecting is not permission to query an RPC');
     await button('Show balances').click();
     await button('MAX').waitFor();
     assert.ok(await page.evaluate(() => window.rpcReads.includes('eth_getBalance')));
@@ -152,18 +186,18 @@ export async function workspace(browser, origin) {
     const before = swaps.length;
     await tab('Portfolio');
     await button('Check balances').click();
-    await page.getByText(/Supported holdings:|Total unavailable/).waitFor();
-    assert.match(await page.locator('.sw-result').innerText(), /Supported holdings: \$2,002\.50/);
+    await page.locator('.pf-total').filter({ hasText: '$2,002.50' }).waitFor();
+    assert.equal(await page.getByText('Watchlist', { exact: true }).count(), 0);
+    assert.equal(await page.locator('.pf-key').innerText().then(s => /Ethereum/.test(s)), true);
     await fit('Portfolio');
     await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
     await button('Check balances').waitFor();
     await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
-    await button('Edit watchlist').click();
-    await button('USDC').click();
-    await button('Save watchlist').click();
-    assert.deepEqual(await storage('watchlist'), ['BTC', 'ETH', 'SOL', 'USDC']);
+    assert.equal(await page.locator('.pf-total').innerText(), '--');
+    await button('Check balances').click();
+    await page.locator('.pf-total').filter({ hasText: '$2,002.50' }).waitFor();
+    assert.equal(await storage('watchlist'), null);
     assert.equal(await storage('preferences'), null);
-    await page.locator('.sw-ticker').filter({ hasText: 'ETH' }).click();
     await button('Set ETH alert').click();
     await page.getByText('1 ETH = $2,000.00').waitFor();
     await page.getByLabel('Target (USD)').fill('2000');
@@ -184,6 +218,10 @@ export async function workspace(browser, origin) {
       ['eth_accounts', 'eth_chainId', 'eth_requestAccounts']);
     await page.reload();
     await button('Mark as read').click();
+    await button('Profile').click();
+    await page.getByText('Settings', { exact: true }).click();
+    await button('Paper').click();
+    await button('Close Profile').click();
     assert.ok((await storage('alerts')).every(rule => rule.hit && rule.read));
     for (const [path, title] of [['/markets', 'Market Pulse'], ['/#lab', 'Strategy Lab'], ['/#strategies', 'Strategy Market'], ['/#research', 'Deep research'],
       ['/#help', 'Swap help'], ['/#practice', 'What if SOL moves?'], ['/#portfolio', 'My portfolio']]) {
@@ -191,8 +229,28 @@ export async function workspace(browser, origin) {
       await page.getByRole('heading', { name: title, exact: true }).waitFor();
       await fit(path);
     }
-    await page.locator('.sw-ticker').filter({ hasText: 'USDC' }).waitFor();
+    await page.locator('.pf-holding').filter({ hasText: 'USDC' }).waitFor();
+    assert.equal(await page.locator('.pf-total').innerText(), '$10,000.00', 'Paper mode persists without wallet balances');
+    assert.deepEqual(await page.evaluate(() => window.walletReads), [], 'Cold Paper Portfolio must not restore an external wallet');
+    await button('Profile').click();
+    await page.getByRole('link', { name: 'Market feed', exact: true }).click();
+    await page.getByText('1.25 BTC', { exact: true }).waitFor();
+    await page.getByRole('link', { name: /Test update/ }).waitFor();
+    await fit('Market feed');
+    assert.ok(await button('Trades').evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight <= 48));
+    await button('Trades').click();
+    await button('SOL').click();
+    await page.getByText('1.25 SOL', { exact: true }).waitFor();
+    const tape = await page.locator('.market-tape').innerText();
+    assert.match(tape, /Sell[\s\S]*\$125\.63/);
+    assert.doesNotMatch(tape, /buyer-address|seller-address|transaction-id|1.25 BTC/);
+    await button('News').click();
+    assert.equal(await page.locator('.market-tape').count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.walletReads), []);
     await context.setOffline(true);
+    assert.ok((await page.goto(origin + '/feed'))?.fromServiceWorker());
+    await page.getByText(/Reconnect and keep the feed open/).waitFor();
+    assert.equal(await page.locator('.market-tape').count(), 0);
     const home = await page.goto(origin);
     assert.ok(home?.fromServiceWorker());
     await page.locator('#swap-amount').waitFor();
@@ -255,9 +313,9 @@ export async function workspace(browser, origin) {
     assert.deepEqual(await page.evaluate(() => window.walletReads), []);
     assert.equal(await storage('paper'), null);
     for (const [path, title] of [['/brief', 'Your daily brief'], ['/#swappy', 'Your daily brief'],
-      ['/perps', 'Perps'], ['/autopilot/', 'Swappy Autopilot'],
+      ['/perps', 'Perps'], ['/meme-perps/', 'Meme perps'], ['/autopilot/', 'Swappy Autopilot'],
       ['/boards', 'Market Pulse'], ['/#markets', 'Market Pulse'], ['/meme-radar', 'Meme Radar'], ['/explain', 'Inside your quote'],
-      ['/memory', 'Swappy Memory'], ['/alerts', 'Alerts'], ['/research', 'Deep research'],
+      ['/memory', 'Swappy Memory'], ['/alerts', 'Alerts'], ['/gas', 'Alerts'], ['/research', 'Deep research'],
       ['/help', 'Swap help'], ['/practice/', 'What if SOL moves?'], ['/lab', 'Strategy Lab'], ['/portfolio', 'My portfolio']]) {
       const response = await page.goto(origin + path);
       assert.ok(response?.fromServiceWorker(), `${path} must launch offline`);
@@ -274,12 +332,17 @@ export async function workspace(browser, origin) {
         await expectAboveDock(page.locator('.sw-composer form'));
         assert.deepEqual(await page.evaluate(() => window.walletReads), []);
       }
-      if (path === '/perps') {
-        await page.locator('.pp-pair .pp-coin > span').evaluate(async el => {
+      if (path === '/perps' || path === '/meme-perps/') {
+        await page.locator('.pp-offline .pp-coin > span').first().evaluate(async el => {
           const image = new Image();
           image.src = getComputedStyle(el).backgroundImage.match(/url\(["']?([^"')]+)/)[1];
           await image.decode();
         });
+        assert.equal(await page.locator('button.pp-market-row, .trade-sides').count(), 0);
+        if (path === '/meme-perps/') {
+          assert.equal(await button('Memes').getAttribute('aria-pressed'), 'true');
+          assert.equal(await button('Live').count(), 0);
+        }
       }
     }
     const walletPage = await page.goto(origin + '/wallets/');

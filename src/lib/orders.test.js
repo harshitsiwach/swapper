@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compareRoutes, priceDifference } from './comparison.js';
 import { scale } from './market.js';
-import { matchesQuote, matchesReview, matchesOrder, paymentBlock, recoveryReference, recoveredOrders, validOrder } from './orders.js';
+import { matchesQuote, matchesReview, matchesOrder, paymentBlock, quotedRoute, recoveryReference, recoveredOrders, validOrder } from './orders.js';
 import { openOrderHistory } from './store.js';
 import { createOrder, createQuote } from './rift.js';
 
@@ -172,6 +172,26 @@ test('an unreadable ledger or a duplicate local, Rift or quote ID never becomes 
   const history = openOrderHistory({ getItem: () => JSON.stringify([first, second]) });
   assert.equal(history.orders.length, 2);
   assert.ok(history.orders.every(row => row.checkFailed && paymentBlock(row, now)));
+});
+
+test('the selected quote path survives restart but never grants permission to pay', () => {
+  const route = quotedRoute(quote.route, swap.from, swap.to);
+  assert.deepEqual(route, [
+    { type: 'venue', venue: 'across', from: swap.from, to: 'base.eth' },
+    { type: 'venue', venue: 'kyberswap', from: 'base.eth', to: swap.to },
+    { type: 'delivery' },
+  ]);
+  const entry = { ...saved, localId: 'new', estimatedOut: '101', trackingOnly: false, quotedRoute: route };
+  const reopen = patch => openOrderHistory({ getItem: () => JSON.stringify([{ ...entry, ...patch }]) }).orders[0];
+  assert.deepEqual(reopen({}).quotedRoute, route);
+  assert.ok(paymentBlock(reopen({}), now));
+  assert.equal(reopen({ trackingOnly: true }).quotedRoute, null);
+  for (const invalid of [false, [null, delivery], [bridge, delivery], [bridge, { ...trade, from: 'base.usdc' }, delivery]]) {
+    const restored = reopen({ quotedRoute: invalid });
+    assert.equal(restored.orderId, order.id);
+    assert.equal(restored.quotedRoute, null);
+    assert.ok(paymentBlock(restored, now));
+  }
 });
 
 test('history preserves old trackers and refuses failed writes or a newer snapshot from another tab', () => {

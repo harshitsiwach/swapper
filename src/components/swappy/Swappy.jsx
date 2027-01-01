@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CHAIN_META, getAssetById } from '../../lib/assets.js';
 import { defaultBoard, interpret, memoryKey, preferences, symbols } from '../../lib/swappy.js';
+import { LiveMode } from '../../lib/tradingMode.js';
 import { Alerts } from './Alerts.jsx';
 import { AgentDashboard } from './AgentDashboard.jsx';
 import { Boards } from './Boards.jsx';
 import { Brief } from './Brief.jsx';
 import { Help } from './Help.jsx';
+import { MarketFeed } from './MarketFeed.jsx';
 import { Portfolio } from './Portfolio.jsx';
 import { Practice } from './Practice.jsx';
 import { Research } from './Research.jsx';
@@ -21,7 +23,7 @@ import './swappy.css';
 const navigation = {
   strategies: 'Strategy Market', agents: 'Agent dashboard',
   launch: 'Launch replay', autopilot: 'Autopilot', perps: 'Paper perps',
-  brief: 'Daily brief', boards: 'Boards', radar: 'Meme Radar', lab: 'Strategy Lab', practice: 'Practice',
+  brief: 'Daily brief', feed: 'Market feed', boards: 'Boards', radar: 'Meme Radar', lab: 'Strategy Lab', practice: 'Practice',
   research: 'Research', portfolio: 'Portfolio', alerts: 'Alerts', quote: 'Explain quote', memory: 'Memory', help: 'Help',
 };
 const examples = [
@@ -104,13 +106,20 @@ function Explanation({ quote, now, from, to }) {
 
 const compact = window.matchMedia('(max-width: 850px)');
 
-export default function Swappy({ onReview, quote, now, from, to, portfolio, online, foreground, startPage, onTool, monitor }) {
+export default function Swappy({ visit, ...props }) {
+  // A dock shortcut resets the selected tool, not an unfinished question.
+  const [prompt, setPrompt] = useState('');
+  return <Workspace key={visit} {...props} prompt={prompt} setPrompt={setPrompt} />;
+}
+
+function Workspace({ onReview, quote, now, from, to, portfolio, readPerps, online, foreground, startPage, onTool, monitor, prompt, setPrompt }) {
+  const live = React.useContext(LiveMode);
   const [request, setRequest] = useState(() => ({
-    page: startPage,
+    page: startPage === 'gas' ? 'alerts' : startPage,
+    chain: startPage === 'gas' ? 'ethereum' : undefined,
     id: startPage === 'brief' ? 0 : 1,
   }));
   const [topic, setTopic] = useState(null);
-  const [prompt, setPrompt] = useState('');
   const [error, setError] = useState('');
   const [narrow, setNarrow] = useState(compact.matches);
   const input = useRef(null);
@@ -119,8 +128,10 @@ export default function Swappy({ onReview, quote, now, from, to, portfolio, onli
   const favorites = memory.value?.favorites || defaultBoard.symbols;
   const guided = memory.value?.guided ?? true;
   const page = request.page;
-  const hint = error ? suggestTool(prompt) : null;
-  const resultFirst = narrow && page !== 'brief';
+  const paperOnly = 'Switch to Paper in Profile > Settings to use paper Perps. Positions stay separate.';
+  const hint = error && error !== paperOnly ? suggestTool(prompt) : null;
+  const dashboard = page === 'portfolio' || page === 'feed';
+  const resultFirst = dashboard || page === 'radar' || (narrow && page !== 'brief');
 
   useEffect(() => {
     const resize = () => setNarrow(compact.matches);
@@ -135,6 +146,11 @@ export default function Swappy({ onReview, quote, now, from, to, portfolio, onli
     }
   }, [request.id]);
   function go(next) {
+    if (next.page === 'perps' && live) {
+      setError(paperOnly);
+      focusEditor();
+      return;
+    }
     if (next.page === 'autopilot' || next.page === 'perps') {
       window.location.hash = next.page;
       return;
@@ -204,13 +220,14 @@ export default function Swappy({ onReview, quote, now, from, to, portfolio, onli
           {text} <span aria-hidden="true">&#8599;</span></button>)}
       </div>
     </aside>;
-  return <main className="sw-desk">
+  return <main className={dashboard ? `sw-desk ${page}-desk` : page === 'radar' ? 'sw-desk radar-desk' : 'sw-desk'}>
     {!resultFirst && sidebar}
     <section key={request.id} tabIndex={-1} ref={result} className="sw-result" aria-label="Swappy response">
-      {resultFirst && <button className="sw-jump" onClick={focusEditor}>Ask Swappy &amp; tools <span aria-hidden="true">&darr;</span></button>}
+      {resultFirst && !dashboard && page !== 'radar' && <button className="sw-jump" onClick={focusEditor}>Ask Swappy &amp; tools <span aria-hidden="true">&darr;</span></button>}
       {memory.error && <p role="alert">{memory.error}</p>}
       {page === 'brief' && <Brief {...{ favorites, guided, go, portfolio, now, online }} personal={!!memory.value} />}
-      {page === 'portfolio' && <Portfolio {...{ request, go, portfolio, now, online, onReview }} onTopic={setTopic} />}
+      {page === 'feed' && <MarketFeed {...{ now, online, foreground }} />}
+      {page === 'portfolio' && <Portfolio {...{ request, go, portfolio, now, online, foreground, readPerps, onReview }} />}
       {page === 'alerts' && <Alerts {...{ request, monitor, online }} />}
       {page === 'help' && <Help tools={request.tools} limits={request.limits} clarify={request.clarify}
         fill={fill} go={go} edit={focusEditor} />}
@@ -219,13 +236,13 @@ export default function Swappy({ onReview, quote, now, from, to, portfolio, onli
       {page === 'strategies' && <StrategyMarket {...{ request, favorites, openMarket, narrow }} onTopic={setTopic} openAgents={() => go({ page: 'agents' })} />}
       {page === 'agents' && <AgentDashboard {...{ openMarket, online }} />}
       {page === 'launch' && <LaunchReplay />}
-      {page === 'radar' && <MemeRadar {...{ now, online, foreground }} />}
+      {page === 'radar' && <MemeRadar {...{ now, online, foreground }} showPerps />}
       {page === 'lab' && <StrategyLab {...{ request, favorites, now, openMarket }} onTopic={setTopic} />}
       {page === 'research' && <Research {...{ request, favorites }} onTopic={setTopic} />}
       {page === 'practice' && <Practice request={request} memory={memory} onFinish={() => go({ page: 'boards' })} />}
       {page === 'draft' && <Draft draft={request.draft} online={online} editing={!!prompt.trim()} onReview={onReview} cancel={() => go({ page: 'boards' })} />}
       {page === 'quote' && <Explanation {...{ quote, now, from, to }} />}
     </section>
-    {resultFirst && sidebar}
+    {resultFirst && !dashboard && sidebar}
   </main>;
 }

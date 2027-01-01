@@ -30,8 +30,6 @@ export function PairShortcuts({ from, to, onSelect, busy }) {
   return <>
     <div className="swap-heading">
       <h1>Swap</h1>
-      <a className="mini-action radar-shortcut" href="#meme-radar" aria-disabled={busy}
-        onClick={event => { if (busy) event.preventDefault(); }}>Meme Radar</a>
       <button type="button" className="mini-action" disabled={busy} aria-haspopup="dialog" onClick={() => setOpen(true)}>
         Pairs{pairs.length > 0 && <b>{pairs.length}</b>}
         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="M3 6l5 5 5-5" fill="none"

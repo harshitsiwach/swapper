@@ -2,14 +2,20 @@ import { base58 } from '@scure/base';
 import { baseUnitsToDecimalString, decimalToBaseUnits } from './amount.js';
 import { getAssetById } from './assets.js';
 import { cleanLabel } from './headlines.js';
-import { decimalJSON, marketText, percent, round, scale } from './market.js';
+import { chartWindows, decimalJSON, marketText, percent, price, round, scale } from './market.js';
 
 const usd = getAssetById('solana.usdc');
+export function jupiterLink(mint, buy) {
+  if (!radarMint(mint) || !usd?.address) throw new Error('Invalid mint.');
+  return `https://jup.ag/swap/${buy ? `${usd.address}-${mint}` : `${mint}-${usd.address}`}`;
+}
 export const tokenPrograms = new Map([
   ['TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', 'spl-token'],
   ['TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb', 'spl-token-2022'],
 ]);
 const host = 'https://api.jup.ag';
+// Never turn a token's arbitrary metadata URL into a browser request.
+const artwork = /^https:\/\/static\.datapi\.jup\.ag\/token-icons\/[a-f0-9]{64}\.webp$/;
 export const radarKey = 'swapper-radar-v1';
 export const exitSizes = ['10', '25', '100'];
 export const maxSaved = 12;
@@ -108,6 +114,7 @@ export function radarRows(raw, tab, query, checked) {
     if (tab === 'graduated' && (!graduated || checked - graduated > 7 * day || staleToken({ updated }, checked))) continue;
     rows.set(t.id, {
       mint: t.id, program: t.tokenProgram, symbol, decimals, checked, name: name || symbol, launchpad: launchpad || null,
+      icon: typeof t.icon === 'string' && artwork.test(t.icon) ? t.icon : null,
       pool, updated, graduated, created: sourceTime(t.createdAt, updated), cap: fixed(t.mcap),
       firstPoolId: pool ? poolId(t.firstPool.id) : null, graduatedPoolId: graduated ? address : null,
       creator: creator != null && creator <= 100n * scale ? creator : null,
@@ -137,6 +144,15 @@ export function currentToken(row, now) {
 }
 export const radarPercent = (value, signed = true) => value == null ? 'Unknown' : percent(value, 100n * scale, signed);
 
+export function radarPrice(value) {
+  if (value == null) return 'Unknown';
+  if (value === 0n || value >= scale) return price(value);
+  if (value < scale / 10n ** 12n) return '<$0.000000000001';
+  // Four significant digits, even for tokens several zeros past the decimal.
+  const divisor = 10n ** BigInt(value.toString().length - 4);
+  return '$' + baseUnitsToDecimalString(round(value, divisor) * divisor, 18);
+}
+
 // Jupiter keyless token and swap GETs share one 30 requests/minute bucket.
 let queue = Promise.resolve(), nextRead = 0, blockedUntil = 0;
 function read(path, signal) {
@@ -162,6 +178,37 @@ export async function loadRadar(tab, query, signal) {
   const raw = await read(endpoint(tab, query), signal);
   const checked = Date.now();
   return { checked, rows: radarRows(raw, tab, query, checked) };
+}
+
+// Chart prices are display-only. A paper position always uses the exact Swap V2 quantity.
+export function radarCandles(raw, range, checked) {
+  const rows = decimalJSON(raw)?.candles;
+  const { step, count } = chartWindows[range];
+  const invalid = 'No recent candles for this range.';
+  if (!Array.isArray(rows) || rows.length < 2 || rows.length > count) throw new Error(invalid);
+  const candles = [];
+  let previous = 0;
+  for (const row of rows) {
+    const time = countSeconds(row.time);
+    const [open, high, low, close, volume] = [row.open, row.high, row.low, row.close, row.volume].map(v => fixed(v));
+    if (!time || time <= previous || time > checked || volume == null ||
+        ![open, high, low, close].every(value => value > 0n && value <= 1_000_000_000_000n * scale) ||
+        high < open || high < close || low > open || low > close) throw new Error(invalid);
+    previous = time;
+    if (time >= checked - step * count) candles.push({ time, open, high, low, close, volume });
+  }
+  if (candles.length < 2 || checked - previous >= step * 2) throw new Error(invalid);
+  return { checked, candles };
+}
+
+const countSeconds = seconds => count(seconds) * 1000;
+
+export async function loadRadarCandles(mint, range) {
+  if (!radarMint(mint) || !Object.hasOwn(chartWindows, range)) throw new Error('Invalid chart.');
+  const { jupiter, count } = chartWindows[range];
+  const checked = Date.now();
+  const url = `https://datapi.jup.ag/v2/charts/${mint}?interval=${jupiter}&to=${checked}&candles=${count}&type=price&quote=usd`;
+  return radarCandles(await marketText(url), range, checked);
 }
 
 export const validRadarUnits = value => typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value) &&

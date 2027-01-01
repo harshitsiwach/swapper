@@ -95,17 +95,20 @@ export async function externalWallets(browser, server) {
     assert.equal(await page.evaluate(() => localStorage.getItem('swapper-evm-connection-v1')), null);
     await page.evaluate(() => { window.changed = null; });
     await selectSecond();
-    await button('Show balances').waitFor();
+    await page.locator('.profile-button[data-connected=true]').waitFor();
     assert.ok((await calls()).slice(1).every(call => /^Second:eth_(requestAccounts|accounts|chainId)$/.test(call)));
     await page.reload();
-    await button('Show balances').waitFor();
+    await page.locator('.profile-button[data-connected=true]').waitFor();
     assert.deepEqual(await calls(), ['discover', 'Second:eth_accounts', 'Second:eth_chainId']);
-    await page.locator('.wallet-strip button').first().click();
+    await button('Profile').click();
+    await button('Wallets').click();
     await sheet.getByText('Second / Chain 1').waitFor();
     await button('Disconnect').click();
-    await button('Connect EVM wallet').waitFor();
+    await page.locator('.profile-button[data-connected=false]').waitFor();
     await page.reload();
-    await button('Connect EVM wallet').click();
+    await button('Profile').click();
+    await button('Wallets').click();
+    await button('Browser wallet').waitFor();
     assert.deepEqual(await calls(), []);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }

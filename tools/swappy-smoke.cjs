@@ -282,10 +282,9 @@ async function exercise(page, origin) {
   assert.deepEqual(await page.evaluate(() => window.walletCalls), []);
   assert.deepEqual(rift, []);
 
-  const switchView = () => page.locator('.swappy-link').click();
-  await switchView();
+  await page.getByRole('link', { name: 'Swap', exact: true }).click();
   await page.locator('.amount-input').fill('0.25');
-  await switchView();
+  await page.getByRole('link', { name: 'Ask Swappy AI' }).click();
   await button('Practice').click();
   await page.clock.fastForward(10000);
   assert.deepEqual(rift, [], 'Switching views must cancel pending quotes and order checks');
@@ -388,15 +387,29 @@ async function reviewHandoff(page, origin) {
   const button = name => page.getByRole('button', { name });
   const sent = () => page.evaluate(() => window.transfers);
   await page.goto(`${origin}/#swappy`);
+  await button('Profile').click();
+  await page.getByText('Settings', { exact: true }).click();
+  await button('Live').click();
+  await button('Enable Live trading').click();
+  await button('Close Profile').click();
+  await button('Paper perps').click();
+  await page.getByText(/Switch to Paper in Profile/).waitFor();
+  assert.equal(await page.locator('.pp-wallet').count(), 0);
   const input = page.locator('#swappy-prompt');
   await input.fill(`Swap ${amount} ETH on Ethereum to USDC on Base`);
   await input.press('Enter');
   await button('Use draft & get live quote').click();
-  await button('Connect EVM wallet').click();
+  await button('Profile').click();
+  await button('Wallets').click();
   await button(/^Browser wallet$/).click();
+  await button('Profile').click();
   await button('Show balances').click();
   await button('MAX').waitFor();
   await button('Get optimal quote').waitFor();
+  const route = page.getByRole('list', { name: 'Trade route' });
+  await route.getByText(/ETH · Ethereum → USDC · Base/).waitFor();
+  await route.getByText('Delivery', { exact: true }).waitFor();
+  assert.equal(await page.locator('.route-details[open]').count(), 0);
   const amountInput = page.getByRole('textbox', { name: 'Amount of ETH to send' });
   assert.equal(await amountInput.evaluate(el => {
     const rect = el.getBoundingClientRect();
@@ -446,6 +459,27 @@ async function reviewHandoff(page, origin) {
   await preview.waitFor();
   assert.deepEqual(await sent(), [], 'Reconnecting must not dispatch a transfer waiting on an account read');
   await pauseBeforeDispatch();
+  const other = await page.context().newPage();
+  await other.route('https://**', route => route.abort());
+  await other.goto(`${origin}/invite`);
+  await other.getByRole('button', { name: 'Profile', exact: true }).click();
+  await other.getByText('Settings', { exact: true }).click();
+  await other.getByRole('button', { name: 'Paper', exact: true }).click();
+  await page.locator('#deposit-panel').waitFor({ state: 'detached' });
+  await page.evaluate(() => window.resumeAccountRead());
+  await button('View details').click();
+  await page.getByText(/Paper mode. Tracking only/).waitFor();
+  assert.equal(await button('MAX').count(), 0);
+  assert.equal(await preview.count(), 0);
+  assert.equal(await button('Yes, send it').count(), 0);
+  assert.deepEqual(await sent(), [], 'A switch to Paper in another tab must invalidate a pending payment');
+  await other.getByRole('button', { name: 'Live', exact: true }).click();
+  await other.getByRole('button', { name: 'Enable Live trading' }).click();
+  await other.close();
+  await button('Open deposit panel').click();
+  await preview.waitFor();
+  assert.equal(await button('Yes, send it').count(), 0, 'Returning to Live requires a new review');
+  await pauseBeforeDispatch();
   await page.evaluate(address => {
     window.walletChanged(address, '0x2105');
     window.walletChanged(address, '0x1');
@@ -462,18 +496,20 @@ async function reviewHandoff(page, origin) {
     await preview.waitFor();
     assert.equal(await button('Yes, send it').count(), 0, 'Returning to an earlier wallet must not restore a stale review');
   }
+  await button('Profile').click();
   await button('Hide balances').click();
   await page.getByText(/Balances are hidden/).waitFor();
   assert.equal(await preview.count(), 0);
   const reads = balanceReads;
-  await page.locator('.swappy-link').click();
+  await page.getByRole('link', { name: 'Ask Swappy AI' }).click();
   await page.locator('#swappy-prompt').fill('What moved in my wallet?');
   await page.locator('#swappy-prompt').press('Enter');
   await page.getByText(/Balances are hidden/).waitFor();
   assert.equal(await button('Check balances').count(), 0);
-  await page.locator('.swappy-link').click();
+  await page.getByRole('link', { name: 'Swap', exact: true }).click();
   await button('Open deposit panel').click();
   assert.equal(balanceReads, reads);
+  await button('Profile').click();
   await button('Show balances').click();
   assert.deepEqual(await sent(), []);
   await preview.click();
@@ -541,6 +577,7 @@ async function reviewHandoff(page, origin) {
 
   // The ledger can change after startup while the review dialog is open.
   await button('Close deposit panel').click();
+  await button('Profile').click();
   await page.getByRole('link', { name: 'Activity', exact: true }).click();
   assert.match(await page.locator('.history-panel').innerText(), /0\.049 ETH/, 'History shows the refunded asset');
   await page.getByRole('link', { name: 'Swap', exact: true }).click();
@@ -601,6 +638,7 @@ async function recover(page, origin) {
   await lookup();
   await button('Track this swap').click();
   await page.getByText(/Recovered for tracking only/).waitFor();
+  assert.doesNotMatch(await page.locator('#deposit-panel').innerText(), /Switch to Live/);
   assert.equal((await saved())[0].trackingOnly, true);
   await page.reload();
   await button('View details').click();
@@ -629,7 +667,8 @@ async function run(engine, origin) {
     tablet.setDefaultTimeout(10000);
     await recover(tablet, origin);
     await tablet.close();
-    const mobile = await browser.newPage({ ...options, isMobile: true, hasTouch: true, viewport: { width: 375, height: 840 } });
+    const context = await browser.newContext({ ...options, isMobile: true, hasTouch: true, viewport: { width: 375, height: 840 } });
+    const mobile = await context.newPage();
     mobile.setDefaultTimeout(10000);
     try {
       await reviewHandoff(mobile, origin);

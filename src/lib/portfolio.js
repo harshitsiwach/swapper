@@ -1,5 +1,35 @@
 import { decimalToBaseUnits } from './amount.js';
 import { round, scale } from './market.js';
+import { units } from './perps/market.js';
+import { equity, positionValue } from './perps/paper.js';
+
+const usdCents = value => value < 0n ? -round(-value * 100n, scale) : round(value * 100n, scale);
+
+// The manual desk debits fees immediately. Only the return on open
+// collateral is unrealized. Do not parse the bounded text journal for P&L.
+export function paperSnapshot(book, markets, now) {
+  const cash = units(book.cash);
+  const collateral = book.positions.reduce((sum, p) => sum + units(p.margin) + units(p.funding), 0n);
+  const current = book.positions.every(p => markets?.get(p.coin)?.checked <= now);
+  const value = current ? equity(book, markets, now) : null;
+  const paidIn = cash + collateral;
+  const available = usdCents(cash);
+  const positions = book.positions.map(p => {
+    const row = markets?.get(p.coin);
+    const fresh = row?.network === 'mainnet' && row.checked <= now && now - row.checked < 15000;
+    return { ...p, cents: fresh ? usdCents(positionValue(p, row.mark)) : null };
+  });
+  return { available, positions, total: value == null ? null : usdCents(value),
+    realized: usdCents(paidIn - 10000n * scale), unrealized: value == null ? null : usdCents(value - paidIn),
+    breakdown: value == null ? [] : [{ label: 'Free cash', cents: available }, { label: 'Positions', cents: usdCents(value - cash) }] };
+}
+
+export function mainnetSnapshot(account, now) {
+  const valid = time => time <= now && now - time < 15000;
+  if (account?.network !== 'mainnet' || !valid(account.checked) || !valid(account.time)) return null;
+  return { equity: usdCents(account.equity), realized: account.realized == null ? null : usdCents(account.realized),
+    unrealized: usdCents(account.positions.reduce((sum, p) => sum + p.pnl, 0n)) };
+}
 
 // Wallet amounts and USD prices have independent availability. Keep every
 // missing observation visible instead of treating a failed read as zero.

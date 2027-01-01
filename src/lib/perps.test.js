@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scale } from './market.js';
-import { decimal, limitPrice, parseBook, parseMarkets, priceLabel, reprice, ticket, units } from './perps/market.js';
+import { decimal, limitPrice, matchesClass, parseBook, parseCategories, parseMarkets, priceLabel, reprice, ticket, units } from './perps/market.js';
 import { equity, fillPaper, liquidation, newBook, pnl, restoreBook, settle } from './perps/paper.js';
 import { advancePilot, pausePilot, pilotNet, proposePilot, replayPilot, restorePilot, resumePilot, startPilot } from './perps/pilot.js';
 import { interpret } from './swappy.js';
@@ -32,6 +32,7 @@ test('perps resolve IDs before filtering and require fresh, matched market depth
   assert.throws(() => parseMarkets([meta, [context]], 'mainnet', now));
   assert.throws(() => parseMarkets([{ ...meta, universe: [asset, asset] }, [context, context]], 'mainnet', now));
   assert.throws(() => parseBook(l2, 'BTC', 'mainnet', now));
+  assert.throws(() => parseBook(l2, 'SOL', 'mainnet', now - 1));
   assert.throws(() => parseBook(l2, 'SOL', 'mainnet', now + 16000));
   assert.throws(() => ticket(row, { ...book, network: 'testnet' }, inputs, now));
   assert.throws(() => ticket({ ...row, oracle: 80n * scale }, book, inputs, now));
@@ -39,6 +40,44 @@ test('perps resolve IDs before filtering and require fresh, matched market depth
   for (const budget of ['1e2', '1.001', '1000.01', '10.00']) {
     assert.throws(() => ticket(row, book, { ...inputs, leverage: 1, budget }, now));
   }
+});
+
+test('builder markets keep their own identity, category and manual leverage, never wallet or pilot authority', () => {
+  const labels = parseCategories([['xyz:TSLA', 'Stocks'], ['xyz:EUR', 'FX'], ['xyz:GOLD', 'Commodities'],
+    ['xyz:OPENAI', 'PreIPO'], ['xyz:XYZ100', 'Indices'], ['ETH', 'Stocks'], ['xyz:kPEPE', 'memes']]);
+  assert.deepEqual([...labels.values()], ['Stocks', 'FX', 'Commodities', 'Pre-IPO', 'Indices']);
+  assert.ok(matchesClass('xyz:TSLA', 'Stocks', labels));
+  assert.ok(!matchesClass('xyz:TSLA', 'Crypto', labels));
+  assert.ok(matchesClass('ETH', 'Crypto', labels));
+  assert.ok(matchesClass('kPEPE', 'Memes', labels));
+  assert.ok(!matchesClass('xyz:kPEPE', 'Memes', labels));
+  assert.ok(!matchesClass('KPEPE', 'Memes', labels));
+  const coin = 'xyz:TSLA';
+  const data = [{ collateralToken: 0, universe: [{ ...asset, name: coin }] }, [context]];
+  assert.throws(() => parseMarkets(data, 'mainnet', now));
+  assert.throws(() => parseMarkets(data, 'testnet', now, true));
+  const stock = parseMarkets(data, 'mainnet', now, true).get(coin);
+  assert.ok(stock.id < 0);
+  const depth = { ...book, coin };
+  assert.throws(() => ticket(stock, depth, inputs, now));
+  assert.throws(() => ticket(row, book, { ...inputs, leverage: 19 }, now));
+  assert.throws(() => proposePilot('SWAPPY1:xyz:TSLA:1W:100:DIP:5'));
+  for (const leverage of [0, 1.5, 21, 101]) {
+    assert.throws(() => ticket(stock, depth, { ...inputs, leverage }, now, true));
+  }
+  const short = ticket(stock, depth, { ...inputs, side: 'short', leverage: 19 }, now, true);
+  assert.equal(short.buy, false);
+  const newer = { ...depth, time: now + 1000 };
+  for (const patch of [{ max: 10 }, { nextTier: 1000n * scale }, { id: -3 }, { decimals: 3 }]) {
+    assert.throws(() => reprice(short, { ...stock, ...patch }, newer, now + 1000));
+  }
+  const fill = reprice(short, stock, newer, now + 1000);
+  const opened = restoreBook(fillPaper(newBook(), fill, now + 1000));
+  assert.equal(opened.positions[0].coin, coin);
+  assert.equal(opened.positions[0].leverage, 19);
+  const close = ticket({ ...stock, max: 10 }, newer, { side: 'short', leverage: 19, closeSize: short.size }, now + 1000, true);
+  assert.equal(close.buy, true);
+  assert.equal(fillPaper(opened, close, now + 1000).positions.length, 0);
 });
 
 test('IOC collar rounds inward for significant digits, lot precision and integer exceptions', () => {

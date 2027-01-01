@@ -1,0 +1,13 @@
+.env*
+*.local
+*.sqlite*
+.agents/
+.superstack/
+.swappy.local/
+dist/
+ios/
+node_modules/
+promo/
+story/
+tools/intelligence/
+skills-lock.json

@@ -13,7 +13,8 @@ export function buildAppShell() {
     transformIndexHtml(html) {
       // Social crawlers need an absolute URL. Resolve it before hashing the
       // offline shell, never from a visitor's Host header.
-      const origin = process.env.SWAPPER_PUBLIC_ORIGIN;
+      const domain = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+      const origin = process.env.SWAPPER_PUBLIC_ORIGIN || (domain && `https://${domain}`);
       if (!origin) return html;
       if (!origin.startsWith('https://') || new URL(origin).origin !== origin) {
         throw new Error('SWAPPER_PUBLIC_ORIGIN must be an HTTPS origin without a path or trailing slash.');
@@ -38,7 +39,7 @@ export function buildAppShell() {
       // Sharing a component with a lazy screen can leave the entry chunk
       // without a facadeModuleId. Match the source, not a hashed filename.
       const offlineScreen = id => id?.endsWith('/src/Swapper.jsx') || id?.endsWith('/site/Site.jsx') ||
-        id?.endsWith('/swappy/Swappy.jsx') || id?.endsWith('/perps/Perps.jsx');
+        id?.endsWith('/swappy/Swappy.jsx') || id?.endsWith('/perps/Perps.jsx') || id?.endsWith('/components/Predictions.jsx');
       for (const chunk of Object.values(bundle)) {
         if (chunk.type === 'chunk' && (chunk.isEntry || offlineScreen(chunk.facadeModuleId) ||
             chunk.moduleIds.some(offlineScreen))) {

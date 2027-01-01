@@ -9,19 +9,48 @@ This is the `web` branch. The native apps are separate projects on `iphone`
 (SwiftUI, Xcode) and `android` (Kotlin/Compose, Android Studio). All three
 include Ask Swappy. Preferences, boards and practice history stay on each device.
 
-Use **Appearance** in the header to switch between **System** (default),
+On Swap, **Swappy AI** opens the assistant. The person icon opens **Profile**:
+Wallets, Activity, Market feed, Invite friends, Gas tracker, Awards, Settings,
+Help & support and Replay intro.
+**Predictions** replaces Activity in the main navigation. On phones, the
+floating dock has a separate round **Meme Radar** button and Alerts is in
+Profile. On desktop, use the labeled navigation bar.
+
+Use **Profile > Settings > Theme** to switch between **System** (default),
 **Light** and **Dark**. The website and app share the choice in the same
 browser storage; an installed PWA may have separate storage. The offline
 shell includes the pre-paint theme script and local Manrope font. Changing
 appearance does not dismiss a draft or mark onboarding as complete.
-Swap keeps the active order and recovery link visible. Open **Activity**
-for history, XP and achievements.
+Swap keeps the active order and recovery link visible. Open **Profile > Activity**
+for history and **Profile > Awards** for XP and achievements.
+
+## Trading mode
+
+**Profile > Settings > Trading mode** starts in **Paper**. **Live** needs a
+separate confirmation. The choice persists in this browser profile, not in
+a wallet, invitation or strategy. An installed PWA and the native apps may
+have separate storage, sessions, trading modes and histories. Switching to
+Paper abandons unfinished reviews, not orders already sent or open positions.
+
+| Screen | Paper | Live |
+| --- | --- | --- |
+| Swap | Estimates and tracking only. No order or payment. | Review an optimal quote, create an order and approve a deposit separately. |
+| Perps | Simulate on Mainnet prices. Testnet prices are read-only. | Starts on Testnet. Mainnet also needs the [release gate](#perps-release-gate). |
+| Meme Radar | Quote-based spot practice. Meme perps are separate. | Check the exact Solana mint, then review and sign on Jupiter. |
+| Predictions | Local picks, exits and results. | If available, open the exact market and confirm on Polymarket. |
+
+External links pass neither a wallet nor an order amount. Opening one
+is not a fill. Autopilot and practice tools cannot trade real funds.
+Touch browsers that support vibration give feedback on selection and
+confirmation. Reduced motion disables browser vibration.
 
 ## What it does
 
-- **Live quotes** — check a fast estimate without connecting a wallet. Get
-  an optimal quote to compare net routes and review the selected Rift quote.
-  Comparison rows are informational, even when multiple rows share an ID.
+- **Live quotes** — check a fast estimate without connecting a wallet. Swap
+  and Review show the venue steps, assets, networks and delivery inline.
+  **Fees & amounts** breaks down the estimate; wallet fees are separate.
+  Get an optimal quote to compare net routes and review the selected Rift
+  quote. Comparison rows are informational, even when they share an ID.
 - **Any-to-any assets** — EVM chains, Bitcoin, Hyperliquid, and Solana:
   native coins, stables, tokens, vault shares, and tokenized stocks.
   Search a curated registry or add any custom asset by contract/mint.
@@ -29,17 +58,28 @@ for history, XP and achievements.
   or choose a browser wallet or WalletConnect. Bitcoin (BIP-21 QR and payment link),
   Hyperliquid, custom assets and tokens without verified mappings use
   external wallets. You can attach a transaction for Rift to look up.
-- **Activity** — track orders, recover a missing swap, check a transaction
-  on a supported network or download a delivered swap receipt. The shareable
-  image shows only the registered tokens and networks, not order details.
+- **Profile > Activity** — track orders, recover a missing swap, check a transaction
+  on a supported network or download a delivered swap receipt. New local
+  orders retain the originally quoted route, not proof of execution. Older
+  and recovered orders may lack venue data. The shareable image shows only
+  the registered tokens and networks, not order details.
 - **Shortcuts** — save token pairs, favorites and network-specific contacts
   locally. Review accepts address-only QR images, not payment requests.
-- **Portfolio, Markets and Alerts** — edit a watchlist, check supported
-  holdings and set price or fee targets. Alerts check about once a minute
-  while the app is open, visible and online. They are not background push.
+- **[Portfolio](#portfolio)** — see balances, allocation rings, holdings,
+  separate P&L cards and Swappy tips. Set price or fee targets in **Alerts**.
+  Checks run about once a minute while visible and online, not by push.
+- **[Invite friends](#shared-invitations)** — share a code across web,
+  iPhone and Android. Only accepted invitations count.
+- **Market feed** (`/feed`) — read attributed CoinDesk and Decrypt headlines
+  or inspect public Hyperliquid fills for BTC, ETH, SOL and HYPE. The trade
+  list samples the last minute every 15 seconds while open. It discards
+  counterparty addresses. These are not identified Swapper users, position
+  changes or recommendations.
 - **[Perps and Swappy Autopilot](#hyperliquid-perps-and-swappy-autopilot)** —
   practise long and short trades or run a paper strategy on Hyperliquid
   prices without signing in. Real-money trading is locked by default.
+- **[Predictions](#predictions)** — explore Polymarket odds and practise
+  buying and selling outcome shares. Real orders happen on Polymarket only.
 - **Quest tracking** — orders move through `awaiting_deposit → funded →
   executing → delivered` on an animated level map, with local history,
   XP/levels, and achievement stickers. Everything game-related lives in
@@ -47,6 +87,47 @@ for history, XP and achievements.
 - **Icons everywhere** — token, network, wallet, and venue icons from
   [`@web3icons/react`](https://www.npmjs.com/package/@web3icons/react)
   plus a local sheet of perpetual market icons.
+
+## Portfolio
+
+`/portfolio` shows the selected mode and balance above holdings, not a
+watchlist. Rings show allocation, not a performance score.
+
+- **Paper** shows manual Perps equity: free virtual cash plus isolated
+  position equity. Realised P&L since reset includes fees and observed
+  funding. Unrealised P&L needs fresh marks. Radar and prediction entries
+  are listed separately at cost, not added to equity. Strategy Lab and
+  Autopilot have independent budgets.
+- **Live** shows supported holdings by token, network, amount and estimated
+  USD value. Connect the relevant EVM network or Solana, choose **Show
+  balances** in Profile if hidden, then **Check balances**. RPC providers
+  receive the connected addresses. Coinbase supplies reference rates.
+  Missing data prevents a total. Snapshots expire after 90 seconds and
+  clear when the page is hidden or accounts change.
+- **Check Perps P&L** is a separate read of the Privy Ethereum address on
+  Hyperliquid mainnet. The cards show net realised P&L over 24 hours and
+  open unrealised P&L. Incomplete history stays unknown. Neither account
+  equity nor P&L is added to the wallet total. Deposits are not profit.
+
+## Shared invitations
+
+Open **Profile > Invite friends** (`/invite`). Get a code or share
+`/invite?ref=ABC23456` with your own eight-character code. The link only
+prefills the form. **Open on iPhone** and **Open on Android** pass just the
+code to the installed app. The recipient must choose **Accept invite**.
+The inviter uses **Refresh count**. There is no payment, XP or reward.
+
+Each installation can accept one inviter. Repeating that acceptance is
+safe, including after a timeout or restart. The service rejects a different
+inviter, self-referrals and cycles. Counts represent installations, not
+verified people. Clearing storage or reinstalling can lose access to a code
+and does not remove the server record.
+
+The client generates a random installation ID on the first request, not
+on link open. It sends the ID and optional code to `POST /invites` without
+cookies. SQLite (libSQL on Vercel) stores the ID's SHA-256 hash, public code and accepted
+inviter code. It does not store wallets, emails or IP addresses. See
+[production hosting](#production-hosting) before sharing outside localhost.
 
 ## No-deposit beta
 
@@ -58,7 +139,7 @@ uses browser fixtures, not real accounts. This is not a public deployment.
 
 ## Ask Swappy
 
-Open **Ask Swappy** or visit `/#swappy`. No account or model download is needed.
+Choose **Swappy AI** in the header or visit `/#swappy`. No account or model download is needed.
 The workspace pauses automatic Rift quotes and order polling. **Back to
 swap** resumes them; it does not cancel an order or stop an on-chain payment.
 
@@ -74,18 +155,24 @@ swap** resumes them; it does not cancel an order or stop an on-chain payment.
 | `Copy a strategy` | Compare Steady buys, Follow the trend and Dip and rebound using the same prices and virtual budget. |
 | `SWAPPY1:SOL:1W:100:DIP:5` | Preview a plan from web, iPhone or Android. Edit the rules, then choose **Copy strategy** to save. |
 | `Agent dashboard` | Compare each saved copy with buying once since the copy date. Inspect fees, drawdown and decisions. |
-| `Open perps` or `Swappy Autopilot` | Open the paper desk or the paper rule builder. Neither command selects a wallet mode. |
+| `Open perps` or `Swappy Autopilot` | Open Perps or preview a paper-only rule. Neither command enables Live or signs. |
 | `Backtest SMA on SOL this month` | Compare a configurable moving average with buying once. Switch to Backtest to compare four scheduled purchases. |
 | `Paper buy $100 of SOL` | Open a simulation. Only **Record paper trade** changes the virtual ledger. |
 | `Research SOL this week` | Choose a comparison market. Download the displayed snapshot with citations, check times, missing sources and limits. |
 | `Swap 100 USDC on Base to SOL` then `Make it 25` | Review the exact amount and networks. Only **Use draft & get live quote** copies them to Swap and requests a quote. |
 
-**Meme Radar** (`/meme-radar`) opens from Swap or Markets. It is read-only:
-discovered tokens never enter the swap picker, an order or a deposit. Search
+**Meme Radar** (`/meme-radar`) opens from the main navigation or Markets.
+Discovery is read-only. Paper spot trades stay on this device; discovered
+tokens never enter the swap picker, an order or a deposit. Search
 by exact ticker, `name:Test Bean` or a full, case-sensitive Solana mint.
 Tickers and names can repeat. Check the mint, not just the name.
 
-- Browse new pools and one-hour trends. **30d+ pools** and **Graduated**
+- **Trending** opens first. Each row pairs the ticker and market cap (MC)
+  with the USD price and signed one-hour change. Artwork comes only from
+  Jupiter's `static.datapi.jup.ag/token-icons/` or falls back to initials.
+  Open a row for the full mint, pool details and checks. Missing market
+  values are unknown, not zero.
+- Switch to **New pools** for recent launches. **30d+ pools** and **Graduated**
   filter Jupiter's top 100 traded over 24 hours, not all Solana launches.
   Pool age starts with the first reported pool, not token creation.
   Graduation requires a reported date in the last seven days and a pool
@@ -103,18 +190,25 @@ Tickers and names can repeat. Check the mint, not just the name.
   minutes old. A flagged mint, detected non-transferable extension,
   disagreement over controls or program/decimals mismatch blocks the
   preview. No safety score is inferred.
-- **Exit Preview** starts only with **Check round trip**. Jupiter receives
-  public mints and amounts, not a wallet account. It quotes 10, 25 or 100 USDC
-  into the token and the exact output units back to USDC. No transaction is
-  requested, signed or submitted. Token data must be dated and under five
-  minutes old. The preview expires 30 seconds from the start of the check.
-- **Track on paper** saves the exact token units, mint, program, decimals,
+- Open a fresh token to see a Jupiter price chart for its mint. **Paper spot**
+  has no leverage. **Meme perps** (`/meme-perps`) opens a separate paper-only
+  list of Hyperliquid contracts, not a contract inferred from the token's name.
+- In **Live**, **Check on Solana** must return current, unblocked evidence
+  before Buy or Sell can open a reviewed Jupiter link for that mint and
+  USDC. Check the mint, price, fees and slippage again on Jupiter.
+- In **Paper**, **Buy** opens a wheel for 10, 25 or 100 virtual USDC. **Check round trip**
+  sends public mints and amounts to Jupiter, not a wallet account. It quotes
+  USDC into the token and the exact output units back to USDC. No transaction
+  is requested, signed or submitted. Token data must be dated and under five
+  minutes old. The preview expires within 30 seconds of starting the check.
+- **Slide to buy** saves the exact token units, mint, program, decimals,
   symbol, virtual USDC cost and entry time, not a live quote. **Paper**
-  holds up to 12 separate positions, one per mint. **Check paper exit**
-  rechecks that mint with Jupiter and Shield, then requests only a return
-  quote for the original quantity. The estimate expires after 30 seconds
-  or when the evidence expires, whichever comes first. Nothing runs in the
-  background. Saved mints and paper positions can be removed offline;
+  holds up to 12 separate positions, one per mint. Open **Paper** or the
+  held token's **Sell** ticket. **Check paper exit** rechecks the mint with
+  Jupiter and Shield, then requests only a return quote for the original
+  quantity. **Slide to sell** closes the virtual position at that estimate.
+  It expires after 30 seconds or when the evidence expires, whichever comes
+  first. Saved mints and paper positions can be removed offline without a sale;
   resetting an unreadable list requires confirmation and leaves the other
   list intact.
 - A missing or invalid leg means **unknown**, not zero. The two independent
@@ -188,24 +282,91 @@ pattern flags, not produce numbers or initiate actions. The experimental
 For swaps, specify which asset to **send**. `Swap SOL for 0.01 BTC` is
 ambiguous; `How much SOL would I get for 0.01 BTC?` specifies the input.
 
+## Predictions
+
+Open `/predictions` or `/#predictions`. Swap status checks pause here.
+Use **Profile > Activity** to resume tracking or recover a swap.
+
+1. **Trending** ranks markets by 24-hour volume. **Live now** includes
+   in-play games and active crypto rounds. Filter by topic or search the
+   current feed locally. This is a selection, not the full exchange.
+2. Try **5 min** for rolling Up/Down markets such as BTC, ETH and SOL.
+   The app uses the contract's actual start and end, not its listing date.
+   **1 min** is offered only for a matching one-minute contract. A chart
+   with one-minute samples does not qualify.
+3. **Round** supplements minute history with fresh bid/ask midpoints
+   collected while viewing the outcome. Gaps are not interpolated. A
+   midpoint is not an executable price. **Swappy AI** shows the spread,
+   best-bid exit size and fee-adjusted break-even or hold-versus-sell
+   threshold. **Test your probability** uses your assumption, not a forecast.
+4. In **Paper**, check the resolution rules, spin the share wheel and tap
+   **Review paper prediction**. Review the price, estimated taker fee,
+   stake and possible payout. A wrong pick returns $0.
+5. **Slide to buy** or use **Confirm without sliding** and confirm again.
+   Paper buys use the best ask; **My picks > Paper exit** sells the whole
+   position at the best bid. Both review and confirmation require a fresh
+   two-sided book and enough size at that price. Terms or price changes
+   require a new review. A review lasts at most 15 seconds from the book timestamp
+   and never rolls into the next round. Switching away cancels it.
+6. **Check result** requires a closed market with exactly one confirmed
+   winner matching the saved outcome tokens. Odds near 100% are not a
+   result. Up to 24 open and 24 completed picks stay in this browser's
+   storage, separate from swaps, wallets, Perps and Autopilot.
+
+In **Live**, **Open on Polymarket** checks the market
+and [IP-based availability](https://docs.polymarket.com/api-reference/geoblock)
+directly from the device. A failed or blocked check prevents the handoff.
+**Continue to Polymarket** opens just the market URL, not an order. No
+wallet, stake or outcome is passed. The venue checks account eligibility;
+choose and confirm any real trade there at its current terms. Swapper does
+not sign, fund, execute or settle real predictions.
+
+[Polymarket's public APIs](https://docs.polymarket.com/getting-started/api)
+work without a key for these reads. [Kalshi](https://kalshi.com/builders)
+requests a data licence for display to others and ISV review for third-party
+trading. Keyless access is not unlimited usage or distribution permission.
+Check [rate limits](https://docs.polymarket.com/api-reference/rate-limits),
+market-data and artwork rights, regional rules and store policies before release.
+
 ## Hyperliquid Perps and Swappy Autopilot
 
-Open `/perps` for **Paper** or `/autopilot` for **Swappy Autopilot**.
+Open `/perps` and choose **Testnet** or **Mainnet**. This changes the
+network, not the app's [trading mode](#trading-mode). In Paper, open
+`/autopilot` for **Swappy Autopilot**.
 These use public Hyperliquid USDC perpetual markets, not Rift swaps, spot
 transfers or the Coinbase Strategy Lab ledger. Swap tracking pauses while
 the desk is open. Return to Swap to resume it.
 
-**Market icons:** Choose **All markets** and search by symbol. The ticker
-stays visible, including prefixes such as `k` in `kPEPE`. The PWA caches
-one local image, never prices. Unknown symbols show initials. Icons do
-not identify deposit assets, set exchange IDs or grant trading access.
+**Try a paper trade**
 
-| Mode | Web/PWA, Android and iPhone |
+1. Search **All** or filter by Crypto, Stocks, FX, Memes, Pre-IPO, Indices
+   or Commodities. The ticket keeps the exact contract name, including
+   `xyz:TSLA` or `kPEPE`. These are perpetuals, not shares or spot tokens.
+2. Open a contract. Switch between candles and a line, change the range
+   (1H to 1Y) or inspect a point by dragging or using the arrow keys.
+   The chart close is not the current mark or a guaranteed fill.
+3. Choose **Long** or **Short**, enter virtual margin and open the leverage
+   wheel. Drag or use the arrow keys to select any whole step from 1x to
+   the contract maximum. Check the estimated liquidation price before saving.
+   This range is for manual paper trades only.
+4. Review the direction, size, fees, funding and remaining time. **Slide to
+   buy** opens a long or closes a short. **Slide to sell** opens a short or
+   closes a long. **Confirm without sliding** offers a second, explicit
+   confirmation. A partial or interrupted drag does not fill the order.
+
+The review expires 15 seconds after the older market or book reading, not
+15 seconds after opening the sheet. Switching windows, hiding the page or
+going offline discards an unfinished review. Review again for a fresh price.
+The PWA caches bundled icons, not prices. Unknown contracts show initials.
+Artwork never determines asset IDs or trading access.
+
+| Trading mode and network | Web/PWA, Android and iPhone |
 | --- | --- |
-| Paper | No login. Start with $10,000 virtual cash. Review a long, short or close with isolated margin. |
-| Autopilot | Paper only. Backtest or run one long strategy with its own budget, stops and decision journal. |
-| Testnet | Separate Hyperliquid network and test funds. Requires Privy and a funded testnet account, not paper cash. |
-| Live | Real funds. Locked locally on every platform. No automatic promotion from paper or testnet. |
+| Paper + Mainnet | No login. Start with $10,000 virtual cash. Review a long, short or close with isolated margin. |
+| Paper + Testnet | Inspect testnet prices without signing. |
+| Paper + Autopilot | Backtest or run one long strategy with its own budget, stops and decision journal. |
+| Live + Testnet | Separate Hyperliquid network and test funds. Requires Privy and a funded testnet account, not paper cash. |
+| Live + Mainnet | Real funds. Locked locally on every platform. No automatic promotion from Paper or Testnet. |
 
 **Try a plan:** choose **Write a plan or paste a code**, enter
 `Watch SOL with $500. Buy a 5% dip. Stop if I lose $50.` or
@@ -254,16 +415,16 @@ Local records do not coordinate other devices or separate browser profiles.
 
 ## Run it
 
-Use Node 22.12+ for web (tested with 22.21.1), 22.13+ for the SQLite
-observer and `test:radar`, or Node 24+ if using the Capacitor CLI.
+Use Node 22.13+ with `node:sqlite` for invitations, tests and the observer
+(tested with 22.21.1), or Node 24+ if using the Capacitor CLI.
 
 ```sh
 npm ci
 npm run dev        # http://localhost:5173
 ```
 
-Development and preview use the same swap and news handlers as the Node
-server, but cannot release Live trading.
+Development and preview use the same swap, news, mint and invitation
+handlers as Node, but cannot release mainnet Perps.
 The service worker is built for production only. To test the PWA locally:
 
 ```sh
@@ -274,6 +435,31 @@ npm start          # http://127.0.0.1:4173
 `npm run preview` is also available for Vite preview, not for hosting.
 The regular servers use live services. Use the fixture suites below to
 exercise orders and wallet requests.
+
+### Local dashboard preview
+
+```sh
+VITE_RIFT_API_URL=/rift npm run build
+npm run preview:local
+```
+
+Open [Portfolio](http://127.0.0.1:4174/portfolio),
+[Invite friends](http://127.0.0.1:4174/invite) or
+[Market feed](http://127.0.0.1:4174/feed). Restart the preview after each
+build: the server indexes hashed assets at startup. Close old tabs to let
+a waiting service worker activate.
+
+This loopback server limits the built-in Rift relay to quotes and health,
+locks mainnet Perps and uses the local invite database. It does **not**
+disable wallets, external websites or Testnet. Stay in Paper. For a
+wallet-free walkthrough use the separate [practice tour](#no-deposit-beta).
+
+For a shared simulator test, run `PORT=4176 npm run preview:local` and
+open `http://127.0.0.1:4176/invite` in a fresh browser profile. Build the
+iOS simulator and Android debug apps with `SWAPPER_INVITE_HOST=localhost`.
+On the test emulator use `adb reverse tcp:4176 tcp:4176`. Accept the web
+code once on each installation, then refresh the web count: it should rise
+by two. Loopback links are not public invites and won't reach other phones.
 
 ### Website and app entry
 
@@ -286,7 +472,7 @@ exercise orders and wallet requests.
   app deep links and wallet returns bypass the website.
 - A first app launch introduces Swappy and offers a three-step practice
   swap using fixed ETH/USDC examples. Skip or finish once per browser or
-  installed app. Use **Replay intro** in the Swap footer without losing
+  installed app. Use **Profile > Replay intro** without losing
   a draft, or open `/welcome` directly.
 - Pause motion in the website header or use the system's reduced-motion
   preference. The demo supports manual steps, left/right arrows and Escape.
@@ -300,19 +486,54 @@ exercise orders and wallet requests.
    Web App** on), or **File → Add to Dock** in Safari on Mac.
 3. Open the installed app online once. Browser and installed-app storage can
    be separate. Keep a private copy of order IDs. If an order is missing,
-   use **Activity → Recover a swap** for tracking only; don't deposit again.
+   use **Profile > Activity > Recover a swap** for tracking only; don't deposit again.
 4. After the worker is ready, offline launch supports local practice, saved
    history and delivered receipt previews. Live prices, network checks,
    orders and deposits require a connection. Reconnecting does not send a
    pending order or wallet request.
 
 Both `/#activity` and `/activity` work, as do `swap`, `wallets`, `swappy`, `brief`,
-`practice`, `explain`, `portfolio`, `markets`, `boards`, `alerts`, `lab`,
-`strategies`, `agents`, `launch-replay`, `meme-radar`, `perps`, `autopilot`, `research`, `memory` and `help`.
+`practice`, `explain`, `portfolio`, `markets`, `boards`, `alerts`, `gas`, `lab`,
+`strategies`, `agents`, `launch-replay`, `meme-radar`, `meme-perps`, `perps`,
+`predictions`, `autopilot`, `research`, `memory`, `feed`, `invite` and `help`.
 Updates wait for existing app windows and
 tabs to close. Finish any wallet handoff first; don't force-reload mid-swap.
 
 ### Production hosting
+
+#### Vercel
+
+1. Deploy the **web repository root**, not `dist/`. Use the Vite preset,
+   Node 24 and `npm run build`. Include `vercel.js` and `api/swapper.js`.
+   The config takes the page list from the same source as the PWA. Only
+   those pages load the app shell. The Node function handles `/rift/*`,
+   `/market-news/*`, `/mint-check/*`, `/invites` and `/perps-release`.
+   Missing assets and unknown paths should still return 404.
+2. For shared referrals, connect a dedicated private **libSQL** database
+   through [Turso Cloud](https://vercel.com/marketplace/tursocloud). Make
+   `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` available to the production
+   function only. Use a separate test database or leave both unset for
+   previews. Never use `VITE_` for these values. The first valid request
+   creates the table and index. A missing or unavailable database returns
+   `503` on invite requests. Local codes are not copied to the hosted DB.
+   Do not set `SWAPPER_INVITE_DB` to `/tmp`: function instances do not share it.
+3. Keep `VITE_RIFT_API_URL` at `/rift` and `SWAPPER_PERPS_LIVE_ORIGIN`
+   unset. Allow `https://swapper-pied.vercel.app` in Privy or Reown if
+   using those services. Social images use `VERCEL_PROJECT_PRODUCTION_URL`
+   unless `SWAPPER_PUBLIC_ORIGIN` overrides it. Neither unlocks trading.
+4. After redeployment, open `/app`, `/swap`, `/portfolio`, `/predictions`,
+   `/feed` and `/invite` in a fresh browser without a previous service worker.
+   Check `/rift/health` for `ok` and `/perps-release` for `{"origin":null}`.
+   Test generating and accepting a code once across two installations on
+   the test database before enabling native referrals. For this production
+   domain, build iPhone and Android with `SWAPPER_INVITE_HOST=swapper-pied.vercel.app`
+   (no scheme or path), not `SWAPPER_PERPS_LIVE_HOST`.
+
+The function limits invite requests per edge-provided client address per
+instance. Set edge limits before public traffic. Review the provider's log
+retention for referral URLs and order lookups. Never log request bodies.
+
+#### Self-hosted Node
 
 - For link previews, set `SWAPPER_PUBLIC_ORIGIN` in the build environment
   to the public HTTPS origin (no trailing slash). This makes the social
@@ -323,21 +544,45 @@ tabs to close. Finish any wallet handoff first; don't force-reload mid-swap.
   `PORT` default to `127.0.0.1` and `4173`. Bind `HOST=0.0.0.0` only when
   needed inside a container behind the proxy. Restart the server per build.
 - **Do not deploy `dist/` alone.** Run from the checkout, or ship `dist/`,
-  `server.js`, `market-news.js`, `mint-check.js`,
-  `src/lib/{amount,assets,headlines,market,radar,routes,shield}.js`,
+  `server.js`, `market-news.js`, `mint-check.js`, `invites.js`, `request-body.js`,
+  `src/lib/{amount,assets,headlines,invites,market,radar,routes,shield}.js`,
   `package.json`, `package-lock.json` and runtime dependencies
   (`npm ci --omit=dev` in the runtime image).
-- Route `/rift/*`, `/market-news/*` and `/mint-check/*` to Node before page
-  fallback. Keep them `no-store`; don't log request bodies, order paths
-  or lookup queries, and don't retry POSTs. The relay constructs new
+- Route `/rift/*`, `/market-news/*`, `/mint-check/*`, `/invites` and
+  `/perps-release` to Node before page fallback. Keep them `no-store`;
+  don't log request bodies, order paths, invitation codes or lookup
+  queries, and don't retry POSTs. The relay constructs new
   upstream headers, not browser cookies or authorization. The news relay
   shares validated articles for up to 60 seconds per publisher and retries
   failed feeds independently.
+- For shared invites, run one Node service with `SWAPPER_INVITE_DB` set
+  to an absolute path on private, persistent local storage, outside the
+  web root. The default `.swappy.local/invites.sqlite` is for development.
+  Keep the directory writable for SQLite journals. Separate replicas with
+  ephemeral files cannot share counts. Protect backups and define retention
+  and deletion procedures. A blocked commit rolls back; retry the same
+  code from the same installation after a `503`.
+- Use the same owned HTTPS host for web and `SWAPPER_INVITE_HOST` in the
+  native builds (bare hostname only). Leave it unset for builds without
+  native referrals. Allow same-origin JSON POSTs and native clients without
+  an `Origin` header. Keep request bodies under the 512-byte limit. The
+  in-memory limiter allows 60 requests per minute per socket peer, so a
+  reverse proxy can share that quota. Plan edge limits and capacity.
 - Serve the generated `/sw.js`, manifest and HTML with revalidation.
   Keep hashed `/assets/` immutable. Don't rewrite or minify the files
   after the build: the worker verifies their integrity. Publish each build
   together and retain old hashed assets for open tabs using lazy imports.
   The worker caches only the versioned shell, never API or wallet traffic.
+- If the host sets a restrictive CSP, Predictions needs HTTPS `connect-src`
+  access to `gamma-api.polymarket.com` (listings), `clob.polymarket.com`
+  (books, time and resolution), `data-api.polymarket.com` (odds history)
+  and `polymarket.com` (region check). Allow `polymarket-upload.s3.us-east-2.amazonaws.com`
+  for HTTPS `img-src`. Never proxy or cache the user's region check.
+- Keep the feed and chart sources available too. For example, allow HTTPS
+  `connect-src` for `api.hyperliquid.xyz`, `api.jup.ag` and
+  `datapi.jup.ag/v2/charts/`, and `img-src` for
+  `https://static.datapi.jup.ag/token-icons/`. The practice tour has a
+  narrower policy and cannot replace the main app server.
 - The client queue spaces requests per instance. Multiple users share the
   relay's upstream limit. Arrange Rift capacity and edge rate limits before
   public traffic; check RPC quotas, feed availability and licensing too.
@@ -349,7 +594,8 @@ Leave `SWAPPER_PERPS_LIVE_ORIGIN` unset in development. The Node server's
 `Cache-Control: no-store` and `{"origin":null}` locally. Only an explicitly
 released server process can return the exact allowed HTTPS origin matching
 the public Host. The web client must match that origin. Queries, local
-preferences, strategy codes and the cached PWA shell cannot enable Live.
+preferences, invite links, strategy codes and the cached PWA shell cannot
+release mainnet trading. This endpoint is independent of invite hosting.
 
 Native clients additionally require `SWAPPER_PERPS_LIVE_HOST` at build
 time (bare hostname, no scheme, port or path). It is empty by default.
@@ -432,6 +678,8 @@ the order before retrying; never pay twice.
 - `VITE_SOLANA_RPC_URL` — Solana RPC endpoint (default public mainnet-beta).
 - `VITE_WALLETCONNECT_PROJECT_ID` — public Reown project ID for mobile EVM
   wallet pairing. Allow your web origins in the project dashboard.
+- `SWAPPER_INVITE_DB` — Node process only. See [production hosting](#production-hosting).
+- `SWAPPER_PERPS_LIVE_ORIGIN` — Node process only. Leave unset locally.
 - `RIFT_API_KEY` — optional **server process environment** only. No key
   is needed for the keyless tier (1 request/s). `npm start` does not load
   Vite env files. Never set `VITE_RIFT_API_KEY` or put secrets in the build.
@@ -483,6 +731,7 @@ npm run test:swappy
 npm run test:radar
 npm run test:beta
 npm run test:perps
+npm run test:predictions
 npm run test:pwa
 npm run test:privy
 ```
@@ -492,32 +741,35 @@ The browser suites run in Chromium and WebKit. Build with the default
 feeds are fixtures. `test:swappy` covers research exports, local saves,
 keyboard use, optimal review and interrupted handoffs. `test:radar` covers
 the SQLite journal, two-leg quote precision, Shield disagreements, exact
-paper rechecks, watchlist conflicts, offline removal, mobile layout and
+paper rechecks, interrupted buys and sales, watchlist conflicts, offline removal and
 wallet isolation. `test:pwa` exercises
 the production server and real service worker, including the public website,
 motion controls, offline demo and app handoff in `tools/site-smoke.mjs`,
 QR import, contacts, multiple tabs, receipts and the workspace checks in
 `tools/workspace-smoke.mjs`. It checks offline copies, stale edits, the
-dashboard, mobile wallet links, extension selection,
+dashboard, two-tab invitation acceptance, Market feed, mobile wallet links, extension selection,
 cancellation, timeout and reconnect with fixtures. Chromium also checks installability and update
 waiting. Standalone display detection is simulated, not an OS installation.
-`test:perps` exercises paper fills, strategy previews, missed signals,
-reconnects, stale tabs and wallet isolation. `test:privy` uses an isolated
+`test:perps` exercises market filters, charts, leverage limits, gestures,
+review expiry, order-book freshness, paper fills, strategy previews, missed
+signals, reconnects, stale tabs and wallet isolation. `test:predictions`
+checks filters, round rollover, interrupted slides, changed prices and fees,
+one-sided books, paper exits, results, region checks and wallet isolation.
+`test:privy` uses an isolated
 in-memory build with fake SDK hooks to check login, both accounts, network
-switching, restore, deposit approval, sign-out, locked Live and refusal of
-a reviewed Testnet action. It does not send an email or change `dist/`.
+switching, restore, deposit approval, sign-out, release revocation and refusal
+of reviewed Testnet and Mainnet actions. It sends no email or real order.
 
-**Perps verification (2026-12-24 UTC):** Public metadata responded on both
-networks. The local sheet covers 177 mainnet and 157 eligible testnet
-symbols (178 distinct, including testnet-only `APEX`). Testnet `PURR`
-had no midpoint and was filtered out, not missing artwork. Signing,
-dispatch and recovery used fixtures, not a funded exchange account.
+**Perps verification (2026-12-30 UTC):** Chromium and WebKit loaded public
+Hyperliquid categories, markets, candles and depth and Jupiter token charts.
+The local sheet maps 312 exact symbols, including 134 `xyz:` contracts.
+Signing, dispatch and recovery used fixtures, not a funded exchange account.
 
 | Platform | Checked locally | Still needed |
 | --- | --- | --- |
 | Web/PWA | Chromium and WebKit, offline routes, paper and mock Privy flows | Installed PWA, production origin and real Privy session on hardware |
 | Android | Unit tests, lint, debug and unsigned release APKs; paper runs and offline strategy recovery on Android 15 emulator | Signed distribution build and physical phone checks |
-| iPhone | Signed build 11 installed and launched on iPhone 15 Pro; simulator theme, Radar, paper exit and recovery fixtures | Physical wallet handoff, Privy login and testnet recovery |
+| iPhone | Simulator market and Radar walkthroughs, review expiry, exact paper exit; signed Release 1.0 (11) installed and launched on iPhone 15 Pro | Haptic feel, physical wallet handoff, Privy login and testnet recovery |
 
 ### Before a public release
 
@@ -533,7 +785,10 @@ dispatch and recovery used fixtures, not a funded exchange account.
    backgrounding, return and restart on those devices with test fixtures.
    Browser tests are not proof of real wallet signing or settlement.
    No live order or deposit is part of these checks.
-4. Keep Live locked until account, signing and recovery flows pass
+4. Verify invitation counts across devices and a server restart. Check
+   privacy disclosures, app identity, associated domains and Android Digital
+   Asset Links for the release hosts. Test haptics on physical hardware.
+5. Keep mainnet Perps locked until account, signing and recovery flows pass
    on testnet with explicit approval and test funds only, and
    release and eligibility reviews are complete. Verify the gate fails
    closed if absent, offline, revoked or on another origin. Never use real
@@ -557,6 +812,9 @@ Marks belong to their respective owners.
 - `src/components/site/` — public website, SVG arcade and sample product tour
 - `src/components/swappy/` — workspace, boards, briefing, research and simulations
 - `src/components/perps/` and `src/lib/perps/` — markets, paper desk, Autopilot and separate wallet reviews
+- `src/components/Predictions.jsx` and `src/lib/predictions.js` — Polymarket discovery, reviews, local picks and external links
+- `invites.js` and `src/lib/invites.js` — shared invitation store and browser client
+- `src/lib/marketFeed.js` and `market-news.js` — public fills and publisher headlines
 - `src/lib/{swappy,market,brief,lab,research}.js` — local commands, public observations and calculations
 - `src/lib/radar.js` — keyless Jupiter reads, validated mints and quote-only round trips
 - `src/lib/radarPaper.js` — local paper entries and exact-quantity return estimates

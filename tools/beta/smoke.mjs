@@ -54,7 +54,10 @@ async function exercise(engine) {
         return route.continue();
       }
       reads.push(url.hostname);
-      if (url.origin === 'https://api.jup.ag' && path === '/tokens/v2/recent') {
+      if (url.origin === 'https://datapi.jup.ag' && path === `/v2/charts/${mint}`) {
+        return route.fulfill({ headers, json: { candles: [] } });
+      }
+      if (url.origin === 'https://api.jup.ag' && path === '/tokens/v2/toptrending/1h') {
         return route.fulfill({ headers, json: [{ id: mint, tokenProgram, symbol: 'DEMO', decimals: 6, launchpad: 'pump.fun',
           updatedAt: new Date(Date.now() - 2000).toISOString(), audit: { mintAuthorityDisabled: false } }] });
       }
@@ -87,11 +90,16 @@ async function exercise(engine) {
     assert.deepEqual(reads, []);
     await link('Start the tour').press('Enter');
     await button(/^Inspect DEMO/).click();
+    await button('Retry chart').waitFor();
+    assert.equal(await link('Meme perps').count(), 0);
     await button('Save mint').click();
     assert.deepEqual(JSON.parse(await local('swapper-beta-radar-v1')), [mint]);
     await button('Check on Solana').click();
-    await page.getByText(/Finalized slot 808/).waitFor();
-    await page.getByText(/Sources disagree/).waitFor();
+    const shield = page.getByRole('region', { name: 'Swappy Shield' });
+    await shield.getByText(/Finalized slot 808/).waitFor();
+    await shield.getByText(/Sources disagree/).waitFor();
+    assert.ok(await button('Buy').isDisabled());
+    assert.ok(await button('Exit Preview').isDisabled());
     assert.deepEqual(upstream.splice(0), [
       ['https://api.mainnet-beta.solana.com', 'getAccountInfo', mint],
       ['https://api.mainnet-beta.solana.com', 'getBlockTime', 808],

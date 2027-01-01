@@ -40,7 +40,8 @@ function claim(order, mode) {
 
 function exclusive(id, action) {
   const locks = globalThis.navigator?.locks;
-  return locks ? locks.request(key(id), { ifAvailable: true }, lock => {
+  // A synchronous throw can leave a Web Lock held on Node 24. Always return a promise.
+  return locks ? locks.request(key(id), { ifAvailable: true }, async lock => {
     if (!lock) throw new Error('Another tab is handling this deposit.');
     return action();
   }) : action();

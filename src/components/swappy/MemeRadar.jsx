@@ -1,16 +1,21 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { baseUnitsToDecimalString } from '../../lib/amount.js';
-import { compact, price, round, scale, stamp } from '../../lib/market.js';
-import { currentToken, exitPreview, exitSizes, loadRadar, maxSaved, radarKey, radarPercent, radarPins, radarQuery,
+import { compact, round, scale, stamp } from '../../lib/market.js';
+import { currentToken, exitPreview, exitSizes, jupiterLink, loadRadar, loadRadarCandles, maxSaved, radarKey, radarPercent, radarPins, radarPrice, radarQuery,
   rateError, shortMint, staleToken } from '../../lib/radar.js';
 import { radarPositions } from '../../lib/radarPaper.js';
 import { checkShield, staleShield } from '../../lib/shield.js';
-import { Choices, ConfirmButton, useLocal } from './Controls.jsx';
-import { RadarPaper, TrackEntry } from './RadarPaper.jsx';
+import { LiveMode, stillLive } from '../../lib/tradingMode.js';
+import { MarketChart } from '../MarketChart.jsx';
+import { Sheet } from '../Sheet.jsx';
+import { TradeActions, TradeWheel, useTradeVisit } from '../TradeControls.jsx';
+import { ConfirmButton, useLocal } from './Controls.jsx';
+import { Position, RadarPaper, TrackEntry } from './RadarPaper.jsx';
 import { ShieldEvidence } from './ShieldEvidence.jsx';
 import './radar.css';
 
-const money = n => n == null ? 'Unknown' : compact(n);
+const money = n => n == null ? 'Unknown' : n > 0n && n < scale / 100n ? '<$0.01' :
+  compact(n).replace(/\.00(?=[KMBT])|(?<=\.\d)0(?=[KMBT])/, '');
 const digits = n => n == null ? 'Unknown' : n.toLocaleString('en-US');
 const tone = n => n < 0n ? 'down' : n > 0n ? 'up' : '';
 const time = n => new Date(n).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -52,11 +57,50 @@ function ScopeMark({ busy }) {
   </svg>;
 }
 
-function TokenChecks({ row, now, enabled, paper }) {
+function TokenArt({ item }) {
+  return <span className="radar-avatar" aria-hidden="true">
+    <bdi>{[...item.symbol].slice(0, 2).join('')}</bdi>
+    {item.icon && <img key={item.icon} src={item.icon} alt="" loading="lazy" decoding="async"
+      width="48" height="48" referrerPolicy="no-referrer" onError={event => { event.currentTarget.hidden = true; }} />}
+  </span>;
+}
+
+function TokenRow({ token, now, graduated, inspect }) {
+  const row = currentToken(token, now);
+  const stale = staleToken(row, now);
+  const cap = money(row.cap), usd = radarPrice(row.price), change = radarPercent(row.move);
+  const date = graduated ? row.graduated : row.pool;
+  const label = [
+    `Inspect ${row.symbol}`, shortMint(row.mint), `market cap ${cap}`, `price ${usd}`, `1h move ${change}`,
+    `liquidity ${money(row.liquidity)}`, `1h volume ${money(row.volume)}`, `pool age ${age(row.pool, now)}`,
+    row.launchpad, row.graduated && `graduated ${age(row.graduated, now)} ago`, stale && 'stale', row.flagged && 'flagged',
+  ].filter(Boolean).join(', ');
+  return <button type="button" data-mint={row.mint} className="radar-columns" onClick={inspect} aria-label={label}>
+    <span className="radar-coin">
+      <TokenArt item={row} />
+      <span>
+        <span className="radar-ticker">
+          <bdi title={row.name}>{row.symbol}</bdi>
+          <span title={row.mint}>{row.mint.slice(0, 4)}&hellip;{row.mint.slice(-4)}</span>
+        </span>
+        {!stale && <small>{row.cap == null ? 'MC unknown' : `${cap} MC`}{date && ` · ${age(date, now)}`}</small>}
+        {(stale || row.flagged) && <small className="down">{[stale && 'Stale', row.flagged && 'Flagged'].filter(Boolean).join(' / ')}</small>}
+      </span>
+    </span>
+    <span className="radar-depth">{money(row.liquidity)}</span>
+    <span className="radar-volume">{money(row.volume)}</span>
+    <span className="radar-price">{usd}<small className={tone(row.move)}>{change}</small></span>
+  </button>;
+}
+
+function TokenChecks({ row, now, enabled, paper, showPerps, children }) {
+  const live = React.useContext(LiveMode);
   const [state, setState] = useState({});
+  const [side, setSide] = useState(null);
+  const [receipt, setReceipt] = useState('');
   const request = useRef(null);
   useEffect(() => {
-    if (!enabled) setState({});
+    if (!enabled) { setState({}); setSide(null); }
     return () => request.current?.abort();
   }, [enabled]);
   const result = enabled && state.result;
@@ -76,9 +120,59 @@ function TokenChecks({ row, now, enabled, paper }) {
         'Solana controls unknown. Check your connection and try again.' });
     }
   }
-  const blocked = row.flagged ? 'Exit Preview is unavailable for a flagged mint.' : result?.blocked ||
-    (result?.conflict && 'Refresh the token and recheck the controls before previewing an exit.');
+  const blocked = row.flagged ? 'This mint is flagged. Trading and exit previews are unavailable.' : result?.blocked ||
+    (result?.conflict && 'Sources disagree. Refresh the token and recheck its controls.');
+  const available = enabled && !blocked && !state.busy;
+  const entry = paper.value?.find(item => item.mint === row.mint);
+  function complete(note) { setSide(null); setReceipt(note); }
   return <>
+    {live ? <div className="radar-spot">
+      <h3>Live spot &middot; Jupiter</h3>
+      <TradeActions spot live canBuy={available && !!reading} canSell={available && !!reading}
+        choose={buy => setSide(buy ? 'buy' : 'sell')} />
+      <small>{blocked || (reading ? 'Review on Jupiter. No wallet or amount is sent.' : 'Use Check on Solana below to verify this mint first.')}</small>
+      {side && available && reading && <Sheet title="Continue to Jupiter?" onClose={() => setSide(null)} className="trade-sheet">
+        <div className="trade-content">
+          <strong>{side === 'buy' ? `Buy ${row.symbol} with USDC` : `Sell ${row.symbol} for USDC`} on Solana</strong>
+          <code>{row.mint}</code>
+          <p>Check the exact mint, price, slippage and fees on Jupiter before signing. This uses real funds. You may not be able to sell.</p>
+          <a className="pm-action" target="_blank" rel="noopener noreferrer" href={jupiterLink(row.mint, side === 'buy')}
+            onClick={event => {
+              if (!stillLive() || !navigator.onLine || staleToken(row, Date.now()) || staleShield(reading, Date.now())) event.preventDefault();
+              setSide(null);
+            }}>Open on Jupiter &#8599;</a>
+        </div>
+      </Sheet>}
+    </div> : <div className="radar-spot">
+      <div className="sw-row">
+        <h3>Paper spot</h3>
+        {showPerps && <a href="#meme-perps">Meme perps <span aria-hidden="true">&#8599;</span></a>}
+      </div>
+      <TradeActions spot canBuy={available && !entry && !!paper.value && paper.value.length < maxSaved}
+        canSell={available && !!entry} choose={buy => setSide(buy ? 'buy' : 'sell')} />
+      {blocked ? <small className="down">{blocked}</small> :
+        <small>{!paper.value ? 'Open Paper to check local storage.' : entry ?
+          `On paper: ${entry.size} USDC. Sell checks your exact token quantity.` :
+          paper.value.length >= maxSaved ? 'Paper is full. Remove a position to add another.' :
+          'Buy with virtual USDC. Only held paper tokens can be sold.'}</small>}
+      {receipt && <b role="status">{receipt}</b>}
+    </div>}
+    {!live && available && side && <Sheet className="trade-sheet" title={`Paper ${side}`} onClose={() => setSide(null)}>
+      <div className="trade-content">
+        {side === 'buy' ? <>
+          <h3><bdi>{row.symbol}</bdi> / Solana</h3>
+          <code>{row.mint}</code>
+          <ExitPreview {...{ row, now, paper, complete }} />
+        </> : entry ? <>
+          <small>Checks the mint on Solana and sends the mint and original quantity to Jupiter. No wallet or trades.</small>
+          <Position key={`${entry.opened}:${entry.units}:${entry.size}`} {...{ entry, now, paper, complete }} active={available} />
+          <small>Estimates exclude slippage, network fees and rent. A quote does not guarantee a sale.</small>
+          {paper.error && <p role="alert">{paper.error}</p>}
+        </> : <p role="alert">This paper position is no longer open.</p>}
+        <button type="button" className="trade-cancel" onClick={() => setSide(null)}>Go back</button>
+      </div>
+    </Sheet>}
+    {children}
     <section className="radar-checks" aria-label="Swappy Shield">
       <div className="sw-row">
         <h3><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -97,21 +191,17 @@ function TokenChecks({ row, now, enabled, paper }) {
         {state.busy ? 'Checking Solana...' : result ? 'Recheck on Solana' : 'Check on Solana'}
       </button>
       <small>Swapper sends this mint and its slot number to Solana&rsquo;s public node. No wallet address is sent.</small>
+      {!live && <button type="button" disabled={!available} onClick={() => setSide('buy')}>Exit Preview</button>}
     </section>
-    <ExitPreview {...{ row, now, paper }} enabled={enabled && !blocked && !state.busy}
-      reason={blocked || (state.busy ? 'Waiting for the mint check.' : null)} />
   </>;
 }
 
-function ExitPreview({ row, now, enabled, reason, paper }) {
+function ExitPreview({ row, now, paper, complete }) {
   const [size, setSize] = useState('25');
   const [state, setState] = useState({});
   const active = useRef(null);
   const feedback = useRef(null);
   useEffect(() => () => active.current?.abort(), []);
-  useEffect(() => {
-    if (!enabled) { active.current?.abort(); setState({}); }
-  }, [enabled]);
   useEffect(() => {
     if (state.result || state.error) feedback.current?.scrollIntoView({ block: 'nearest' });
   }, [state]);
@@ -121,7 +211,7 @@ function ExitPreview({ row, now, enabled, reason, paper }) {
     setSize(amount);
   }
   async function check() {
-    if (!enabled || state.busy || document.hidden || staleToken(row, Date.now())) return;
+    if (state.busy || document.hidden || !navigator.onLine || staleToken(row, Date.now())) return;
     const controller = new AbortController();
     active.current = controller;
     setState({ busy: true });
@@ -132,17 +222,17 @@ function ExitPreview({ row, now, enabled, reason, paper }) {
       if (!controller.signal.aborted) setState({ error: error.message });
     }
   }
-  const result = enabled && state.result;
+  const result = state.result;
   const tick = result ? readingTime(now, result.checked) : now;
   return <section className="radar-exit" aria-labelledby="exit-title">
-    <h3 id="exit-title">Exit Preview</h3>
+    <b id="exit-title">Virtual amount in USDC</b>
+    <TradeWheel label="virtual USDC" values={exitSizes} value={size} change={change} />
     <p>Jupiter receives the mint and amounts for two quotes. No wallet address is sent. Nothing is bought or sold.</p>
-    <Choices label="Sample size" value={size} change={change} items={Object.fromEntries(exitSizes.map(n => [n, `${n} USDC`]))} />
-    <button className="radar-primary" onClick={check} disabled={!enabled || state.busy} aria-busy={!!state.busy}>
+    <button className="radar-primary" onClick={check} disabled={state.busy} aria-busy={!!state.busy}>
       {state.busy ? 'Checking both directions...' : 'Check round trip'}
     </button>
-    <div ref={feedback} role="status" aria-live="polite">
-      {!enabled ? <p>{reason || 'Reconnect and refresh the token to check prices.'}</p> : state.error ? <p>{state.error}</p> :
+    <div ref={feedback} role="status">
+      {state.error ? <p>{state.error}</p> :
         result && (tick >= result.expires || tick < result.checked ?
           <p>Preview expired. Check again for new prices.</p> : <>
             <small>Estimated return on {size} USDC</small>
@@ -150,14 +240,15 @@ function ExitPreview({ row, now, enabled, reason, paper }) {
             <b>Difference: {result.difference} USDC ({result.change})</b>
             <small>Return quote uses {baseUnitsToDecimalString(BigInt(result.tokenUnits), row.decimals)} <bdi>{row.symbol}</bdi>.</small>
             <small>{result.routes} &middot; Checked {time(result.checked)} &middot; Expires {time(result.expires)}</small>
-            <TrackEntry {...{ row, paper }} preview={result} />
           </>)}
     </div>
+    {result && tick >= result.checked && tick < result.expires &&
+      <TrackEntry {...{ row, paper, complete }} preview={result} />}
     <small>Jupiter Swap V2 (Ultra). Separate quotes ignore your first trade&rsquo;s effect, slippage, network fees and rent. They do not prove you can sell.</small>
   </section>;
 }
 
-function Details({ row, saved, canSave, toggle, back, now: tick, active, problem, paper }) {
+function Details({ row, saved, canSave, toggle, back, now: tick, active, problem, paper, showPerps, visit }) {
   const [snapshot, setItem] = useState(row);
   const now = readingTime(tick, snapshot.checked);
   const item = currentToken(snapshot, now);
@@ -196,30 +287,39 @@ function Details({ row, saved, canSave, toggle, back, now: tick, active, problem
   }
   const stale = staleToken(item, now);
   const count = item.buys != null && item.sells != null && item.buys + item.sells;
-  return <section className="sw-block radar" aria-label="Token details">
+  return <section className="sw-block radar radar-detail" aria-label="Token details">
     <div className="sw-row">
       <button ref={top} onClick={back}>&larr; Back to results</button>
       <button aria-pressed={saved} disabled={!canSave} onClick={() => toggle(item.mint)}>{saved ? 'Unsave mint' : 'Save mint'}</button>
     </div>
     {problem && <p role="alert">{problem}</p>}
-    <div className="radar-identity">
+    <div className="radar-chart-title">
       <small>Solana &middot; <bdi>{item.launchpad || 'Token'}</bdi> &middot; {item.verified == null ?
         'Verification unknown' : item.verified ? 'Jupiter verified' : 'Unverified'}</small>
-      <h2><bdi>{item.symbol}</bdi></h2>
-      <p><bdi>{item.name}</bdi></p>
-      <small>Mint, not a wallet. Tickers can repeat.</small>
-      <code>{item.mint}</code>
-      <MintActions mint={item.mint} />
+      <h2><TokenArt item={item} /><bdi>{item.symbol}</bdi></h2>
+      {item.name !== item.symbol && <p><bdi>{item.name}</bdi></p>}
+      {!stale && <div className="sw-row">
+        <strong>{radarPrice(item.price)}</strong><b className={tone(item.move)}>{radarPercent(item.move)} / 1h</b>
+      </div>}
     </div>
-    <div className="sw-row">
-      <small>Jupiter Tokens V2 &middot; Checked {time(item.checked)}<br />{item.updated ? `Updated ${stamp(item.updated)}` : 'Update time unknown'}</small>
-      <button onClick={refresh} disabled={!active || busy}>{busy ? 'Checking...' : 'Refresh token'}</button>
-    </div>
+    {!stale && <MarketChart active={active} source={`${item.mint}:${revision}`} format={radarPrice}
+      load={range => loadRadarCandles(item.mint, range)} />}
     {error && <p role="alert">{error}</p>}
     {stale && <p className="radar-warning">Stale or undated data. Refresh the token for Shield and Exit Preview.</p>}
     {item.flagged && <p className="radar-warning">Jupiter flagged this mint as suspicious.</p>}
+    <TokenChecks key={`${revision}:${visit}`} row={item} {...{ now, paper, showPerps }} enabled={active && !busy && !error && !stale}>
+      <div className="radar-identity">
+        <small>Mint, not a wallet. Tickers can repeat.</small>
+        <code>{item.mint}</code>
+        <MintActions mint={item.mint} />
+      </div>
+      <div className="sw-row">
+        <small>Jupiter Tokens V2 &middot; Checked {time(item.checked)}<br />{item.updated ? `Updated ${stamp(item.updated)}` : 'Update time unknown'}</small>
+        <button onClick={refresh} disabled={!active || busy}>{busy ? 'Checking...' : 'Refresh token'}</button>
+      </div>
+    </TokenChecks>
     <dl className="radar-stats">
-      <div><dt>Price</dt><dd>{item.price == null ? 'Unknown' : price(item.price)}</dd></div>
+      <div><dt>Price</dt><dd>{radarPrice(item.price)}</dd></div>
       <div><dt>Market cap</dt><dd>{money(item.cap)}</dd></div>
       <div><dt>Liquidity</dt><dd>{money(item.liquidity)}</dd></div>
       <div><dt>1h change</dt><dd className={tone(item.move)}>{radarPercent(item.move)}</dd></div>
@@ -246,16 +346,18 @@ function Details({ row, saved, canSave, toggle, back, now: tick, active, problem
         `${baseUnitsToDecimalString(round(item.score * 100n, scale), 2)} / 100`}</b></div>
       <small>Jupiter scores trading activity, not token safety.</small>
     </div>
-    <TokenChecks key={revision} row={item} {...{ now, paper }} enabled={active && !busy && !error && !stale} />
   </section>;
 }
 
-export function MemeRadar({ now: tick, online, foreground, storageKey = radarKey }) {
+export function MemeRadar({ now: tick, online, foreground, storageKey = radarKey, showPerps = false }) {
+  const live = React.useContext(LiveMode);
+  const { visit } = useTradeVisit();
   const pins = useLocal(storageKey, radarPins, [], true);
   const paper = useLocal(`${storageKey}:paper`, radarPositions, [], true);
   const [term, setTerm] = useState('');
   const [invalid, setInvalid] = useState(false);
-  const [feed, setFeed] = useState({ tab: 'recent' });
+  const [feed, setFeed] = useState({ tab: 'trending' });
+  const [showSearch, setShowSearch] = useState(false);
   const [selected, setSelected] = useState(null);
   const [state, setState] = useState({});
   const [pump, setPump] = useState(false);
@@ -300,32 +402,37 @@ export function MemeRadar({ now: tick, online, foreground, storageKey = radarKey
     setFeed({ tab, query });
     setLimit(15);
     if (['saved', 'paper', 'search'].includes(tab)) setPump(false);
-    if (tab !== 'search') setTerm('');
+    if (tab !== 'search') { setTerm(''); setShowSearch(false); }
     setInvalid(false);
   }
   if (selected) {
     const pinned = saved.includes(selected.mint);
     const full = saved.length === maxSaved && !pinned;
-    return <Details row={selected} {...{ toggle, now, active, paper }} saved={pinned} canSave={!!pins.value && !full}
+    return <Details row={selected} {...{ toggle, now, active, paper, showPerps, visit }} saved={pinned} canSave={!!pins.value && !full}
       problem={pins.error || (full && 'Saved list full. Remove a mint before adding another.')}
       back={() => { restore.current = selected.mint; setSelected(null); pins.resetError(); }} />;
   }
-  const header = <>
+  return <section className="sw-block radar radar-board" aria-label="Solana Meme Radar" ref={list} tabIndex={-1}>
     <div className="radar-banner">
       <ScopeMark busy={!!busy} />
-      <div><small>Solana / Read only</small><h2>Meme Radar</h2>
-        <p>High risk. Check the mint, not just the ticker. No live trading.</p></div>
+      <div><h2>Meme Radar</h2><small>Solana &middot; {live ? 'Live via Jupiter' : 'Paper trading'} &middot; High risk</small></div>
+      <button type="button" aria-label={showSearch ? 'Close search' : 'Search tokens'} aria-expanded={showSearch}
+        onClick={() => feed.tab === 'search' ? choose('trending') : setShowSearch(!showSearch)}>
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor"
+          strokeLinecap="round" strokeWidth="2.25">
+          <path d={showSearch ? 'M6 6l12 12M6 18 18 6' : 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6'} />
+        </svg>
+      </button>
+      {!local && !empty && <button type="button" aria-label={data.error ? 'Retry' : 'Refresh'}
+        title={data.checked ? `Checked ${time(data.checked)}` : 'Refresh'} disabled={!!busy || !active}
+        onClick={() => setFeed({ ...feed })}>
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor"
+          strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.25">
+          <path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6" />
+        </svg>
+      </button>}
     </div>
-    <Choices label="Radar feed" items={{ recent: 'New pools', graduated: 'Graduated', older: '30d+ pools',
-      trending: 'Trending', saved: `Saved (${saved.length})`, paper: `Paper (${paper.value?.length ?? 0})` }} value={feed.tab} change={choose} />
-  </>;
-  if (local) return <section className="sw-block radar" aria-label="Solana Meme Radar">
-    {header}
-    <RadarPaper {...{ paper, active, now }} />
-  </section>;
-  return <section className="sw-block radar" aria-label="Solana Meme Radar" ref={list} tabIndex={-1}>
-    {header}
-    <form className="radar-search" onSubmit={event => {
+    {showSearch && <form className="radar-search" onSubmit={event => {
       event.preventDefault();
       if (!active || searching) return;
       const value = radarQuery(term);
@@ -335,54 +442,54 @@ export function MemeRadar({ now: tick, online, foreground, storageKey = radarKey
       } else choose('search', value);
     }}>
       <label htmlFor="radar-query">Ticker or full Solana mint</label>
-      <input id="radar-query" type="search" placeholder="BONK or name:Bonk" value={term}
+      <input id="radar-query" type="search" placeholder="BONK or name:Bonk" value={term} autoFocus
         autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={90} aria-invalid={invalid}
         aria-describedby={invalid ? 'radar-invalid' : 'radar-privacy'} onChange={event => { setTerm(event.target.value); setInvalid(false); }} />
       <button type="submit" disabled={!active || !term.trim() || searching} aria-busy={searching}>Search</button>
-    </form>
-    {invalid && <p id="radar-invalid" role="alert">Enter one ticker, a full mint or name: followed by up to 31 letters, digits or spaces.</p>}
-    <small id="radar-privacy">Use name: for an exact name. Jupiter receives searches and your mint IDs when you open Saved.</small>
+      {invalid && <p id="radar-invalid" role="alert">Enter one ticker, a full mint or name: followed by up to 31 letters, digits or spaces.</p>}
+      <small id="radar-privacy">Jupiter receives this search. Use name: for an exact name.</small>
+    </form>}
+    <div className="radar-tabs" role="group" aria-label="Radar lists">
+      <button type="button" aria-pressed={!local && !watching} onClick={() => choose('trending')}>Tokens</button>
+      <button type="button" aria-pressed={watching} aria-description="Sends saved mints to Jupiter for current data"
+        onClick={() => choose('saved')}>Saved ({saved.length})</button>
+      {!live && <button type="button" aria-pressed={local} onClick={() => choose('paper')}>Paper ({paper.value?.length ?? 0})</button>}
+    </div>
+    {local ? <RadarPaper key={visit} {...{ paper, active, now }} /> : <>
+    {discovery && <div className="radar-filter" role="group" aria-label="Radar feed">
+      {Object.entries({ trending: 'Trending', recent: 'New pools', graduated: 'Graduated', older: '30d+ pools' })
+        .map(([id, title]) => <button type="button" key={id} aria-pressed={feed.tab === id} onClick={() => choose(id)}>{title}</button>)}
+      <button type="button" aria-pressed={pump} onClick={() => { setPump(!pump); setLimit(15); }}>Pump.fun only</button>
+    </div>}
+    {feed.tab === 'graduated' && <small>Graduated in the last 7 days among Jupiter&rsquo;s top 100 traded over 24h.</small>}
+    {feed.tab === 'older' && <small>First pool at least 30 days ago among Jupiter&rsquo;s top 100 traded over 24h.</small>}
+    {feed.tab === 'search' && <small>Exact matches for <bdi>{feed.query}</bdi></small>}
     {pins.error && <p role="alert">{pins.error}</p>}
     {!pins.value && <ConfirmButton label="Reset saved mints" title="Reset saved mints?" action="Reset"
       onConfirm={() => pins.save(null)}>This removes the unreadable Radar list on this device only.</ConfirmButton>}
-    <div className="sw-row">
-      <div><h3>{({ recent: 'Newest pools', graduated: 'Graduated in 7d', older: 'Pools 30 days or older',
-        trending: 'Trending over 1h', saved: 'Saved mints', search: 'Exact matches' })[feed.tab]}</h3>
-        {data.checked && <small>Checked {time(data.checked)} &middot; {rows.length} {rows.length === 1 ? 'result' : 'results'}</small>}</div>
-      {!empty && <button disabled={!!busy || !active} onClick={() => setFeed({ ...feed })}>{data.error ? 'Retry' : 'Refresh'}</button>}
-    </div>
-    {discovery && <div className="radar-filter">
-      <button type="button" aria-pressed={pump} onClick={() => { setPump(!pump); setLimit(15); }}>Pump.fun only</button>
-      <small>{feed.tab === 'graduated' ? "Reported graduations among Jupiter's top 100 traded over 24h." :
-        feed.tab === 'older' ? "First pool age among Jupiter's top 100 traded over 24h. Age is not a safety check." :
-          'Launchpad or meme tag on Jupiter. Open a mint for Swappy Shield.'}</small>
-    </div>}
     {empty ? <p>Open a token and choose Save mint to follow it here.</p> :
       !online ? <p role="status">Offline. Saved mints are still available. Reconnect for prices.</p> :
-      busy ? <div className="radar-loading" role="status">Checking Jupiter...</div> :
+      busy ? <div className="radar-loading" role="status">Checking Jupiter...
+        {Array.from({ length: 5 }, (_, i) => <span key={i} aria-hidden="true" />)}
+      </div> :
       data.error ? <p role="alert">{data.error}</p> : !rows.length && !watching ?
         <p role="status">{pump ? 'No Pump.fun matches. Turn off the filter or try another feed.' : 'No matching tokens. Try another feed or a full mint.'}</p> : null}
     {!!rows.length && <div className="radar-list">
-      <div className="radar-columns" aria-hidden="true"><span>Token / Pool age</span><span>Liquidity</span><span>1h move</span></div>
-      {rows.slice(0, limit).map(token => {
-        const row = currentToken(token, now);
-        const stale = staleToken(row, now);
-        return <button key={row.mint} data-mint={row.mint} className="radar-columns" onClick={() => setSelected(token)}
-          aria-label={`Inspect ${row.symbol}, ${shortMint(row.mint)}, pool age ${age(row.pool, now)}, liquidity ${money(row.liquidity)}, 1h move ${radarPercent(row.move)}${row.launchpad ? `, ${row.launchpad}` : ''}${row.graduated ? `, graduated ${age(row.graduated, now)} ago` : ''}${stale ? ', stale' : ''}${row.flagged ? ', flagged' : ''}`}>
-          <span><bdi>{row.symbol}</bdi> <small>{shortMint(row.mint)} / {age(row.pool, now)}</small>
-            {row.launchpad && <small><bdi>{row.launchpad}</bdi>{row.graduated ? ` / Graduated ${age(row.graduated, now)} ago` : ''}</small>}
-            {(stale || row.flagged) && <small className="down">{[stale && 'Stale', row.flagged && 'Flagged'].filter(Boolean).join(' / ')}</small>}</span>
-          <span>{money(row.liquidity)}</span>
-          <span className={tone(row.move)}>{radarPercent(row.move)}</span>
-          <span aria-hidden="true">&rsaquo;</span>
-        </button>;
-      })}
+      <div className="radar-columns" aria-hidden="true">
+        <span>Token / Market cap</span><span className="radar-depth">Liquidity</span>
+        <span className="radar-volume">1h volume</span><span>Price / 1h</span>
+      </div>
+      {rows.slice(0, limit).map(token => <TokenRow key={token.mint} token={token} now={now}
+        graduated={feed.tab === 'graduated'} inspect={() => setSelected(token)} />)}
     </div>}
     {rows.length > limit && <button type="button" onClick={() => setLimit(limit + 15)}>Show more tokens</button>}
     {!busy && missing.map(mint => <div key={mint} className="sw-row">
       <div><small>No current data</small><code>{mint}</code></div>
       <button aria-label={`Remove ${shortMint(mint)}`} onClick={() => toggle(mint)}>Remove</button>
     </div>)}
-    <small>Pool age starts at the first reported pool, not token creation. Data can lag. A listing is not a safety check.</small>
+    {data.checked && <small>Jupiter &middot; Checked {time(data.checked)} &middot; {rows.length} {rows.length === 1 ? 'result' : 'results'}</small>}
+    <small>Check the mint, not the artwork or ticker. Opening a token requests its chart from Jupiter. Pool age starts at the first reported pool.
+      Opening Saved sends your saved mints to Jupiter. {live ? 'Confirm real trades on Jupiter.' : 'No live trading.'}</small>
+    </>}
   </section>;
 }

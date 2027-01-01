@@ -105,6 +105,7 @@ const toolQuestions = new Set([
 export function interpret(input, topic, favorites = defaultBoard.symbols) {
   const text = input.trim().toLowerCase().replace(/[?!]$/, '').replace(/\s+/g, ' ').replace("what's", 'what is');
   if (!text || text.length > 180) throw new Error('Use one short request at a time.');
+  if (/^(?:(?:show (?:me )?|open )(?:the )?)?(?:market feed|public trades|crypto news|what (?:are )?(?:people|others) (?:are )?trading)$/.test(text)) return { page: 'feed' };
   if (needsTradingLimits(text)) return { page: 'help', limits: true };
   if (vagueReply(text)) return { page: 'help', clarify: true };
   if (toolQuestions.has(text.replace(/[.?! ]+$/, ''))) return { page: 'help', tools: true };

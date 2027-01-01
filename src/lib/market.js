@@ -13,6 +13,13 @@ export function marketName(word) {
 }
 
 export const periods = { day: '1D', week: '1W', month: '1M', year: '1Y' };
+export const chartWindows = {
+  '1H': { interval: '1m', step: 60000, count: 60, jupiter: '1_MINUTE' },
+  '1D': { interval: '15m', step: 900000, count: 96, jupiter: '15_MINUTE' },
+  '1W': { interval: '1h', step: 3600000, count: 168, jupiter: '1_HOUR' },
+  '1M': { interval: '4h', step: 14400000, count: 180, jupiter: '4_HOUR' },
+  '1Y': { interval: '1d', step: 86400000, count: 365, jupiter: '1_DAY' },
+};
 export const duration = period => ({ day: 1, week: 7, month: 30, year: 365 })[period] * 86_400_000;
 export const scale = 10n ** 18n;
 export const round = (n, d) => (n + d / 2n) / d;

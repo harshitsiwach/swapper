@@ -33,17 +33,19 @@ for (const engine of [chromium, webkit]) {
     const errors = [];
     const user = '0x' + '1'.repeat(40);
     const venue = perpsFixture(user);
+    let released = false;
+    let accountHost = 'https://api.hyperliquid-testnet.xyz';
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => {
       const request = route.request();
       const { origin: host, pathname } = new URL(request.url());
       if (host === origin && pathname === '/perps-release' && request.method() === 'GET') {
-        return route.fulfill({ json: { origin: null }, headers: { 'cache-control': 'no-store' } });
+        return route.fulfill({ json: { origin: released ? origin : null }, headers: { 'cache-control': 'no-store' } });
       }
       if (['https://api.hyperliquid.xyz', 'https://api.hyperliquid-testnet.xyz'].includes(host) &&
           pathname === '/info' && request.method() === 'POST') {
         const query = request.postDataJSON();
-        if (query.user && (query.user !== user || host !== 'https://api.hyperliquid-testnet.xyz')) errors.push(query.type);
+        if (query.user && (query.user !== user || host !== accountHost)) errors.push(query.type);
         return route.fulfill({ headers: { 'Access-Control-Allow-Origin': origin }, json: venue.read(query) });
       }
       if (host === origin && pathname === `/rift/order/${order.id}` && request.method() === 'GET') {
@@ -69,7 +71,10 @@ for (const engine of [chromium, webkit]) {
     });
     page.setDefaultTimeout(8000);
     const button = name => page.getByRole('button', { name, exact: true });
-    const open = () => page.locator('.wallet-strip button').first().click();
+    const open = async () => {
+      await button('Profile').click();
+      await button('Wallets').click();
+    };
     const calls = () => page.evaluate(() => window.privyCalls);
     await page.goto(origin + '/wallets');
     await button('Continue with Privy').waitFor();
@@ -80,7 +85,7 @@ for (const engine of [chromium, webkit]) {
     await page.evaluate(() => { window.refuse = false; });
     await open();
     await button('Continue with Privy').click();
-    await button('Show balances').waitFor();
+    await page.locator('.profile-button[data-connected=true]').waitFor();
     assert.deepEqual(await calls(), ['login', 'login', 'eth_chainId', 'eth_accounts', 'eth_chainId']);
     await open();
     assert.equal(await page.locator('.wallet-address').count(), 2);
@@ -89,7 +94,7 @@ for (const engine of [chromium, webkit]) {
     await open();
     await page.getByRole('dialog').getByRole('button', { name: 'Switch to Base' }).click();
     await page.waitForFunction(() => window.privyCalls.includes('switch:8453'));
-    await button('Show balances').waitFor();
+    await page.locator('.profile-button[data-connected=true]:enabled').waitFor();
     await page.goto(origin + '/home');
     await button('Watch demo').click();
     await button('Next step').click();
@@ -101,6 +106,7 @@ for (const engine of [chromium, webkit]) {
     await button('Refresh report').waitFor();
     assert.equal(await calls(), undefined, 'Opening public research must not restore a wallet');
     await page.evaluate(o => {
+      localStorage.setItem('swapper-trading-mode-v1', '"live"');
       localStorage.setItem('swapper-orders-v1', JSON.stringify([{
         localId: 'fixture', orderId: o.id, quoteId: o.quote_id, vaultId: o.vault_id, format: o.format,
         fromId: o.from, toId: o.to, amountIn: o.amount_in, estimatedOut: '100', status: o.status,
@@ -138,14 +144,26 @@ for (const engine of [chromium, webkit]) {
     await page.waitForFunction(() => !!window.finishLogout);
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('swapper-privy-connection-v1'))), 'off');
     await page.evaluate(() => window.finishLogout());
-    await button('Connect EVM wallet').waitFor();
+    await page.locator('.profile-button[data-connected=false]:enabled').waitFor();
     assert.equal((await calls()).at(-1), 'logout');
     await page.goto(origin + '/wallets');
     await button('Continue with Privy').waitFor();
     assert.equal(await calls(), undefined, 'A signed-out app must not restore');
+    await page.evaluate(() => localStorage.removeItem('swapper-trading-mode-v1'));
     await page.goto(origin + '/perps?live=true');
-    await button('Review paper long').waitFor();
+    await page.locator('#contract-BTC').waitFor();
+    assert.equal(await button('Mainnet').getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('.pp-wallet').count(), 0);
+    await button('Testnet').click();
+    await page.getByRole('heading', { name: 'Testnet prices' }).waitFor();
+    assert.equal(await button('Continue with Privy').count(), 0);
+    await button('Profile').click();
+    await page.getByText('Settings', { exact: true }).click();
     await button('Live').click();
+    await button('Enable Live trading').click();
+    await button('Close Profile').click();
+    assert.equal(await button('Testnet').getAttribute('aria-pressed'), 'true');
+    await button('Mainnet').click();
     await page.getByRole('heading', { name: 'Live trading locked' }).waitFor();
     await button('Try testnet').click();
     await button('Continue with Privy').waitFor();
@@ -190,10 +208,38 @@ for (const engine of [chromium, webkit]) {
     assert.equal(attempt.options.address, user);
     assert.equal(attempt.options.uiOptions.showWalletUIs, true);
     assert.equal((await calls()).filter(name => name === 'signTypedData').length, 1);
+    // Only this intercepted HTTPS origin may advertise an enabled release.
+    // The mock wallet always declines. No exchange transport is allowed.
+    accountHost = 'https://api.hyperliquid.xyz';
+    released = true;
+    await button('Mainnet').click();
+    await button('Check live account').click();
+    await margin.fill('20');
+    await button('Review live long').click();
+    await dialog.getByText('Open BTC long').waitFor();
+    assert.ok(await button('Sign live action').isDisabled());
+    await dialog.getByRole('checkbox').check();
+    released = false;
+    await button('Sign live action').click();
+    await page.getByText('Live trading is locked on this site.').waitFor();
+    assert.equal((await calls()).filter(name => name === 'signTypedData').length, 1, 'Revocation must stop before Privy');
+    released = true;
+    await button('Review live long').click();
+    await dialog.getByRole('checkbox').check();
+    await button('Sign live action').click();
+    await page.getByText(/Nothing was submitted/).waitFor();
+    assert.equal(await page.evaluate(() => window.attempt.typed.message.source), 'a');
+    assert.equal((await calls()).filter(name => name === 'signTypedData').length, 2);
+    await button('Profile').click();
+    await page.getByText('Settings', { exact: true }).click();
     await button('Paper').click();
+    await button('Close Profile').click();
+    await page.locator('#contract-BTC').click();
+    await button('Long').click();
     await button('Review paper long').waitFor();
+    assert.equal(await button('Slide to buy').count(), 0);
     assert.equal(await page.locator('.pp-wallet').count(), 0);
     assert.deepEqual(errors, []);
-    console.log(`${engine.name()}: Privy login, restore, switch, deposits, refusal lock, sign-out, locked live mode and reviewed testnet refusal passed.`);
+    console.log(`${engine.name()}: Privy fixtures, login, restore, refusal lock, sign-out, release revocation and reviewed testnet/mainnet refusal passed.`);
   } finally { await browser.close(); }
 }

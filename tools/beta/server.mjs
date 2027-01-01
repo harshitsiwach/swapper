@@ -11,8 +11,8 @@ const types = {
 };
 const policy = [
   "default-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'none'",
-  "script-src 'self'", "style-src 'self' 'unsafe-inline'", "font-src 'self'", "img-src 'self' data:",
-  "connect-src 'self' https://api.jup.ag/tokens/v2/ https://api.jup.ag/swap/v2/order " +
+  "script-src 'self'", "style-src 'self' 'unsafe-inline'", "font-src 'self'", "img-src 'self' data: https://static.datapi.jup.ag/token-icons/",
+  "connect-src 'self' https://api.jup.ag/tokens/v2/ https://api.jup.ag/swap/v2/order https://datapi.jup.ag/v2/charts/ " +
     'https://api.coinbase.com/v2/ https://api.alternative.me/fng/ https://api.coingecko.com/api/v3/coins/markets https://api.llama.fi/v2/chains',
 ].join('; ');
 

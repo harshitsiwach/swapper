@@ -1,0 +1,139 @@
+.pp-to-radar { color: var(--ink); min-height: 44px; display: inline-flex; align-items: center; font-weight: 700; }
+.perps .pp-notice { margin-top: 12px; color: var(--muted); }
+.pp-board, .pp-detail-chart, .pp-order-panel {
+  min-width: 0; padding: 20px 24px; border: 1px solid var(--line); border-radius: 24px;
+  background: var(--card); font-variant-numeric: tabular-nums;
+}
+.pp-board, .pp-detail { margin-top: 20px; }
+.pp-tools {
+  display: grid; grid-template-columns: minmax(230px, 1fr) auto; align-items: center; gap: 14px 24px;
+}
+.pp-search {
+  display: flex; gap: 8px; align-items: center; padding: 0 12px;
+  background: var(--well); color: var(--muted); border-radius: 14px; max-width: 480px;
+}
+.pp-search svg { flex: none; }
+.perps .pp-search input[type=search] { padding: 4px 0; background: transparent; border: 0; margin: 0; }
+.pp-classes {
+  grid-row: 2; grid-column: 1 / -1; display: flex; overflow-x: auto; overscroll-behavior-x: contain;
+  gap: 6px; padding-block: 2px; scrollbar-width: thin;
+}
+.perps .pp-classes button[type=button] { border: 0; padding: 6px 16px; background: var(--well); border-radius: 12px; flex: none; }
+.perps .pp-classes button[aria-pressed=true] { background: var(--gold); color: var(--black); }
+.pp-classes button:focus-visible, .pp-markets button:focus-visible { outline-offset: -3px; outline-color: currentColor; }
+.pp-cash {
+  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0 14px;
+  color: var(--muted); font-size: .88rem; font-weight: 600;
+}
+.pp-cash b { color: var(--ink); margin-left: 4px; font-size: 1rem; }
+.perps .pp-cash button[type=button] { border: 0; background: transparent; padding: 4px 0; }
+.pp-cash button span { font-size: 1.25rem; }
+.pp-markets { margin-top: 12px; }
+.pp-markets :is(p, .pp-callout) { margin-block: 20px; }
+.pp-offline { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pp-loading { height: 280px; background: repeating-linear-gradient(transparent 0 10px, var(--well) 10px 64px, transparent 64px 72px); }
+.pp-markets .pp-market-row, .pp-markets button.pp-market-row[type=button] {
+  display: grid; grid-template-columns: 44px minmax(0, 1fr) 19% 19% 20%; gap: 12px; text-align: right;
+  align-items: center; width: 100%; padding: 12px; border: 0; border-radius: 0;
+  background: transparent; line-height: 1.3; color: var(--ink); font-weight: 600;
+}
+.pp-markets .pp-columns { font-size: .82rem; color: var(--muted); }
+.pp-columns > :first-child { grid-column: span 2; text-align: left; }
+.pp-markets button.pp-market-row + button.pp-market-row { border-top: 1px solid var(--line); }
+.pp-cap {
+  display: inline-flex; font: 800 .74rem var(--font-display); vertical-align: middle;
+  background: var(--yellow); color: var(--warning-text); padding: 3px 6px; border-radius: 6px;
+}
+.pp-symbol, .pp-last { display: grid; gap: 4px; min-width: 0; }
+.pp-symbol { text-align: left; }
+.pp-symbol > span { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pp-symbol b, .pp-last b { font: 800 1.125rem var(--font-display); letter-spacing: -.025em; }
+.pp-last strong { font-size: .88rem; }
+.pp-detail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(352px, 34%); gap: var(--pp-gap); align-items: start; }
+.pp-detail .pp-pair { gap: 8px; }
+.pp-detail .pp-pair > div { min-width: 0; flex: 1; }
+.pp-detail .pp-pair small { display: block; }
+.pp-detail .pp-pair button:not(.btn-brutal) {
+  font-size: 1.35rem; background: var(--well); border: 0; border-radius: 50%; padding: 2px; width: 44px;
+}
+.pp-detail .pp-pair h2 { font-size: 1.18rem; }
+.pp-detail-price > div:last-child { text-align: right; }
+.pp-detail-price b { display: block; font: 800 1.2rem var(--font-display); letter-spacing: -.025em; }
+.pp-detail-price > div:first-child b { font-size: clamp(2rem, 4vw, 2.75rem); letter-spacing: -.045em; }
+.pp-detail-price strong { font-size: .95rem; }
+.pp-detail .pp-ticker { grid-template-columns: repeat(3, minmax(0, 1fr)); border-block: 1px solid var(--line); }
+.pp-detail .pp-ticker b { font-family: var(--font-body); }
+.pp-detail .pp-depth { border-bottom: 1px solid var(--line); }
+.pp-order-panel, .pp-order-bar { display: grid; gap: 10px; }
+.pp-order-panel { position: sticky; top: 12px; }
+.pp-order-panel .pp-position, .pp-account .pp-position { grid-template-columns: repeat(2, minmax(0, 1fr)); border-color: var(--line); }
+.pp-order-panel .pp-position > :first-child { grid-column: 1 / -1; }
+.pp-account .pp-journal { box-shadow: none; border: 0; padding: 16px 0 0; }
+.pp-account .pp-row { margin-bottom: 12px; }
+.pp-account details { border-top: 1px solid var(--line); }
+.pp-account .pp-position button { grid-column: 1 / -1; }
+.pp-order label { font-size: .88rem; color: var(--muted); text-align: center; }
+.pp-order label input[type=text] {
+  font: 800 clamp(2.4rem, 12vw, 3.25rem)/1.2 var(--font-display); text-align: center; font-variant-numeric: tabular-nums;
+  letter-spacing: -.04em; padding: 0; margin: 0; border: 0; background: none;
+}
+.pp-order button.pp-multiple[type=button] {
+  justify-self: center; border-radius: 999px; background: var(--well); color: var(--warning-text);
+  font-size: 1rem; border: 0; padding-inline: 18px;
+}
+.pp-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.pp-order .pp-presets button[type=button] { border: 0; background: var(--well); border-radius: 999px; padding: 4px; }
+.pp-order .pp-presets button[aria-pressed=true] { background: var(--gold); color: var(--black); }
+.trade-sheet .pp-facts { border-top: 1px solid var(--line); }
+.pp-expiry { text-align: center; font-size: .9rem; }
+@media (hover: hover) {
+  .pp-markets button.pp-market-row[type=button]:hover { background: var(--receive); border-radius: 12px; }
+  .perps .pp-classes button[aria-pressed=false]:hover { background: var(--mint); }
+  .perps .pp-cash button[type=button]:hover { text-decoration: underline; }
+}
+@media (max-width: 980px) {
+  .pp-tools, .pp-detail { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .pp-tools .pp-search { max-width: none; }
+  .pp-tools .pp-cash { padding-inline: 4px; }
+  .pp-markets { margin-top: 0; }
+  .pp-markets .pp-market-row, .pp-markets button.pp-market-row[type=button] {
+    grid-template-columns: 44px minmax(0, 1fr) minmax(90px, 35%); gap: 10px; padding-inline: 4px;
+  }
+  .pp-column { display: none; }
+  .perps[data-detail=true] .pp-heading { display: none; }
+  .pp-detail { margin-top: 0; }
+  .pp-order-panel { position: static; }
+  .pp-order-panel > h2 { display: none; }
+  .pp-order-bar {
+    position: fixed; z-index: 30; bottom: var(--dock); left: 0; right: 0; margin-inline: auto; max-width: 680px;
+    border-top: 1px solid var(--line); border-radius: 18px; gap: 2px; padding: 2px 16px 10px;
+    background: var(--card); box-shadow: 0 0 18px rgb(0 0 0 / .08);
+  }
+  .perps[data-detail=true] { padding-bottom: 128px; }
+  .pp-detail :is(button,summary,input) { scroll-margin-bottom: 128px; }
+}
+@media (max-width: 640px) {
+  .pp-board, .pp-detail-chart, .pp-order-panel { background: none; padding: 0; border: 0; border-radius: 0; }
+  .pp-board { margin-top: 16px; }
+  .pp-detail .pp-ticker { gap: 4px; }
+  .pp-detail .pp-ticker b { font-size: .82rem; }
+  .pp-detail .pp-ticker small { font-size: .76rem; }
+  .pp-detail-chart .pp-pair h2 { max-width: calc(100vw - 196px); }
+  .pp-order-panel { padding-bottom: 12px; }
+  .pp-order-panel > :is(.pp-positions, .pp-callout) { margin-top: 8px; }
+  .perps .pp-classes button[type=button] { padding-inline: 12px; }
+  .pp-markets .pp-columns { padding-block: 8px; }
+  .pp-order-panel .pp-cash, .pp-tools .pp-cash { gap: 4px; }
+}
+@media (max-height: 540px) and (max-width: 980px) {
+  .pp-order-bar { position: static; padding: 8px; box-shadow: none; }
+  .perps[data-detail=true] { padding-bottom: 0; }
+}
+@media (max-width: 380px) {
+  .pp-symbol b, .pp-last b { font-size: 1rem; }
+  .pp-cash b { font-size: .9rem; }
+  .pp-cash, .perps .pp-cash button[type=button] { font-size: .8rem; }
+  .pp-detail-price > div:last-child b { font-size: 1rem; }
+  .pp-detail-price > div:first-child b { font-size: 1.72rem; }
+  .pp-order label input[type=text] { font-size: 2.25rem; }
+}

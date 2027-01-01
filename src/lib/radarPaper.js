@@ -24,6 +24,13 @@ export function paperEntry(row, preview, now = Date.now()) {
   return position({ ...row, size: preview.size, units: preview.tokenUnits, opened: now });
 }
 
+export function canSell(entry, exit, now = Date.now()) {
+  return exit?.mint === entry.mint && exit.size === entry.size && exit.tokenUnits === entry.units &&
+    exit.program === entry.program && exit.decimals === entry.decimals && exit.opened === entry.opened &&
+    Number.isSafeInteger(exit.checked) && Number.isSafeInteger(exit.expires) && exit.checked >= entry.opened &&
+    exit.checked <= now && now < exit.expires && exit.expires - exit.checked <= exitLifetime;
+}
+
 export async function paperExit(entry, signal, { load = loadRadar, shield = checkShield, get, clock = Date.now } = {}) {
   const { mint, program, decimals, size, units, opened } = position(entry);
   signal.throwIfAborted();
@@ -44,5 +51,5 @@ export async function paperExit(entry, signal, { load = loadRadar, shield = chec
   const result = await quoteReturn(mint, size, units, signal, get, clock, start);
   const expires = Math.min(result.expires, row.updated + 300_000, reading.at + 300_000);
   if (result.checked >= expires || result.checked < now) throw new Error('Preview expired. Check again.');
-  return { ...result, expires };
+  return { ...result, expires, program, decimals, opened };
 }

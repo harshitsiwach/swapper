@@ -1,0 +1,117 @@
+.trade-sides {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+}
+:is(.perps, .sw-desk) .trade-sides > button[type=button] {
+  display: flex; justify-content: center; align-items: center; gap: 6px;
+  min-height: 56px; padding: 8px; border-radius: 18px; border: 0;
+  font: 800 1.15rem var(--font-display); color: var(--card); background: var(--danger-text);
+}
+:is(.perps, .sw-desk) .trade-sides > button[type=button]:last-child { background: var(--success-text); }
+.trade-sides > button:disabled { opacity: .52; }
+.trade-sides > button:enabled:active { filter: brightness(.92); }
+.modal-card.trade-sheet {
+  max-width: min(480px, 100%); border: 1px solid var(--line); border-radius: 28px;
+  box-shadow: 0 20px 60px rgb(0 0 0 / .2); font-variant-numeric: tabular-nums;
+}
+.modal-card.trade-sheet .modal-head h2 { font-size: 1.25rem; }
+.modal-card.trade-sheet .modal-head button {
+  border: 0; background: var(--well); border-radius: 50%; box-shadow: none; color: var(--ink);
+  padding: 0; font: 700 1.5rem/1 var(--font-body);
+}
+.trade-sheet .trade-content {
+  display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-items: center;
+}
+.trade-sheet .trade-content :is(h3, p) { margin: 0; }
+.trade-sheet .trade-content h3 { font-size: 1.1rem; }
+.trade-sheet .trade-content p { font-size: .92rem; }
+.trade-sheet .trade-content > button.trade-main {
+  width: 100%; min-height: 52px; font: 800 1rem var(--font-display);
+  color: var(--black); background: var(--gold); border: 0; border-radius: 14px;
+}
+.trade-sheet .trade-content > button.trade-cancel {
+  background: transparent; border: none; color: var(--muted); min-height: 44px; margin-top: -6px;
+}
+.trade-wheel { min-width: 0; }
+.trade-dial {
+  position: relative; height: 92px; overflow: hidden; border-radius: 18px; container-type: inline-size;
+  touch-action: pan-y; background: var(--well); cursor: grab; user-select: none; -webkit-user-select: none;
+}
+.trade-dial[data-moving=true] { cursor: grabbing; }
+.trade-dial input[type=range] {
+  position: absolute; inset: 0; height: 100%; width: 100%; margin: 0; opacity: 0; pointer-events: none;
+}
+.trade-dial:has(:focus-visible) { outline: 3px dashed var(--ink); outline-offset: 2px; }
+.trade-ticks {
+  --slot: 20cqi;
+  display: flex; height: 100%; position: absolute; left: 50%; pointer-events: none;
+  transform: translateX(calc(var(--offset) - (var(--index) + .5) * var(--slot)));
+}
+.trade-dial::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg, var(--well), transparent 10% 90%, var(--well));
+}
+.trade-ticks span {
+  width: var(--slot); height: 100%; display: grid; justify-items: center; align-items: center;
+  grid-template-rows: 12px 1fr 12px; color: var(--muted); font: 800 clamp(1rem, 5.5cqi, 1.4rem) var(--font-display);
+}
+.trade-ticks span::before, .trade-ticks span::after {
+  content: ''; width: 2px; height: 10px; border-radius: 4px; background: currentColor; opacity: .6;
+}
+.trade-ticks span[data-tick=active] {
+  color: var(--warning-text); font-size: clamp(1.4rem, 8cqi, 2rem); letter-spacing: -.045em;
+}
+.trade-ticks span[data-wide=true] { font-size: clamp(1rem, 5.5cqi, 1.45rem); }
+.trade-ticks span[data-tick=active]::before, .trade-ticks span[data-tick=active]::after {
+  width: 3px; height: 12px; opacity: 1;
+}
+.trade-steps { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; }
+.trade-wheel .trade-steps button[type=button] {
+  min-width: 44px; padding: 0; font-size: 1.45rem; border-radius: 50%; border: none; background: var(--well);
+}
+.trade-slide { --tint: var(--success-text); --track: var(--receive); --thumb: 52px; text-align: center; }
+.trade-slide[data-side=sell] { --tint: var(--danger-text); --track: var(--error); }
+.trade-rail {
+  position: relative; overflow: hidden; height: calc(var(--thumb) + 10px); padding: 5px; border-radius: 999px;
+  background: var(--track); color: var(--tint); user-select: none; -webkit-user-select: none;
+}
+.trade-rail > span {
+  position: absolute; inset: 0; display: grid; place-items: center; opacity: calc(1 - var(--progress) * 3);
+  font: 800 1rem var(--font-display);
+}
+.trade-runner { width: calc(100% - var(--thumb)); transform: translateX(calc(100% * var(--progress))); }
+.trade-runner::before {
+  content: ''; position: absolute; inset: -5px calc(100% - var(--thumb) / 2) -5px -150%;
+  background: var(--tint); opacity: calc(var(--progress) * .35);
+}
+.trade-slide .trade-rail .trade-runner button[type=button] {
+  display: grid; place-items: center; width: var(--thumb); height: var(--thumb); border-radius: 50%; border: 0; padding: 0;
+  cursor: grab; touch-action: none; background: var(--tint); color: var(--card); transform: none;
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--tint) 22%, transparent);
+}
+.trade-slide .trade-runner button:focus-visible { outline-offset: 0; }
+.trade-slide .trade-runner button:disabled { cursor: not-allowed; }
+.trade-slide .trade-runner button:active { cursor: grabbing; }
+.trade-slide button.trade-fallback[type=button] {
+  border: none; border-radius: 10px; background: transparent; color: var(--muted);
+  min-height: 44px; margin-top: 4px; font-size: .875rem;
+}
+.trade-slide button.trade-fallback[type=button][data-armed=true] {
+  color: var(--tint); background: var(--track); font-weight: 800;
+}
+@media (max-width: 640px) {
+  .modal-card.trade-sheet {
+    margin: auto auto 0; max-width: 100%; padding: 14px 18px max(16px, env(safe-area-inset-bottom));
+    border-radius: 28px 28px 0 0; border-bottom: 0;
+  }
+  .modal-card.trade-sheet::before {
+    content: ''; width: 36px; height: 5px; border-radius: 6px; margin: -4px auto 8px; display: block; background: var(--line);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .trade-dial[data-moving=false] .trade-ticks, .trade-rail[data-moving=false] .trade-runner {
+    transition: transform 200ms cubic-bezier(.2, .85, .24, 1);
+  }
+  .trade-dial[data-moving=false] .trade-ticks span { transition: font-size 140ms ease-out, color 140ms; }
+  .trade-sheet[open] { animation: trade-in 180ms cubic-bezier(.2, .85, .24, 1); }
+  @keyframes trade-in { from { opacity: .55; transform: translateY(16px); } }
+}

@@ -3,7 +3,9 @@ import { motion } from 'framer-motion';
 import { formatAmountDisplay } from '../lib/amount.js';
 import { CHAIN_META } from '../lib/assets.js';
 import { recoveryReference } from '../lib/orders.js';
+import { LiveMode } from '../lib/tradingMode.js';
 import { TokenBadge } from './Icon.jsx';
+import { OrderRoute } from './TradeRoute.jsx';
 
 const STEPS = [
   { key: 'awaiting_deposit', label: 'Deposit', icon: '◎' },
@@ -37,7 +39,8 @@ function routeLabel(order, from, to) {
   return `${sent} → ${received}${to?.ticker}`;
 }
 
-export function QuestTracker({ order, fromAsset, toAsset, onOpenDeposit, online, busy }) {
+export function QuestTracker({ order, fromAsset, toAsset, onOpenDeposit, online, busy, showRoute }) {
+  const live = React.useContext(LiveMode);
   if (!order) {
     return (
       <section className="panel quest-panel" aria-label="Current quest">
@@ -63,6 +66,7 @@ export function QuestTracker({ order, fromAsset, toAsset, onOpenDeposit, online,
         {statusPill(order.status)}
       </div>
 
+      {showRoute && <OrderRoute order={order} />}
       <div className="quest-map" aria-hidden="true">
         {STEPS.map((s, i) => {
           const done = stepIdx >= i || order.status === 'delivered';
@@ -98,7 +102,7 @@ export function QuestTracker({ order, fromAsset, toAsset, onOpenDeposit, online,
       <code className="quest-order-id" title={order.orderId}>order {order.orderId}</code>
 
       <button type="button" className="btn-brutal btn-small btn-grow" disabled={busy} onClick={() => onOpenDeposit(order.localId)}>
-        {online && order.status === 'awaiting_deposit' && !order.trackingOnly && !order.submittedTx && !order.depositTx
+        {live && online && order.status === 'awaiting_deposit' && !order.trackingOnly && !order.submittedTx && !order.depositTx
           ? 'Open deposit panel' : 'View details'}
       </button>
     </section>
