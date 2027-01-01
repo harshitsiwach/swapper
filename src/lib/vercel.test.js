@@ -4,6 +4,23 @@ import { createServer } from 'node:http';
 import test from 'node:test';
 import swapper from '../../api/swapper.js';
 import { requestBody } from '../../request-body.js';
+import config from '../../vercel.json' with { type: 'json' };
+import { launchPaths, siteHeaders } from './routes.js';
+
+test('Vercel serves the same app links and headers as Node without rewriting API or asset misses to HTML', () => {
+  const policy = config.headers.find(rule => rule.source === '/(.*)');
+  assert.deepEqual(Object.fromEntries(policy.headers.map(({ key, value }) => [key, value])), siteHeaders);
+  const rewrite = path => config.rewrites.find(rule => new RegExp(`^${rule.source}$`).test(path))?.destination;
+  for (const path of launchPaths) {
+    if (path !== '/' && path !== '/index.html') assert.equal(rewrite(path), '/index.html', path);
+  }
+  for (const path of ['/rift/quote', '/rift/order', '/market-news/decrypt', '/mint-check/mint', '/invites', '/perps-release']) {
+    assert.equal(rewrite(path), '/api/swapper', path);
+  }
+  for (const path of ['/sw.js', '/manifest.webmanifest', '/assets/missing.js', '/invite/other', '/missing']) {
+    assert.equal(rewrite(path), undefined, path);
+  }
+});
 
 test('a buffered POST replayed as events respects the byte limit across chunks', async () => {
   const replay = limit => {

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "functions": {
+    "api/swapper.js": { "maxDuration": 30, "excludeFiles": "dist/**" }
+  },
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        {
+          "key": "Content-Security-Policy",
+          "value": "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; script-src 'self' https://challenges.cloudflare.com; worker-src 'self' blob:; manifest-src 'self'; form-action 'self'"
+        }
+      ]
+    },
+    {
+      "source": "/assets/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/(rift|market-news|mint-check|invites|perps-release)(/.*)?",
+      "destination": "/api/swapper"
+    },
+    { "source": "/index\\.html/", "destination": "/index.html" },
+    {
+      "source": "/(home|app|welcome|swap|activity|wallets|perps|meme-perps|autopilot|predictions|invite)(/)?",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/(swappy|practice|explain|portfolio|boards|strategies|lab|research|alerts|agents|launch-replay|meme-radar|memory|help|gas|feed|markets|brief)(/)?",
+      "destination": "/index.html"
+    }
+  ]
+}

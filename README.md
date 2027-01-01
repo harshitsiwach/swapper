@@ -504,9 +504,9 @@ tabs to close. Finish any wallet handoff first; don't force-reload mid-swap.
 #### Vercel
 
 1. Deploy the **web repository root**, not `dist/`. Use the Vite preset,
-   Node 24 and `npm run build`. Include `vercel.js` and `api/swapper.js`.
-   The config takes the page list from the same source as the PWA. Only
-   those pages load the app shell. The Node function handles `/rift/*`,
+   Node 24 and `npm run build`. Include `vercel.json` and `api/swapper.js`.
+   Keep the static rewrites and headers in sync with `src/lib/routes.js`.
+   `npm test` checks both. Only the app pages load the shell. The Node function handles `/rift/*`,
    `/market-news/*`, `/mint-check/*`, `/invites` and `/perps-release`.
    Missing assets and unknown paths should still return 404.
 2. For shared referrals, connect a dedicated private **libSQL** database
